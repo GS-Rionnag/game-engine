@@ -36,3 +36,11 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 - WO7c done: hardening applied; ce-player frame works in dev + packaged (MessageChannel, strict CSP, origin null). Open risk for WO9: packaged exe still honours a --remote-debugging-port switch — quit in main if app.isPackaged and that switch is present.
 
 - WO9 done: 5/5 e2e pass against the fake CLI; Stop hook runs `npm run check`; packaged builds refuse debugger switches. M0–M1 implementation complete; milestone review next.
+- M0–M1 milestone review (Fable 5.2): READY FOR M2/M3; check + e2e green; security probes confirmed. Inputs for the M3 plan:
+  1. Contracts/IPC stop at the Director: add worldId to StartBuildRequest, `ce:submit-answers` + HostCommand + `awaitingAnswers` machine state, blueprint delivery on completion; move DirectorOutput into contracts.
+  2. Player is the long pole: split a DOM-free core (state, dispatch, conditions, dialogue, clues, accusation, win) usable by the Tester in Node, then the Pixi view on top.
+  3. Per-stage options in run-build (stage id, default timeoutMs, model); no hardcoded "director".
+  4. Stage registry instead of the regex md-inlining Vite plugin; inject worldDir via engine-host.
+  5. Engine host must exit after shutdown (quit currently waits the 2 s grace).
+  6. Security e2e (CSP, sender checks, nav guards, ce-app path) + host-crash e2e.
+  Later: host crash orphans CLI grandchildren; CE_CLAUDE_PATH honoured when packaged; FAKE_CLAUDE_ in prod allowlist; `npx ce-engine` broken (npm script works); typed build.failed.reason; detect().signedIn; SVG-art spike.

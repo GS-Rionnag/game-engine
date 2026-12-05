@@ -9,8 +9,9 @@ answers preparation questions, picks characters/art styles/mechanics, then watch
 playable web minigame in an animated, interactive workspace. The app drives the user's own installed `claude` and
 `codex` CLIs (the way T3 Code does) and also supports API-key providers.
 
-**Current phase: discovery and design.** Do not scaffold the app, add dependencies, or write production code
-until the design and architecture are approved. Use the Superpowers brainstorming → planning workflow.
+**Current phase: implementation.** Design approved (`docs/superpowers/specs/`); work follows the plans in
+`docs/superpowers/plans/` via small work orders from an orchestrator (`docs/superpowers/orchestration.md`).
+Do only your work order; don't add dependencies or change contracts unless it says so.
 
 Visual quality, motion, and responsiveness are first-class requirements. Avoid generic "AI dashboard" design.
 
