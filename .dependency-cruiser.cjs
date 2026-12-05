@@ -1,0 +1,39 @@
+const NODE_CORE = { dependencyTypes: ["core"] };
+
+/** @type {import('dependency-cruiser').IConfiguration} */
+module.exports = {
+  forbidden: [
+    {
+      name: "engine-no-electron",
+      comment: "packages/engine must stay runnable outside Electron.",
+      severity: "error",
+      from: { path: "^packages/engine" },
+      to: { path: "^electron$|^apps/|^node_modules/electron/" },
+    },
+    {
+      name: "renderer-no-node",
+      comment: "Renderer code must never import Node built-ins.",
+      severity: "error",
+      from: { path: "^apps/desktop/src/renderer" },
+      to: NODE_CORE,
+    },
+    {
+      name: "player-no-node",
+      comment: "Player code runs in a sandboxed iframe and must not import Node built-ins.",
+      severity: "error",
+      from: { path: "^packages/player" },
+      to: NODE_CORE,
+    },
+    {
+      name: "no-circular",
+      severity: "error",
+      from: {},
+      to: { circular: true },
+    },
+  ],
+  options: {
+    doNotFollow: { path: "node_modules" },
+    exclude: { path: "^(node_modules|docs|tools|.claude|.agents|.codex)(/|$)" },
+    tsPreCompilationDeps: true,
+  },
+};

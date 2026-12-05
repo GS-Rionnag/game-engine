@@ -6,7 +6,7 @@ Orchestrator-maintained. Plan: `docs/superpowers/plans/2026-12-05-m0-m1-foundati
 
 | # | Work order (plan task) | Model / effort | Skills | Depends on | Status |
 |---|---|---|---|---|---|
-| 1 | Workspace root + quality gates (T1) | Sonnet / medium | TDD, verification | — | todo |
+| 1 | Workspace root + quality gates (T1) | Sonnet / medium | TDD, verification | — | done |
 
 | 2b | World pack schemas + `validateWorldPack` (T2) | Sonnet / medium | TDD, verification | 1, 2a | todo |
 | 3a | Blueprint schema + fixture (T3) | Sonnet / high | TDD, verification | 2b | todo |
@@ -26,3 +26,5 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 ## Log
 
 - 2026-12-05: setup, design approved, plan written, playbook written.
+- WO1 done: TypeScript pinned to 6.0.3 (dependency-cruiser 18.9 can't parse TS 7.0). Review fixes applied (Biome includes, depcruise electron rule).
+- Carry-forward for WO7: re-verify `engine-no-electron` once electron is installed (resolved `node_modules/electron/` path); add `apps/desktop` entries to knip.json. Every package overrides base tsconfig (`types`, DOM lib, `jsx`) as needed.

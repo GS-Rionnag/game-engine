@@ -38,7 +38,11 @@ if (!pkg) {
 const npxArgs = ["-y", pkg, ...args];
 const child =
   process.platform === "win32"
-    ? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", "npx", ...npxArgs], { stdio: "inherit", env, cwd: repoRoot })
+    ? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", "npx", ...npxArgs], {
+        stdio: "inherit",
+        env,
+        cwd: repoRoot,
+      })
     : spawn("npx", npxArgs, { stdio: "inherit", env, cwd: repoRoot });
 
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
