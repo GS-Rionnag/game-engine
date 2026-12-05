@@ -1,0 +1,242 @@
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ProviderError, type ProviderEvent } from "@ce/contracts";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { ClaudeProvider } from "../src/providers/claude/adapter";
+
+const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
+const Mystery = z.object({ title: z.string(), suspects: z.array(z.string()) });
+
+let root: string;
+let fake: string;
+
+beforeAll(() => {
+  // A directory whose path contains a space, like C:\Users\Some One\AppData\...
+  root = mkdtempSync(join(tmpdir(), "ce adapter "));
+  mkdirSync(join(root, "fake bin"));
+  fake = join(root, "fake bin", "fake-claude.mjs");
+  copyFileSync(join(fixtures, "fake-claude.mjs"), fake);
+});
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function useFake(env: Record<string, string> = {}): void {
+  vi.stubEnv("CE_CLAUDE_PATH", fake);
+  for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+}
+
+async function failure(p: Promise<unknown>): Promise<ProviderError> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof ProviderError) return e;
+    throw e;
+  }
+  throw new Error("expected rejection");
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitGone(pid: number, ms: number): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (!alive(pid)) return true;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return !alive(pid);
+}
+
+const texts = (events: ProviderEvent[]) =>
+  events.flatMap((e) => (e.type === "text-delta" ? [e.text] : []));
+
+const base = { stage: "director" as const, systemPrompt: "Be brief." };
+
+describe("ClaudeProvider.run", () => {
+  it("returns validated output from a fake CLI in a path with spaces", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    const events: ProviderEvent[] = [];
+    const r = await new ClaudeProvider().run({
+      ...base,
+      prompt: "Make a mystery.",
+      output: Mystery,
+      onEvent: (e) => events.push(e),
+    });
+    expect(r.output).toEqual({
+
+
+    });
+    expect(r.costUsd).toBeCloseTo(0.0161774);
+    expect(r.durationMs).toBe(1672);
+    expect(events.some((e) => e.type === "rate-limit")).toBe(true);
+  });
+
+  it("delivers the prompt byte-identical over stdin", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    const prompt = 'He said "hi" & 100% ^ \n ünïcode';
+    const events: ProviderEvent[] = [];
+    await new ClaudeProvider().run({
+      ...base,
+      prompt,
+      output: Mystery,
+      onEvent: (e) => events.push(e),
+    });
+    const echoed = texts(events).find((t) => t.startsWith("He said"));
+    expect(echoed).toBeDefined();
+    expect(Buffer.from(echoed ?? "", "utf8").equals(Buffer.from(prompt, "utf8"))).toBe(true);
+  });
+
+  it("runs in a fresh temp dir holding req.files and removes it afterwards", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"), FAKE_CLAUDE_REPORT_CWD: "1" });
+    const events: ProviderEvent[] = [];
+    await new ClaudeProvider().run({
+      ...base,
+      prompt: "x",
+      files: { "world.json": '{"a":1}', "notes/brief.md": "# Brief" },
+      output: Mystery,
+      onEvent: (e) => events.push(e),
+    });
+    const report = texts(events).find((t) => t.startsWith("cwd:"));
+    const { cwd, files } = JSON.parse((report ?? "").slice(4)) as {
+      cwd: string;
+      files: Record<string, string>;
+    };
+    expect(files).toEqual({ "world.json": '{"a":1}', "notes/brief.md": "# Brief" });
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  it("rejects files that escape the temp dir", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    await expect(
+      new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        files: { "../evil.txt": "x" },
+        output: Mystery,
+      }),
+    ).rejects.toThrow(/outside/);
+    expect(existsSync(join(tmpdir(), "evil.txt"))).toBe(false);
+  });
+
+  it("rejects with bad-output when structured output fails the schema", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    const err = await failure(
+      new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: z.object({ names: z.array(z.string()) }),
+      }),
+    );
+    expect(err.kind).toBe("bad-output");
+  });
+
+  it("rejects with not-installed when CE_CLAUDE_PATH points at a missing file", async () => {
+    vi.stubEnv("CE_CLAUDE_PATH", join(root, "nope", "claude.exe"));
+    const err = await failure(new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery }));
+    expect(err.kind).toBe("not-installed");
+  });
+
+  it("rejects with not-signed-in on an auth error result", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "not-signed-in.jsonl") });
+    const err = await failure(new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery }));
+    expect(err.kind).toBe("not-signed-in");
+  });
+
+  it("rejects with exited and the stderr tail on non-zero exit without a result", async () => {
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "malformed.jsonl"),
+      FAKE_CLAUDE_EXIT_CODE: "3",
+      FAKE_CLAUDE_STDERR: "fatal: something broke",
+    });
+    const err = await failure(new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery }));
+    expect(err.kind).toBe("exited");
+    expect(err.detail).toContain("fatal: something broke");
+  });
+
+  it("kills the process tree and rejects cancelled within 2 s on abort", async () => {
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
+      FAKE_CLAUDE_SLEEP_MS: "5000",
+      FAKE_CLAUDE_SPAWN_CHILD: "1",
+    });
+    const ac = new AbortController();
+    const pids: number[] = [];
+    let abortedAt = 0;
+    const p = new ClaudeProvider().run({
+      ...base,
+      prompt: "x",
+      output: Mystery,
+      signal: ac.signal,
+      onEvent: (e) => {
+        if (e.type === "text-delta" && e.text.startsWith("pids:")) {
+          pids.push(...e.text.slice(5).split(",").map(Number));
+          abortedAt = Date.now();
+          ac.abort();
+        }
+      },
+    });
+    try {
+      const err = await failure(p);
+      expect(err.kind).toBe("cancelled");
+      expect(Date.now() - abortedAt).toBeLessThan(2000);
+      expect(pids).toHaveLength(2);
+      for (const pid of pids) expect(await waitGone(pid, 1000)).toBe(true);
+    } finally {
+      for (const pid of pids) if (alive(pid)) process.kill(pid);
+    }
+  });
+
+  it("rejects cancelled without spawning when the signal is already aborted", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    const err = await failure(
+      new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        signal: AbortSignal.abort(),
+      }),
+    );
+    expect(err.kind).toBe("cancelled");
+  });
+
+  it("rejects with timeout when timeoutMs elapses", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"), FAKE_CLAUDE_SLEEP_MS: "5000" });
+    const started = Date.now();
+    const err = await failure(
+      new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, timeoutMs: 300 }),
+    );
+    expect(err.kind).toBe("timeout");
+    expect(Date.now() - started).toBeLessThan(2500);
+  });
+});
+
+describe("ClaudeProvider.detect", () => {
+  it("reports the installed version from --version", async () => {
+    useFake();
+    const status = await new ClaudeProvider().detect();
+    expect(status).toMatchObject({ installed: true, version: "2.1.330", path: fake });
+    expect(status.signedIn).toBeUndefined();
+  });
+
+  it("reports not installed when the executable is missing", async () => {
+    vi.stubEnv("CE_CLAUDE_PATH", join(root, "nope", "claude.exe"));
+    expect(await new ClaudeProvider().detect()).toEqual({ installed: false });
+  });
+
+  it("has id claude", () => {
+    expect(new ClaudeProvider().id).toBe("claude");
+  });
+});
