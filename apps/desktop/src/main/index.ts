@@ -13,6 +13,7 @@ import {
   utilityProcess,
 } from "electron";
 import { PLAYER_FRAME_URL } from "../shared/player-protocol";
+import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
 import { originOf } from "./url-policy";
@@ -50,6 +51,14 @@ function buildAppCsp(): string {
 
 const APP_CSP = buildAppCsp();
 const PLAYER_CSP = playerCsp(appOrigin);
+// A packaged build never exposes a debugger, even if the launcher passes the switch.
+const forbiddenSwitch = app.isPackaged ? findForbiddenDebugSwitch(process.argv) : undefined;
+if (forbiddenSwitch) {
+  console.error(
+    `Refusing to start: debugging switch ${forbiddenSwitch} is not allowed in a packaged build`,
+  );
+  app.exit(1);
+}
 const devDebug = process.env.CE_DEV_DEBUG === "1" && !app.isPackaged;
 
 // Must run before `ready`.
@@ -302,7 +311,7 @@ function createWindow(): void {
   void mainWindow.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`);
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {

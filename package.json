@@ -13,10 +13,12 @@
     "knip": "knip",
     "depcruise": "depcruise . --config .dependency-cruiser.cjs",
     "check": "npm run typecheck && npm run lint && npm run test && npm run knip && npm run depcruise",
-    "dev": "npm run dev -w @ce/desktop"
+    "dev": "npm run dev -w @ce/desktop",
+    "e2e": "npm run e2e -w @ce/desktop"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@playwright/cli": "0.1.25",
     "@types/node": "26.6.11",
     "dependency-cruiser": "18.9.0",
     "knip": "6.52.0",

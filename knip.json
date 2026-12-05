@@ -2,7 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "project": ["*.{ts,cjs}"]
+      "project": ["*.{ts,cjs}"],
+      "ignoreDependencies": ["@playwright/cli"]
     },
     "packages/*": {
       "entry": ["test/**/*.test.ts"],

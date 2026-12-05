@@ -19,6 +19,7 @@ export function PlayerFrame({
   const onStateRef = useRef(onState);
   onStateRef.current = onState;
   const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<PlayerState>("connecting");
 
   useEffect(
     () => () => {
@@ -29,8 +30,9 @@ export function PlayerFrame({
     [],
   );
 
-  function report(state: PlayerState) {
-    onStateRef.current?.(state);
+  function report(next: PlayerState) {
+    setState(next);
+    onStateRef.current?.(next);
   }
 
   function onFrameLoad(event: React.SyntheticEvent<HTMLIFrameElement>) {
@@ -57,7 +59,7 @@ export function PlayerFrame({
   }
 
   return (
-    <div>
+    <div data-testid="player-wrapper" data-state={state}>
       <iframe
         title="Game preview"
         data-testid="player-frame"

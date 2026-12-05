@@ -45,9 +45,39 @@ MCP servers:
   `http://127.0.0.1:9222` (the dev build must expose that port; never in production builds).
 - `motion` — Motion docs and hosted animation skills (free tier).
 
-Planned at scaffold time (not installed yet): Playwright CLI, Biome, Vitest, Knip, dependency-cruiser,
-react-doctor (pinned, without its remote playbook fetch), Storybook 11 skills, the `typescript-lsp` Claude Code
-plugin, and a project skill for Electron security/IPC rules.
+Installed (dev tooling, pinned): Biome, Vitest, Knip, dependency-cruiser, `@playwright/test` (desktop e2e) and
+`@playwright/cli` (backs the `playwright-cli` skill: `npx playwright-cli --version`). A Claude Code `Stop` hook
+(`tools/hooks/stop-check.mjs`) runs `npm run check` and blocks finishing while it fails.
+Still planned (not installed): react-doctor (pinned, without its remote playbook fetch), Storybook 11 skills, the
+`typescript-lsp` Claude Code plugin, and a project skill for Electron security/IPC rules.
+
+## Commands
+
+- `npm run dev` — Electron app via Forge (set `CE_DEV_DEBUG=1` to expose DevTools port 9222; never in packaged builds).
+- `npm run check` — typecheck, Biome, Vitest, Knip, dependency-cruiser. Must pass before claiming done.
+- `npm run e2e` — packages the desktop app and runs Playwright against it with the fake Claude CLI.
+- `npm run engine -w @ce/engine -- make --prompt "..."` — run the Director stage headless; events print as JSON lines.
+- `CE_CLAUDE_PATH` points the engine at a specific `claude` (or a `.mjs` fake, see `packages/engine/test/fixtures`).
+
+## Packages and dependency rules
+
+| Package | Role | May import |
+|---|---|---|
+| `@ce/contracts` | zod schemas: world pack, blueprint, events, provider, IPC | nothing internal |
+| `@ce/engine` | provider adapters, pipeline, stages (Node only) | contracts |
+| `@ce/player` | PixiJS game runtime that plays a blueprint (browser) | contracts |
+| `@ce/desktop` | Electron main, preload, React renderer, sandboxed player frame | contracts, engine (main/host only), player |
+
+Rules (enforced by dependency-cruiser): the engine never imports Electron; the renderer never imports
+Node APIs; the player has no Node imports. No circular dependencies. Contracts are frozen; change them deliberately and update fixtures.
+
+## Working rules
+
+- Never pass `--bare` to the `claude` CLI; it disables the subscription login the app relies on.
+- Evidence before done: run the commands (`npm run check`, `npm run e2e`) and show their output or screenshots before
+  claiming something works.
+- Keep the Electron security posture: sandboxed renderer, strict per-URL CSP, validated IPC, no debugger switches in
+  packaged builds.
 
 ## Rules for adding tools
 

@@ -3,9 +3,26 @@
   "enabledPlugins": {
     "context7@claude-plugins-official": false
   },
-  "enabledMcpjsonServers": ["context7", "chrome-devtools", "motion"],
+  "enabledMcpjsonServers": [
+    "context7",
+    "chrome-devtools",
+    "motion"
+  ],
   "env": {
     "DISABLE_TELEMETRY": "1",
     "DO_NOT_TRACK": "1"
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/stop-check.mjs\"",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
   }
 }
