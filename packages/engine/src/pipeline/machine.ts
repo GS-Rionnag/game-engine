@@ -10,6 +10,7 @@ import {
   type WriterOutput,
 } from "@ce/contracts";
 import { assign, fromPromise, setup } from "xstate";
+import { elementIdAt } from "../build";
 import type { CanonIssue, TestResult } from "../checks";
 
 /** An engine event before the emitter stamps `buildId`, `seq` and `at` onto it. */
@@ -55,6 +56,18 @@ export interface RepairNotes {
   writer?: string[];
 }
 
+/** What the tester says while it works on each check, in the player's words. */
+const CHECK_MESSAGE: Record<string, string> = {
+  solvable: "Playing the game through to see it can be won…",
+  "dialogue-integrity": "Following every conversation to its end…",
+  "clue-placement": "Making sure every clue can be found…",
+};
+const CHECK_PASSED: Record<string, string> = {
+  solvable: "The culprit can be found and accused.",
+  "dialogue-integrity": "Every conversation leads somewhere.",
+  "clue-placement": "Every clue is where the design says it is.",
+};
+
 /** At most one repair round per build. */
 const MAX_REPAIRS = 1;
 
@@ -65,6 +78,8 @@ export type StageKey = "director" | "lorekeeper" | "designer" | "writer" | "buil
 
 export interface BuildMachineInput {
   emit: (event: EventBody) => void;
+  /** Where in the book a fact is told (its first source); fact.selected carries it. */
+  sourceOf?: (factId: string) => { chapter: number; start: number; end: number } | undefined;
   runners: Record<StageKey, StageRunner>;
 }
 
@@ -192,13 +207,20 @@ export const buildMachine = setup({
       switch (params.key) {
         case "lorekeeper": {
           const picks = output as LorekeeperOutput;
-          for (const { id } of [
+          for (const { id, why } of [
             ...picks.characters,
             ...picks.places,
             ...picks.objects,
             ...picks.rules,
           ]) {
-            context.emit({ type: "fact.selected", stage: "lorekeeper", factId: id });
+            const source = context.sourceOf?.(id);
+            context.emit({
+              type: "fact.selected",
+              stage: "lorekeeper",
+              factId: id,
+              why,
+              ...(source && { source }),
+            });
           }
           context.emit({ type: "stage.completed", stage: "lorekeeper", output });
           break;
@@ -233,11 +255,32 @@ export const buildMachine = setup({
       const final = !checksPassed(checks) && context.repairs >= MAX_REPAIRS;
       const fail = (message: string) => new ProviderError("bad-output", message).toShape();
 
-      context.emit({
-        type: "test.result",
-        ok: checks.test.ok,
-        details: checks.test.ok ? "Solvable, dialogue consistent." : checks.test.reasons.join("\n"),
-      });
+      const parts = checks.test.checks;
+      if (parts && parts.length > 0) {
+        parts.forEach((part, i) => {
+          context.emit({
+            type: "stage.progress",
+            stage: "tester",
+            message: CHECK_MESSAGE[part.check] ?? "Checking the game…",
+            done: i + 1,
+            total: parts.length,
+          });
+          context.emit({
+            type: "test.result",
+            check: part.check,
+            ok: part.ok,
+            details: part.ok ? (CHECK_PASSED[part.check] ?? "Passed.") : part.reasons.join("\n"),
+          });
+        });
+      } else {
+        context.emit({
+          type: "test.result",
+          ok: checks.test.ok,
+          details: checks.test.ok
+            ? "Solvable, dialogue consistent."
+            : checks.test.reasons.join("\n"),
+        });
+      }
       if (final && !checks.test.ok) {
         context.emit({
           type: "stage.failed",
@@ -252,10 +295,12 @@ export const buildMachine = setup({
       const before = new Set(context.announced.map((i) => i.issueId));
       for (const issue of context.announced) {
         if (!now.has(issue.issueId))
-          context.emit({ type: "canon.resolved", issueId: issue.issueId });
+          context.emit({ type: "canon.resolved", issueId: issue.issueId, byStage: issue.stage });
       }
+      const blueprint = context.data.builder?.blueprint;
       for (const issue of checks.issues) {
         if (before.has(issue.issueId)) continue;
+        const elementId = blueprint && elementIdAt(issue.path, blueprint);
         context.emit({
           type: "canon.issue",
           issueId: issue.issueId,
@@ -264,6 +309,7 @@ export const buildMachine = setup({
           severity: issue.severity,
           message: issue.message,
           factIds: issue.factIds,
+          ...(elementId && { elementId }),
         });
       }
       if (errors.length === 0) context.emit({ type: "canon.passed" });
@@ -335,6 +381,7 @@ export const buildMachine = setup({
   initial: "idle",
   context: ({ input }) => ({
     emit: input.emit,
+    ...(input.sourceOf && { sourceOf: input.sourceOf }),
     runners: input.runners,
     data: {},
     repairs: 0,

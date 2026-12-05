@@ -11,13 +11,14 @@ import {
   type WorldPack,
 } from "@ce/contracts";
 import { createActor, toPromise } from "xstate";
-import { buildBlueprint } from "../build";
-import { type CanonIssue, checkCanon, testBlueprint } from "../checks";
+import { blueprintPatches, buildBlueprint, elementKey } from "../build";
+import { type CanonIssue, checkCanon, testBlueprint, testChecks } from "../checks";
 import { saveGame } from "../games";
 import { runDesigner } from "../stages/designer";
 import { type DirectorOutput, runDirector } from "../stages/director";
 import { runLorekeeper } from "../stages/lorekeeper";
 import { runWriter } from "../stages/writer";
+import { createFocusTracker } from "./focus";
 import {
   type Answer,
   type BuildData,
@@ -97,6 +98,38 @@ const AGENT_STAGE: Record<StageKey, StageId> = {
   builder: "builder",
   checks: "tester",
 };
+
+const BUILD_VERB = {
+  room: "Laying out",
+  object: "Placing",
+  cast: "Bringing in",
+  clue: "Planting a clue:",
+  dialogue: "Writing the words of",
+} as const;
+
+/** What each stage says it is doing the moment it starts, in the player's words. */
+const START_MESSAGE: Record<StageId, string> = {
+  director: "Reading your idea…",
+  lorekeeper: "Reading chapters for people, places and clues…",
+  designer: "Sketching the rooms and who stands where…",
+  writer: "Writing what each character says…",
+  artist: "Drawing the pictures…",
+  builder: "Putting the game together…",
+  tester: "Playing the game through to see it can be won…",
+  canon: "Checking every piece against the book…",
+};
+
+/** Keeps a progress message within the 80 characters the live view has room for. */
+const brief = (message: string): string =>
+  message.length <= 80 ? message : `${message.slice(0, 79)}…`;
+
+const FOCUS_KIND = {
+  room: "place",
+  cast: "cast",
+  object: "object",
+  clue: "clue",
+  dialogue: "dialogue",
+} as const;
 
 function providerEventBody(stage: StageId, e: ProviderEvent): EventBody {
   switch (e.type) {
@@ -182,6 +215,22 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
     closed = true;
   };
 
+  const names = new Map<string, string>();
+  const sources = new Map<string, { chapter: number; start: number; end: number }>();
+  for (const f of [
+    ...world.characters,
+    ...world.places,
+    ...world.objects,
+    ...world.events,
+    ...world.rules,
+  ]) {
+    if ("name" in f) names.set(f.id, f.name);
+    const first = f.sources[0];
+    if (first) sources.set(f.id, { chapter: first.chapter, start: first.start, end: first.end });
+  }
+  /** Elements a Builder pass has announced, so a rebuild after repair updates instead of adding. */
+  let announced = new Set<string>();
+
   const defaults: Record<StageKey, StageImpl> = {
     director: (_data, ctx) =>
       runDirector(
@@ -241,11 +290,42 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
           `Could not assemble the game: ${built.errors.join("; ")}`,
         );
       }
+      const patches = blueprintPatches(built.blueprint);
+      const now = new Set(patches.map(elementKey));
+      for (const key of announced) {
+        if (now.has(key)) continue;
+        const [kind, id] = key.split(":");
+        emit({
+          type: "blueprint.patched",
+          stage: "builder",
+          op: "remove",
+          path: "",
+          value: null,
+          element: { kind: kind as keyof typeof FOCUS_KIND, id: id ?? "" },
+        });
+      }
+      patches.forEach((patch, i) => {
+        const el = patch.element;
+        const name = (el && names.get(el.id)) ?? el?.id ?? "";
+        emit({
+          type: "stage.progress",
+          stage: "builder",
+          message: brief(`${BUILD_VERB[el?.kind ?? "room"]} ${name}`),
+          done: i + 1,
+          total: patches.length,
+          ...(el && { focus: { kind: FOCUS_KIND[el.kind], elementId: el.id } }),
+        });
+        emit({ ...patch, op: announced.has(elementKey(patch)) ? "update" : "add" });
+      });
+      announced = now;
       return { blueprint: built.blueprint, adjustments: built.adjustments };
     },
     checks: async (data) => {
       const { blueprint } = required(data.builder, "builder");
-      return { test: testBlueprint(blueprint), issues: checkCanon(blueprint, world) };
+      return {
+        test: { ...testBlueprint(blueprint), checks: testChecks(blueprint) },
+        issues: checkCanon(blueprint, world),
+      };
     },
   };
 
@@ -266,16 +346,37 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
             return { ...out, gameType: "mystery" };
           }
         : base;
-    runners[key] = (data, signal) =>
-      impl(data, {
-        signal,
-        onProviderEvent: (e) => emit(providerEventBody(AGENT_STAGE[key], e)),
+    runners[key] = (data, signal) => {
+      const stage = AGENT_STAGE[key];
+      for (const s of key === "checks" ? (["tester", "canon"] as const) : [stage]) {
+        emit({ type: "stage.progress", stage: s, message: START_MESSAGE[s] });
+      }
+      const focus = createFocusTracker({
+        onFocus: (f) => {
+          const id = f.factIds[0];
+          emit({
+            type: "stage.progress",
+            stage,
+            message: brief(`Thinking about ${names.get(id) ?? id}…`),
+            focus: f,
+          });
+        },
       });
+      return impl(data, {
+        signal,
+        onProviderEvent: (e) => {
+          emit(providerEventBody(stage, e));
+          if (e.type === "text-delta") focus.push(e.text);
+        },
+      });
+    };
   }
 
   emit({ type: "build.started", prompt });
 
-  const actor = createActor(buildMachine, { input: { emit, runners } });
+  const actor = createActor(buildMachine, {
+    input: { emit, runners, sourceOf: (id) => sources.get(id) },
+  });
   const cancel = (): void => {
     if (!closed) actor.send({ type: "CANCEL" });
   };

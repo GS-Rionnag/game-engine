@@ -1,2 +1,2 @@
 export { type CanonIssue, checkCanon } from "./canon";
-export { type TestResult, testBlueprint } from "./tester";
+export { type TestResult, testBlueprint, testChecks } from "./tester";
