@@ -4,4 +4,6 @@ import { mountPlayer } from "../src/index";
 
 const el = document.getElementById("game");
 if (!el) throw new Error("missing #game");
-await mountPlayer(el, Blueprint.parse(raw));
+el.style.cssText = "width:640px;height:480px";
+const handle = await mountPlayer(el, Blueprint.parse(raw));
+(window as unknown as { __HANDLE__?: unknown }).__HANDLE__ = handle;
