@@ -10,7 +10,8 @@
     },
     "apps/desktop": {
       "entry": ["vite.{main,preload,renderer}.config.ts"],
-      "project": ["*.ts", "src/**/*.{ts,tsx}"]
+      "project": ["*.ts", "src/**/*.{ts,tsx}"],
+      "ignoreDependencies": ["tailwindcss"]
     }
   }
 }

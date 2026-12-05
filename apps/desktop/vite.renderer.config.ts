@@ -1,4 +1,5 @@
 import path from "node:path";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
@@ -33,7 +34,7 @@ function externalReactPreamble(): Plugin {
 
 export default defineConfig({
   root: path.join(here, "src/renderer"),
-  plugins: [react(), externalReactPreamble()],
+  plugins: [tailwindcss(), react(), externalReactPreamble()],
   build: {
     // Forge expects renderer output under .vite/renderer/<name>; root moved, so make it absolute.
     outDir: path.join(here, ".vite/renderer/main_window"),
