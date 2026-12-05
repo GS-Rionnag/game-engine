@@ -1,0 +1,158 @@
+/* Design tokens from docs/design/DESIGN.md section 2 (the single source of truth). Do not tweak values here without
+   changing the doc. Raw values live on :root / [data-theme="dark"]; @theme inline exposes them as Tailwind utilities. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  /* Porcelain (light, default) */
+  color-scheme: light;
+  --ce-canvas: #e9ece8;
+  --ce-surface: #fafaf7;
+  --ce-surface-raised: #ffffff;
+  --ce-board: #f4f5f1;
+  --ce-board-well: #e3e7e2;
+  --ce-line: #d5d9d2;
+  --ce-line-soft: #e1e4de;
+  --ce-text: #1c2130;
+  --ce-text-muted: #5b6170;
+  --ce-text-faint: #8a90a0; /* faint = non-essential only */
+  --ce-accent: #2846a0;
+  --ce-accent-fill: #2846a0;
+  --ce-on-accent: #ffffff;
+  --ce-accent-wash: #dce3f2;
+  --ce-focus: #2846a0;
+  --ce-cue-off: #c2c7bf;
+  --ce-cue-go: #1e9e5a;
+  --ce-cue-standby: #b5730a;
+  --ce-cue-clear: #8a90a0;
+  --ce-success: #1e7a48;
+  --ce-warning: #9a5b00;
+  --ce-danger: #b23a0e; /* danger is orange-red: red = thread */
+  --ce-scrim: rgba(28, 33, 48, 0.32);
+  --ce-shadow-1: 0 1px 2px rgba(28, 33, 48, 0.08);
+  --ce-shadow-2: 0 12px 22px rgba(28, 33, 48, 0.16), 0 2px 4px rgba(28, 33, 48, 0.08);
+  --ce-shadow-3: 0 24px 48px rgba(28, 33, 48, 0.18), 0 2px 6px rgba(28, 33, 48, 0.08);
+  --ce-glass: rgba(250, 250, 247, 0.9);
+}
+[data-theme="dark"] {
+  /* Night glaze */
+  color-scheme: dark;
+  --ce-canvas: #121726;
+  --ce-surface: #1a2032;
+  --ce-surface-raised: #222a40;
+  --ce-board: #171d2e;
+  --ce-board-well: #0f1320;
+  --ce-line: #3a4460;
+  --ce-line-soft: #262e45;
+  --ce-text: #eceae3;
+  --ce-text-muted: #a3a9ba;
+  --ce-text-faint: #6f7790;
+  --ce-accent: #8ea6f5;
+  --ce-accent-fill: #3554b8;
+  --ce-on-accent: #ffffff;
+  --ce-accent-wash: rgba(142, 166, 245, 0.16);
+  --ce-focus: #9db4ff;
+  --ce-cue-off: #38415a;
+  --ce-cue-go: #45d483;
+  --ce-cue-standby: #f2b33d;
+  --ce-cue-clear: #6f7790;
+  --ce-success: #4fd18b;
+  --ce-warning: #f2b33d;
+  --ce-danger: #ff8a5b;
+  --ce-scrim: rgba(5, 7, 12, 0.55);
+  --ce-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --ce-shadow-2: 0 12px 24px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.3);
+  --ce-shadow-3: 0 24px 48px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --ce-glass: rgba(30, 37, 58, 0.9);
+}
+
+@theme inline {
+  --color-canvas: var(--ce-canvas);
+  --color-surface: var(--ce-surface);
+  --color-surface-raised: var(--ce-surface-raised);
+  --color-board: var(--ce-board);
+  --color-board-well: var(--ce-board-well);
+  --color-line: var(--ce-line);
+  --color-line-soft: var(--ce-line-soft);
+  --color-text: var(--ce-text);
+  --color-muted: var(--ce-text-muted);
+  --color-faint: var(--ce-text-faint);
+  --color-accent: var(--ce-accent);
+  --color-accent-fill: var(--ce-accent-fill);
+  --color-on-accent: var(--ce-on-accent);
+  --color-accent-wash: var(--ce-accent-wash);
+  --color-focus: var(--ce-focus);
+  --color-cue-off: var(--ce-cue-off);
+  --color-cue-go: var(--ce-cue-go);
+  --color-cue-standby: var(--ce-cue-standby);
+  --color-cue-clear: var(--ce-cue-clear);
+  --color-success: var(--ce-success);
+  --color-warning: var(--ce-warning);
+  --color-danger: var(--ce-danger);
+  --color-thread: var(--w-thread);
+  --color-thread-wash: var(--w-thread-wash);
+  --color-card-face: var(--w-card-face);
+  --color-card-ink: var(--w-card-ink);
+  --color-card-red: var(--w-card-red);
+  --color-card-back: var(--w-card-back);
+  --font-text: var(
+    --w-font-text,
+    "Newsreader Variable",
+    "Newsreader",
+    "Iowan Old Style",
+    "Palatino Linotype",
+    Georgia,
+    serif
+  );
+  --font-ui: "Schibsted Grotesk Variable", "Schibsted Grotesk", system-ui, "Segoe UI", sans-serif;
+  --shadow-1: var(--ce-shadow-1);
+  --shadow-2: var(--ce-shadow-2);
+  --shadow-3: var(--ce-shadow-3);
+}
+@theme {
+  /* type scale (px / line-height / tracking); serif sizes use font-optical-sizing:auto */
+  --text-display: 30px;
+  --text-display--line-height: 1.1;
+  --text-display--letter-spacing: -0.015em; /* serif */
+  --text-title: 23px;
+  --text-title--line-height: 1.3;
+  --text-title--letter-spacing: -0.005em; /* serif: dialogue line */
+  --text-heading: 19px;
+  --text-heading--line-height: 1.2;
+  --text-heading--letter-spacing: -0.01em; /* serif: screen titles */
+  --text-read: 15px;
+  --text-read--line-height: 1.5; /* serif: passages, status */
+  --text-ui: 13.5px;
+  --text-ui--line-height: 1.3; /* sans: names, buttons */
+  --text-ui-sm: 12.5px;
+  --text-ui-sm--line-height: 1.25; /* sans: meta, badges */
+  --text-micro: 11px;
+  --text-micro--line-height: 1;
+  --text-micro--letter-spacing: 0.01em; /* sans: kbd, footnote */
+  /* radii by hierarchy: smaller things, smaller radii */
+  --radius-xs: 3px;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  /* motion */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Theme swap is instant: nothing tweens (DESIGN.md 2.2). The class lives for one frame. */
+.ce-theme-switching,
+.ce-theme-switching * {
+  /* biome-ignore lint/complexity/noImportantStyles: must beat every component transition for one frame */
+  transition: none !important;
+}
+
+/* prefers-reduced-transparency: glass becomes solid surface-raised (DESIGN.md 4.3). */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --ce-glass: #ffffff;
+  }
+  [data-theme="dark"] {
+    --ce-glass: #222a40;
+  }
+}

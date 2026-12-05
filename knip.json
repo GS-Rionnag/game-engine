@@ -12,7 +12,11 @@
     "apps/desktop": {
       "entry": ["vite.{main,preload,renderer}.config.ts"],
       "project": ["*.ts", "src/**/*.{ts,tsx}"],
-      "ignoreDependencies": ["tailwindcss"]
+      "ignoreDependencies": [
+        "tailwindcss",
+        "@fontsource-variable/newsreader",
+        "@fontsource-variable/schibsted-grotesk"
+      ]
     }
   }
 }

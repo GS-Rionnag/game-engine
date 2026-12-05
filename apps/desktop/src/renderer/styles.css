@@ -1,4 +1,30 @@
 @import "tailwindcss";
+@import "./theme/fonts.css";
+@import "./theme/tokens.css";
+@import "./theme/worlds.css";
+
+@layer base {
+  html {
+    font-optical-sizing: auto;
+  }
+  body {
+    margin: 0;
+    background: var(--ce-canvas);
+    color: var(--ce-text);
+    font-family: var(--font-ui);
+    font-size: var(--text-ui);
+    line-height: 1.3;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Focus (DESIGN.md 8): :focus-visible only, 2 px ring, 2 px offset. Outline, never box-shadow. */
+  :focus-visible {
+    outline: 2px solid var(--ce-focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--ce-accent-wash);
+  }
+}
 
 /* Three pulsing dots next to a running stage; static when the user prefers reduced motion. */
 .ce-dots {

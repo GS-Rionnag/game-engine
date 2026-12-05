@@ -1,0 +1,27 @@
+/* World theme layer (DESIGN.md section 3). A world may only set --w-* vars; the shell tokens never change.
+
+:root,
+
+  --w-thread: #c3242e;
+  --w-thread-wash: rgba(195, 36, 46, 0.14);
+  --w-thread-glow: transparent;
+  --w-board-line: #2846a0;
+  --w-piece: #fbfbf8;
+  --w-piece-ink: #2846a0;
+  --w-card-face: #fafaf7;
+  --w-card-ink: #1c2130;
+  --w-card-red: #c3242e;
+  --w-card-back: #2846a0;
+  --w-card-edge: #cfd3cc;
+}
+[data-theme="dark"] {
+  --w-thread: #f0525a;
+  --w-thread-wash: rgba(240, 82, 90, 0.2);
+  --w-thread-glow: rgba(240, 82, 90, 0.55);
+  --w-board-line: #6a84d6;
+  --w-piece: #eeeae0;
+  --w-piece-ink: #2846a0;
+  --w-card-face: #eeeae0;
+  --w-card-back: #2f4db0;
+  --w-card-edge: #0b0e17;
+}
