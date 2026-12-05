@@ -1,4 +1,4 @@
-import { type EngineEvent, StartBuildRequest } from "@ce/contracts";
+import { type BuildFailReason, type EngineEvent, StartBuildRequest } from "@ce/contracts";
 import { z } from "zod";
 import { BuildId, HostMessage } from "./host-protocol";
 
@@ -50,7 +50,10 @@ export class BuildTracker {
   }
 
   /** Fails every in-flight build (e.g. the host crashed) and forgets them. */
-  failInFlight(reason: string, now: () => string = () => new Date().toISOString()): EngineEvent[] {
+  failInFlight(
+    reason: BuildFailReason,
+    now: () => string = () => new Date().toISOString(),
+  ): EngineEvent[] {
     const events: EngineEvent[] = [...this.#lastSeq].map(([buildId, seq]) => ({
       type: "build.failed",
       buildId,

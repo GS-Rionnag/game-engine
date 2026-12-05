@@ -18,7 +18,9 @@ const started = (buildId: string, seq = 0): EngineEvent => ({
 
 describe("parseStartRequest", () => {
   it("returns the prompt of a valid payload", () => {
-    expect(parseStartRequest({ prompt: "a detective game" })).toBe("a detective game");
+
+      "a detective game",
+    );
   });
 
   it.each([

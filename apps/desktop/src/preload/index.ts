@@ -7,7 +7,7 @@ declare const __CE_VERSION__: string;
 // Only these wrappers cross the bridge; ipcRenderer itself and the IPC event object never do.
 const api: CeApi = {
   version: __CE_VERSION__,
-  startBuild: (prompt) => ipcRenderer.invoke(IpcChannels.startBuild, { prompt }),
+
   cancelBuild: (buildId) => ipcRenderer.invoke(IpcChannels.cancelBuild, { buildId }),
   onEvent: (callback) => {
     const listener = (_event: unknown, payload: EngineEvent): void => callback(payload);

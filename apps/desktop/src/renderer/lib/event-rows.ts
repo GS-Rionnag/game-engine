@@ -1,13 +1,7 @@
-import type { EngineEvent, StageId } from "@ce/contracts";
+import { DirectorOutput, type EngineEvent, type StageId } from "@ce/contracts";
 import { describeBuildFailure, describeProviderError } from "./errors";
 
-type DirectorQuestion = {
-  id: string;
-  text: string;
-  options: string[];
-  default: string;
-};
-export type DirectorView = { title: string; questions: DirectorQuestion[] };
+export type DirectorView = Pick<DirectorOutput, "title" | "questions">;
 
 type Row =
   | { kind: "event"; key: string; type: string; detail: string }
@@ -29,30 +23,10 @@ export const initialPanelState: PanelState = {
   finished: false,
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-/** Structural check of a Director stage output; the renderer does not import the engine package. */
+/** Validates a Director stage output with the shared contract schema. */
 export function parseDirectorOutput(output: unknown): DirectorView | null {
-  if (!isRecord(output) || typeof output.title !== "string" || !Array.isArray(output.questions)) {
-    return null;
-  }
-  const questions: DirectorQuestion[] = [];
-  for (const q of output.questions as unknown[]) {
-    if (
-      !isRecord(q) ||
-      typeof q.id !== "string" ||
-      typeof q.text !== "string" ||
-      typeof q.default !== "string" ||
-      !Array.isArray(q.options) ||
-      !q.options.every((o: unknown) => typeof o === "string")
-    ) {
-      return null;
-    }
-    questions.push({ id: q.id, text: q.text, options: q.options as string[], default: q.default });
-  }
-  return { title: output.title, questions };
+  const parsed = DirectorOutput.safeParse(output);
+  return parsed.success ? { title: parsed.data.title, questions: parsed.data.questions } : null;
 }
 
 function usageLabel(event: Extract<EngineEvent, { type: "usage.updated" }>): string | null {

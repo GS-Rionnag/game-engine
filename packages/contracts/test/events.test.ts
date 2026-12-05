@@ -51,6 +51,16 @@ const samples = [
   { type: "usage.updated", status: "allowed" },
   { type: "build.completed", gameId: "g1" },
   { type: "build.failed", reason: "cancelled" },
+  { type: "build.failed", reason: "engine-crashed" },
+  {
+    type: "build.awaiting-answers",
+    questions: ["q1", "q2", "q3"].map((id) => ({
+      id,
+      text: "Tone?",
+      options: ["dark", "light"],
+      default: "dark",
+    })),
+  },
 ].map((s, i) => ({ ...base, seq: i, ...s }));
 
 describe("EngineEvent", () => {
@@ -59,7 +69,12 @@ describe("EngineEvent", () => {
   });
   it("covers every variant", () => {
     const types = new Set(samples.map((s) => s.type));
-    expect(types.size).toBe(18);
+    expect(types.size).toBe(19);
+  });
+  it("rejects a free-form build.failed reason", () => {
+    expect(
+      EngineEvent.safeParse({ ...base, seq: 0, type: "build.failed", reason: "boom" }).success,
+    ).toBe(false);
   });
   it("rejects unknown type", () => {
     expect(EngineEvent.safeParse({ ...base, seq: 0, type: "nope" }).success).toBe(false);

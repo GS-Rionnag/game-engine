@@ -1,29 +1,7 @@
 import { readFileSync } from "node:fs";
-import type { AgentProvider, ProviderEvent } from "@ce/contracts";
-import { z } from "zod";
+import { type AgentProvider, DirectorOutput, type ProviderEvent } from "@ce/contracts";
 
-const Question = z.object({
-  id: z.string(),
-  text: z.string(),
-  options: z.array(z.string()).min(2).max(4),
-  default: z.string(),
-});
-
-export const DirectorOutput = z.object({
-  gameType: z.enum(["mystery", "explore"]),
-  title: z.string(),
-  questions: z
-    .array(
-      // `refine` is not representable in JSON Schema, so the CLI schema is unaffected;
-      // it only rejects a default that is not one of the options after the model answers.
-      Question.refine((q) => q.options.includes(q.default), {
-        message: "default must be one of the options",
-      }),
-    )
-    .min(3)
-    .max(5),
-});
-export type DirectorOutput = z.infer<typeof DirectorOutput>;
+export { DirectorOutput };
 
 // TODO(bundling): this reads director.md from disk next to this module, which only works when
 // the engine runs as unbundled Node/tsx. When the engine is bundled for Electron, replace this

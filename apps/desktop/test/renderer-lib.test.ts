@@ -13,7 +13,12 @@ function ev(partial: Record<string, unknown>): EngineEvent {
 const director = {
   gameType: "mystery",
 
-  questions: [{ id: "q1", text: "Tone?", options: ["Light", "Dark"], default: "Light" }],
+  questions: ["q1", "q2", "q3"].map((id) => ({
+    id,
+    text: "Tone?",
+    options: ["Light", "Dark"],
+    default: "Light",
+  })),
 };
 
 describe("applyEvent", () => {
@@ -48,7 +53,7 @@ describe("applyEvent", () => {
       ev({ type: "stage.completed", stage: "director", output: director }),
     );
 
-    expect(s.director?.questions).toHaveLength(1);
+    expect(s.director?.questions).toHaveLength(3);
   });
 
   it("records errors and finishes on failure", () => {

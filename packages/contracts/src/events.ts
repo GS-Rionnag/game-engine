@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { Blueprint } from "./blueprint";
 import { ProviderErrorShape } from "./errors";
+import { DirectorOutput } from "./stages";
 import { FactId } from "./world";
 
 export const StageId = z.enum([
@@ -13,6 +15,20 @@ export const StageId = z.enum([
   "canon",
 ]);
 export type StageId = z.infer<typeof StageId>;
+
+export const BuildFailReason = z.enum([
+  "cancelled",
+  "engine-crashed",
+  "rate-limited",
+  "not-installed",
+  "not-signed-in",
+  "timeout",
+  "bad-output",
+  "unsolvable",
+  "canon",
+  "exited",
+]);
+export type BuildFailReason = z.infer<typeof BuildFailReason>;
 
 const base = { buildId: z.string(), seq: z.number().int().min(0), at: z.iso.datetime() };
 
@@ -73,7 +89,17 @@ export const EngineEvent = z.discriminatedUnion("type", [
     utilization: z.number().optional(),
     resetsAt: z.number().optional(),
   }),
-  z.object({ ...base, type: z.literal("build.completed"), gameId: z.string() }),
-  z.object({ ...base, type: z.literal("build.failed"), reason: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("build.awaiting-answers"),
+    questions: DirectorOutput.shape.questions,
+  }),
+  z.object({
+    ...base,
+    type: z.literal("build.completed"),
+    gameId: z.string(),
+    blueprint: Blueprint.optional(),
+  }),
+  z.object({ ...base, type: z.literal("build.failed"), reason: BuildFailReason }),
 ]);
 export type EngineEvent = z.infer<typeof EngineEvent>;

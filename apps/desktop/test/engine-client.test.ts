@@ -59,27 +59,27 @@ describe("engine client", () => {
   it("forks the host lazily, only on first use", () => {
     const { client, hosts } = setup();
     expect(hosts).toHaveLength(0);
-    client.startBuild({ prompt: "hi" });
+
     expect(hosts).toHaveLength(1);
-    client.startBuild({ prompt: "again" });
+
     expect(hosts).toHaveLength(1);
   });
 
   it("generates the buildId in main and sends start to the host", () => {
     const { client, hosts } = setup();
-    expect(client.startBuild({ prompt: "hi" })).toEqual({ buildId: "build-1" });
+
     expect(hosts[0]?.sent).toEqual([{ kind: "start", buildId: "build-1", prompt: "hi" }]);
   });
 
   it("rejects an invalid start payload without forking", () => {
     const { client, hosts } = setup();
-    expect(() => client.startBuild({ prompt: "" })).toThrow();
+
     expect(hosts).toHaveLength(0);
   });
 
   it("forwards valid events for known builds and drops everything else", () => {
     const { client, hosts, events } = setup();
-    const { buildId } = client.startBuild({ prompt: "hi" });
+
     hosts[0]?.emit({ kind: "event", event: started(buildId, 0) });
     hosts[0]?.emit({ kind: "event", event: started("forged", 0) });
     hosts[0]?.emit({ kind: "event", event: { type: "evil" } });
@@ -89,7 +89,7 @@ describe("engine client", () => {
 
   it("forwards cancel only for known builds", () => {
     const { client, hosts } = setup();
-    const { buildId } = client.startBuild({ prompt: "hi" });
+
     client.cancelBuild({ buildId: "unknown" });
     client.cancelBuild({ buildId });
     expect(hosts[0]?.sent).toEqual([
@@ -101,7 +101,7 @@ describe("engine client", () => {
 
   it("fails in-flight builds with engine-crashed and re-forks on next use", () => {
     const { client, hosts, events } = setup();
-    const { buildId } = client.startBuild({ prompt: "hi" });
+
     hosts[0]?.emit({ kind: "event", event: started(buildId, 0) });
     hosts[0]?.exit(1);
     expect(events.at(-1)).toMatchObject({
@@ -110,7 +110,7 @@ describe("engine client", () => {
       seq: 1,
       reason: "engine-crashed",
     });
-    client.startBuild({ prompt: "next" });
+
     expect(hosts).toHaveLength(2);
   });
 
@@ -145,7 +145,7 @@ describe("engine client", () => {
 
   it("shutdown sends shutdown and resolves when the host exits", async () => {
     const { client, hosts } = setup();
-    client.startBuild({ prompt: "hi" });
+
     const done = client.shutdown();
     expect(hosts[0]?.sent.at(-1)).toEqual({ kind: "shutdown" });
     hosts[0]?.exit(0);
@@ -157,7 +157,7 @@ describe("engine client", () => {
     vi.useFakeTimers();
     try {
       const { client, hosts } = setup({ killGraceMs: 2000 });
-      client.startBuild({ prompt: "hi" });
+
       const done = client.shutdown();
       await vi.advanceTimersByTimeAsync(1999);
       expect(hosts[0]?.killed).toBe(false);
