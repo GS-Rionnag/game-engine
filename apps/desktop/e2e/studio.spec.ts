@@ -16,7 +16,8 @@ const fixtures = path.resolve(repoRoot, "packages/engine/test/fixtures");
 const fakeClaude = path.join(fixtures, "fake-claude.mjs");
 const stageFixtures = path.join(fixtures, "stages");
 
-const STAGES = ["director", "lorekeeper", "designer", "writer", "builder", "checks"] as const;
+/** Engine stage ids behind the six stage rows (tester + canon make up the checks row). */
+const STAGES = ["director", "lorekeeper", "designer", "writer", "builder", "tester", "canon"];
 
 let app: ElectronApplication | undefined;
 let tmp: string;
@@ -79,12 +80,11 @@ test("prompt, questions, submit: all six stages finish and the game is playable 
   expect(await questions.locator("fieldset").count()).toBeGreaterThanOrEqual(3);
   await page.getByTestId("submit-answers").click();
 
-  for (const id of STAGES) {
-    await expect(page.getByTestId(`stage-${id}`)).toHaveAttribute("data-status", "done", {
-      timeout: 60_000,
-    });
-  }
-  await expect(page.getByTestId("play-title")).toHaveText(GAME_TITLE, { timeout: 30_000 });
+  // The stage list gives way to the player the moment the build completes, and the fake CLI
+  // finishes in well under a second, so the rows cannot be watched turning "done" here (the
+  // renderer's stage rows are covered by test/studio-build-flow.test.ts). The saved build log
+  // tells which stages ran and finished.
+  await expect(page.getByTestId("play-title")).toHaveText(GAME_TITLE, { timeout: 60_000 });
   await expect(page.getByTestId("player-wrapper")).toHaveAttribute("data-state", "loaded", {
     timeout: 15_000,
   });
@@ -97,6 +97,16 @@ test("prompt, questions, submit: all six stages finish and the game is playable 
   const blueprintFile = path.join(worldDir, saved[0] as string, "blueprint.json");
   expect(existsSync(blueprintFile)).toBe(true);
   expect(JSON.parse(readFileSync(blueprintFile, "utf8")).meta.title).toBe(GAME_TITLE);
+
+  const log = readFileSync(path.join(worldDir, saved[0] as string, "build-log.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { type: string; stage?: string });
+  const stagesWith = (type: string) => log.filter((e) => e.type === type).map((e) => e.stage);
+  expect(new Set(stagesWith("stage.started"))).toEqual(new Set(STAGES));
+  expect(new Set(stagesWith("stage.completed"))).toEqual(new Set(STAGES));
+  expect(stagesWith("stage.failed")).toEqual([]);
+  expect(log.at(-1)?.type).toBe("build.completed");
 });
 
 test("cancel during a slow stage reports Cancelled and leaves no claude processes or saved game", async () => {
