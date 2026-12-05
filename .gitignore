@@ -1,0 +1,25 @@
+# Secrets (workspace-specific keys, e.g. CONTEXT7_API_KEY)
+.env
+.env.local
+.env.*.local
+
+# Dependencies and build output
+node_modules/
+dist/
+out/
+build/
+coverage/
+storybook-static/
+
+# Playwright / test artifacts
+test-results/
+playwright-report/
+.playwright-cli/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Local agent settings
+.claude/settings.local.json

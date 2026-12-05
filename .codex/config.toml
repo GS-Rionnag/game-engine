@@ -1,0 +1,25 @@
+# Project-scoped Codex config. Codex only loads this file after you mark the project as trusted.
+# Keep in sync with .mcp.json (Claude Code). Secrets live in the git-ignored .env.local, read by tools/mcp/run.mjs.
+
+[mcp_servers.context7]
+command = "node"
+args = ["tools/mcp/run.mjs", "@upstash/context7-mcp@4.9.4"]
+startup_timeout_sec = 60.0
+
+[mcp_servers.chrome-devtools]
+command = "node"
+args = [
+  "tools/mcp/run.mjs",
+  "chrome-devtools-mcp@1.15.0",
+  "--browser-url=http://127.0.0.1:9222",
+  "--usage-statistics=false",
+  "--performance-crux=false",
+  "--category-emulation=false",
+  "--category-network-mocks=false",
+  "--category-pwa=false",
+  "--category-webauthn=false",
+]
+startup_timeout_sec = 60.0
+
+[mcp_servers.motion]
+url = "https://mcp.motion.dev"

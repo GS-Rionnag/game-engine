@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "context7": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["tools/mcp/run.mjs", "@upstash/context7-mcp@4.9.4"]
+    },
+    "chrome-devtools": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "tools/mcp/run.mjs",
+        "chrome-devtools-mcp@1.15.0",
+        "--browser-url=http://127.0.0.1:9222",
+        "--usage-statistics=false",
+        "--performance-crux=false",
+        "--category-emulation=false",
+        "--category-network-mocks=false",
+        "--category-pwa=false",
+        "--category-webauthn=false"
+      ]
+    },
+    "motion": {
+      "type": "http",
+      "url": "https://mcp.motion.dev"
+    }
+  }
+}

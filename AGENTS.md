@@ -1,0 +1,60 @@
+# Character Engine — agent instructions
+
+Shared instructions for every coding agent in this repo (Codex reads this file; Claude Code reads it via `CLAUDE.md`).
+
+## What this project is
+
+A cross-platform desktop app (Electron + React + TypeScript) — an AI game studio. The user describes a game,
+answers preparation questions, picks characters/art styles/mechanics, then watches a team of AI agents build a
+playable web minigame in an animated, interactive workspace. The app drives the user's own installed `claude` and
+`codex` CLIs (the way T3 Code does) and also supports API-key providers.
+
+**Current phase: discovery and design.** Do not scaffold the app, add dependencies, or write production code
+until the design and architecture are approved. Use the Superpowers brainstorming → planning workflow.
+
+Visual quality, motion, and responsiveness are first-class requirements. Avoid generic "AI dashboard" design.
+
+## Two separate toolsets — never mix them
+
+1. **App toolset (this repo's agents):** the skills in `.claude/skills/` + `.agents/skills/` and the MCP servers in
+   `.mcp.json` / `.codex/config.toml`. These help *us* build the desktop app.
+2. **Studio kit (the product's in-app agents):** game-engine, game-QA, and asset-generation skills that the app hands
+   to the agents it spawns inside generated game projects. These will live in a dedicated product folder
+   (e.g. `studio-kit/`) and must **never** be installed into `.claude/skills`, `.agents/skills`, `.mcp.json`, or
+   `.codex/config.toml`.
+
+## App toolset
+
+Skills (mirrored for both agents, pinned in `skills-lock.json`):
+
+| Skill | Use for |
+|---|---|
+| `frontend-design` | Visual direction, design tokens, layout; avoiding templated UI |
+| `emil-design-eng`, `apple-design` | Design-engineering taste and polish |
+| `animate`, `choreograph` | Building animations; multi-element sequences (e.g. agent cursors/activity) |
+| `review-animations`, `find-animation-opportunities`, `animation-performance` | Reviewing motion, finding where motion helps, fixing jank |
+| `motion` | Motion (`motion/react`) API — routes to Motion's hosted skills via the `motion` MCP server |
+| `pixijs` | PixiJS v8 for the animated workspace canvas |
+| `shadcn` | shadcn/ui components via the shadcn CLI |
+| `playwright-cli` | Driving and screenshotting the running app |
+
+MCP servers:
+
+- `context7` — current library docs. Uses this workspace's own Context7 account (`CONTEXT7_API_KEY` in `.env.local`).
+- `chrome-devtools` — performance traces, console, network, screenshots. Attaches to the Electron dev app on
+  `http://127.0.0.1:9222` (the dev build must expose that port; never in production builds).
+- `motion` — Motion docs and hosted animation skills (free tier).
+
+Planned at scaffold time (not installed yet): Playwright CLI, Biome, Vitest, Knip, dependency-cruiser,
+react-doctor (pinned, without its remote playbook fetch), Storybook 11 skills, the `typescript-lsp` Claude Code
+plugin, and a project skill for Electron security/IPC rules.
+
+## Rules for adding tools
+
+- Install skills only with `npx skills@<pinned> add <repo> --skill <name> -a claude-code -a codex --copy`
+  with `DISABLE_TELEMETRY=1`, after reading every file in the skill. Commit `skills-lock.json`.
+- Pin MCP server versions. Start stdio servers through `node tools/mcp/run.mjs <pkg@version>`. Keep `.mcp.json` and
+  `.codex/config.toml` in sync.
+- Never put secrets in committed files. Secrets go in `.env.local` (git-ignored); document keys in `.env.example`.
+- Do not modify global Claude Code or Codex configuration.
+- Skills or docs that fetch remote instructions at run time, or run unpinned `@latest` packages, need review first.
