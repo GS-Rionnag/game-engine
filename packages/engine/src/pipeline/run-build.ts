@@ -10,7 +10,6 @@ import {
   type StageId,
   type WorldPack,
 } from "@ce/contracts";
-import { worldSummary } from "@ce/world";
 import { createActor, toPromise } from "xstate";
 import { buildBlueprint } from "../build";
 import { type CanonIssue, checkCanon, testBlueprint } from "../checks";
@@ -150,7 +149,6 @@ type FinishedData = Required<
 export function runBuild(opts: RunBuildOptions): BuildHandle {
   const buildId = opts.buildId ?? randomUUID();
   const { world, prompt } = opts;
-  const summary = worldSummary(world);
   const startedAt = Date.now();
   let seq = 0;
   let closed = false;
@@ -188,7 +186,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
     director: (_data, ctx) =>
       runDirector(
         provider,
-        { prompt, worldSummary: summary },
+        { prompt, world },
         { signal: ctx.signal, onEvent: ctx.onProviderEvent },
       ),
     lorekeeper: (data, ctx) =>

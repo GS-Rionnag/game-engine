@@ -1,5 +1,6 @@
 import type {
   EngineEvent,
+  GetWorldResponse,
   StartBuildResponse,
   StatusResponse,
   SubmitAnswersRequest,
@@ -15,4 +16,6 @@ export interface CeApi {
   /** Subscribes to engine events; returns an unsubscribe function. */
   onEvent(callback: (event: EngineEvent) => void): () => void;
   getStatus(): Promise<StatusResponse>;
+  /** The loaded world pack (cached in main) plus its source chapter titles. */
+  getWorld(worldId: string): Promise<GetWorldResponse>;
 }

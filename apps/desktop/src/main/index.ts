@@ -17,6 +17,7 @@ import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
 import { originOf } from "./url-policy";
+import { createWorldService } from "./world-service";
 import { resolveWorldsDir } from "./worlds-dir";
 
 /** Production renderer is served from this privileged scheme so CSP can be sent as a real header. */
@@ -78,13 +79,15 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 
+const worldsDir = resolveWorldsDir({
+  packaged: app.isPackaged,
+  appPath: app.getAppPath(),
+  resourcesPath: process.resourcesPath,
+  override: process.env.CE_WORLDS_DIR,
+});
+const getWorld = createWorldService(worldsDir);
+
 function forkEngineHost(): HostHandle {
-  const worldsDir = resolveWorldsDir({
-    packaged: app.isPackaged,
-    appPath: app.getAppPath(),
-    resourcesPath: process.resourcesPath,
-    override: process.env.CE_WORLDS_DIR,
-  });
   // Finished games live under userData; only dev and tests may redirect them.
   const gamesDir =
     !app.isPackaged && process.env.CE_GAMES_DIR
@@ -146,6 +149,10 @@ function registerIpc(): void {
   ipcMain.handle(
     IpcChannels.submitAnswers,
     guarded((payload: unknown) => engine.submitAnswers(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.getWorld,
+    guarded((payload: unknown) => getWorld(payload)),
   );
   ipcMain.handle(
     IpcChannels.getStatus,

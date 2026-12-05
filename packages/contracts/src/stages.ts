@@ -22,6 +22,11 @@ export const DirectorOutput = z.object({
     )
     .min(3)
     .max(5),
+  featured: z
+    .array(FactId)
+    .max(12)
+    .optional()
+    .describe("Optional ids of world characters/places/objects the game should feature."),
 });
 export type DirectorOutput = z.infer<typeof DirectorOutput>;
 

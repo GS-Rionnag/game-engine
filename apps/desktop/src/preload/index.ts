@@ -18,6 +18,7 @@ const api: CeApi = {
       ipcRenderer.removeListener(IpcChannels.engineEvent, listener);
     };
   },
+  getWorld: (worldId) => ipcRenderer.invoke(IpcChannels.getWorld, { worldId }),
   getStatus: () => ipcRenderer.invoke(IpcChannels.getStatus),
 };
 

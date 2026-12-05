@@ -143,3 +143,15 @@ test("missing Claude Code disables Build", async () => {
   await page.getByTestId("prompt").fill("anything");
   await expect(page.getByTestId("build")).toBeDisabled();
 });
+
+test("world explorer lists the cast and shows a source quote", async () => {
+  const { page } = await launch(happy);
+  await page.getByTestId("nav-world").click();
+  await expect(page.getByTestId("world-explorer")).toBeVisible();
+  expect(await page.getByTestId("world-list").locator("li").count()).toBeGreaterThanOrEqual(20);
+
+
+  const card = page.getByTestId("source-card").first();
+  await expect(card).toBeVisible();
+  await expect(card).toContainText(/Chapter \d+ — /);
+});
