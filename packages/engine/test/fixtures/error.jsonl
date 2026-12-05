@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","apiKeySource":"none","model":"claude-sonnet-5-5","tools":["StructuredOutput"]}
+{"type":"result","subtype":"error_max_turns","is_error":true,"duration_ms":900,"result":"Reached maximum number of turns"}
