@@ -8,6 +8,8 @@ const config: ForgeConfig = {
     name: "Character Engine",
     executableName: "character-engine",
     asar: true,
+    // World packs ship next to the app (resources/worlds); the engine host reads them from disk.
+    extraResource: ["../../worlds"],
   },
   rebuildConfig: {},
   makers: [],

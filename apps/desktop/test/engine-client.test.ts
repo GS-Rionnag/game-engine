@@ -68,7 +68,9 @@ describe("engine client", () => {
   it("generates the buildId in main and sends start to the host", () => {
     const { client, hosts } = setup();
 
-    expect(hosts[0]?.sent).toEqual([{ kind: "start", buildId: "build-1", prompt: "hi" }]);
+    expect(hosts[0]?.sent).toEqual([
+
+    ]);
   });
 
   it("rejects an invalid start payload without forking", () => {
@@ -93,10 +95,30 @@ describe("engine client", () => {
     client.cancelBuild({ buildId: "unknown" });
     client.cancelBuild({ buildId });
     expect(hosts[0]?.sent).toEqual([
-      { kind: "start", buildId, prompt: "hi" },
+
       { kind: "cancel", buildId },
     ]);
     expect(() => client.cancelBuild(42)).toThrow();
+  });
+
+  it("forwards answers only for known builds and validates them", () => {
+    const { client, hosts } = setup();
+
+    const answers = [{ questionId: "tone", answer: "Spooky" }];
+    client.submitAnswers({ buildId: "unknown", answers });
+    client.submitAnswers({ buildId, answers });
+    expect(hosts[0]?.sent).toEqual([
+
+      { kind: "answers", buildId, answers },
+    ]);
+    expect(() => client.submitAnswers({ buildId, answers: "nope" })).toThrow();
+  });
+
+  it("does not fork a host for answers or cancel", () => {
+    const { client, hosts } = setup();
+    client.submitAnswers({ buildId: "b", answers: [] });
+    client.cancelBuild({ buildId: "b" });
+    expect(hosts).toHaveLength(0);
   });
 
   it("fails in-flight builds with engine-crashed and re-forks on next use", () => {

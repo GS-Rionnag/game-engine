@@ -17,6 +17,7 @@ import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
 import { originOf } from "./url-policy";
+import { resolveWorldsDir } from "./worlds-dir";
 
 /** Production renderer is served from this privileged scheme so CSP can be sent as a real header. */
 const APP_SCHEME = "ce-app";
@@ -78,8 +79,15 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null;
 
 function forkEngineHost(): HostHandle {
+  const worldsDir = resolveWorldsDir({
+    packaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+    override: process.env.CE_WORLDS_DIR,
+  });
   const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
     serviceName: "engine-host",
+    env: { ...process.env, CE_WORLDS_DIR: worldsDir },
   });
   return {
     postMessage: (message) => child.postMessage(message),
@@ -129,6 +137,10 @@ function registerIpc(): void {
   ipcMain.handle(
     IpcChannels.cancelBuild,
     guarded((payload: unknown) => engine.cancelBuild(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.submitAnswers,
+    guarded((payload: unknown) => engine.submitAnswers(payload)),
   );
   ipcMain.handle(
     IpcChannels.getStatus,

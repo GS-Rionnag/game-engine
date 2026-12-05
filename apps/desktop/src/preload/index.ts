@@ -9,6 +9,8 @@ const api: CeApi = {
   version: __CE_VERSION__,
 
   cancelBuild: (buildId) => ipcRenderer.invoke(IpcChannels.cancelBuild, { buildId }),
+  submitAnswers: (buildId, answers) =>
+    ipcRenderer.invoke(IpcChannels.submitAnswers, { buildId, answers }),
   onEvent: (callback) => {
     const listener = (_event: unknown, payload: EngineEvent): void => callback(payload);
     ipcRenderer.on(IpcChannels.engineEvent, listener);

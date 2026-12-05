@@ -1,6 +1,6 @@
-import type { EngineEvent } from "@ce/contracts";
-import { describe, expect, it } from "vitest";
-import { createHostController, type HostRun } from "../src/main/engine-host-core";
+import type { EngineEvent, WorldPack } from "@ce/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { createHostController, type HostBuild, type HostRun } from "../src/main/engine-host-core";
 import type { HostMessage } from "../src/main/host-protocol";
 
 const at = "2026-12-05T00:00:00.000Z";
@@ -26,74 +26,184 @@ const failed = (buildId: string, seq: number): EngineEvent => ({
   reason: "cancelled",
 });
 
-function setup(run: HostRun) {
-  const posted: HostMessage[] = [];
-  const host = createHostController({
-    run,
-    detect: async () => ({ installed: true, version: "2.1.330" }),
-    post: (m) => posted.push(m),
+
+
+/** A build that never finishes by itself (it settles only when `settle` is called). */
+function hanging(): HostBuild & { settle: () => void } {
+  let settle = () => {};
+  const done = new Promise<void>((resolve) => {
+    settle = resolve;
   });
-  return { host, posted };
+  return { submitAnswers: () => {}, done, settle };
 }
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
+const finished = (): HostBuild => ({ submitAnswers: () => {}, done: Promise.resolve() });
+
+function setup(run: HostRun, extra: { loadWorld?: (id: string) => Promise<WorldPack> } = {}) {
+  const posted: HostMessage[] = [];
+  const exits: number[] = [];
+  const loaded: string[] = [];
+  const host = createHostController({
+    run,
+    loadWorld:
+      extra.loadWorld ??
+      (async (id) => {
+        loaded.push(id);
+        return fakeWorld;
+      }),
+    detect: async () => ({ installed: true, version: "2.1.330" }),
+    post: (m) => posted.push(m),
+    exit: (code) => exits.push(code),
+    shutdownGraceMs: 50,
+  });
+  return { host, posted, exits, loaded };
+}
+
+const start = (buildId: string, extra: Record<string, unknown> = {}) => ({
+  kind: "start",
+  buildId,
+  prompt: "hi",
+
+  ...extra,
+});
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 describe("engine host controller", () => {
-  it("runs a started build and posts each event", async () => {
-    const { host, posted } = setup(async (o) => {
+  it("runs a started build with the loaded world and posts each event", async () => {
+    let seenWorld: WorldPack | undefined;
+    const { host, posted } = setup((o) => {
+      seenWorld = o.world;
       o.onEvent(started(o.buildId, 0));
       o.onEvent(completed(o.buildId, 1));
+      return finished();
     });
-    host.handle({ kind: "start", buildId: "b1", prompt: "hi" });
+    host.handle(start("b1"));
     await tick();
+    expect(seenWorld).toBe(fakeWorld);
     expect(posted.map((m) => m.kind === "event" && m.event.type)).toEqual([
       "build.started",
       "build.completed",
     ]);
   });
 
-  it("aborts the build's signal on cancel", () => {
+  it("loads each world once and reuses it", async () => {
+    const { host, loaded } = setup(() => finished());
+    host.handle(start("b1"));
+    host.handle(start("b2"));
+    await tick();
+    host.handle(start("b3"));
+    await tick();
+
+  });
+
+  it("fails the build when its world cannot be loaded, without running it", async () => {
+    let ran = false;
+    const { host, posted } = setup(
+      () => {
+        ran = true;
+        return hanging();
+      },
+      {
+        loadWorld: async () => {
+          throw new Error("no such world");
+        },
+      },
+    );
+    host.handle(start("b1", { worldId: "nope" }));
+    await tick();
+    expect(ran).toBe(false);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({
+      kind: "event",
+      event: { type: "build.failed", buildId: "b1", seq: 0, reason: "exited" },
+    });
+  });
+
+  it("retries loading a world after a failed load", async () => {
+    let attempts = 0;
+    const { host, posted } = setup(() => hanging(), {
+      loadWorld: async () => {
+        attempts++;
+        if (attempts === 1) throw new Error("transient");
+        return fakeWorld;
+      },
+    });
+    host.handle(start("b1"));
+    await tick();
+    host.handle(start("b2"));
+    await tick();
+    expect(attempts).toBe(2);
+    expect(posted).toHaveLength(1); // only b1's synthetic failure
+  });
+
+  it("aborts the build's signal on cancel", async () => {
     let signal: AbortSignal | undefined;
     const { host } = setup((o) => {
       signal = o.signal;
-      return new Promise(() => {});
+      return hanging();
     });
-    host.handle({ kind: "start", buildId: "b1", prompt: "hi" });
+    host.handle(start("b1"));
+    await tick();
     expect(signal?.aborted).toBe(false);
     host.handle({ kind: "cancel", buildId: "b1" });
     expect(signal?.aborted).toBe(true);
   });
 
-  it("ignores cancel for an unknown build and a duplicate start", () => {
+  it("does not run a build cancelled while its world was loading", async () => {
+    let ran = false;
+    const { host, posted } = setup(
+      () => {
+        ran = true;
+        return hanging();
+      },
+      {
+        loadWorld: async () => {
+          await tick(5);
+          return fakeWorld;
+        },
+      },
+    );
+    host.handle(start("b1"));
+    host.handle({ kind: "cancel", buildId: "b1" });
+    await tick(20);
+    expect(ran).toBe(false);
+    expect(posted[0]).toMatchObject({ event: { type: "build.failed", reason: "cancelled" } });
+  });
+
+  it("forwards answers to the running build and ignores unknown builds", async () => {
+    const received: unknown[] = [];
+    const { host } = setup(() => ({
+      submitAnswers: (a) => received.push(a),
+      done: new Promise(() => {}),
+    }));
+    host.handle(start("b1"));
+    await tick();
+    const answers = [{ questionId: "tone", answer: "Spooky" }];
+    host.handle({ kind: "answers", buildId: "b1", answers });
+    host.handle({ kind: "answers", buildId: "other", answers });
+    expect(received).toEqual([answers]);
+  });
+
+  it("ignores cancel for an unknown build and a duplicate start", async () => {
     let runs = 0;
     const { host } = setup(() => {
       runs++;
-      return new Promise(() => {});
+      return hanging();
     });
     host.handle({ kind: "cancel", buildId: "nope" });
-    host.handle({ kind: "start", buildId: "b1", prompt: "hi" });
-    host.handle({ kind: "start", buildId: "b1", prompt: "again" });
+    host.handle(start("b1"));
+    host.handle(start("b1", { prompt: "again" }));
+    await tick();
     expect(runs).toBe(1);
   });
 
-  it("aborts every build on shutdown", () => {
-    const signals: AbortSignal[] = [];
-    const { host } = setup((o) => {
-      signals.push(o.signal);
-      return new Promise(() => {});
-    });
-    host.handle({ kind: "start", buildId: "a", prompt: "x" });
-    host.handle({ kind: "start", buildId: "b", prompt: "y" });
-    host.handle({ kind: "shutdown" });
-    expect(signals.map((s) => s.aborted)).toEqual([true, true]);
-  });
-
   it("posts a synthetic build.failed when the run rejects without a terminal event", async () => {
-    const { host, posted } = setup(async (o) => {
+    const { host, posted } = setup((o) => {
       o.onEvent(started(o.buildId, 0));
-      throw new Error("boom");
+      return { submitAnswers: () => {}, done: Promise.reject(new Error("boom")) };
     });
-    host.handle({ kind: "start", buildId: "b1", prompt: "hi" });
+    host.handle(start("b1"));
     await tick();
     expect(posted.at(-1)).toMatchObject({
       kind: "event",
@@ -102,17 +212,17 @@ describe("engine host controller", () => {
   });
 
   it("does not add a failure when the run already reported one", async () => {
-    const { host, posted } = setup(async (o) => {
+    const { host, posted } = setup((o) => {
       o.onEvent(failed(o.buildId, 0));
-      throw new Error("cancelled");
+      return { submitAnswers: () => {}, done: Promise.reject(new Error("cancelled")) };
     });
-    host.handle({ kind: "start", buildId: "b1", prompt: "hi" });
+    host.handle(start("b1"));
     await tick();
     expect(posted).toHaveLength(1);
   });
 
   it("answers status with the detected claude provider", async () => {
-    const { host, posted } = setup(async () => {});
+    const { host, posted } = setup(() => hanging());
     host.handle({ kind: "status" });
     await tick();
     expect(posted).toEqual([
@@ -126,11 +236,13 @@ describe("engine host controller", () => {
   it("reports not installed when detection throws", async () => {
     const posted: HostMessage[] = [];
     const host = createHostController({
-      run: async () => {},
+      run: () => hanging(),
+      loadWorld: async () => fakeWorld,
       detect: async () => {
         throw new Error("x");
       },
       post: (m) => posted.push(m),
+      exit: () => {},
     });
     host.handle({ kind: "status" });
     await tick();
@@ -139,10 +251,87 @@ describe("engine host controller", () => {
     ]);
   });
 
-  it("ignores malformed commands", () => {
-    const { host, posted } = setup(async () => {});
-    expect(() => host.handle({ kind: "start", buildId: "", prompt: "" })).not.toThrow();
+  it("ignores malformed commands, including unsafe world ids", () => {
+    const { host, posted, loaded } = setup(() => hanging());
+    expect(() =>
+      host.handle({ kind: "start", buildId: "", prompt: "", worldId: "" }),
+    ).not.toThrow();
+    expect(() => host.handle(start("b1", { worldId: "../etc" }))).not.toThrow();
     expect(() => host.handle("garbage")).not.toThrow();
     expect(posted).toEqual([]);
+    expect(loaded).toEqual([]);
+  });
+
+  describe("shutdown", () => {
+    it("aborts every build", async () => {
+      const signals: AbortSignal[] = [];
+      const { host } = setup((o) => {
+        signals.push(o.signal);
+        return hanging();
+      });
+      host.handle(start("a"));
+      host.handle(start("b"));
+      await tick();
+      host.handle({ kind: "shutdown" });
+      expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+    });
+
+    it("exits once the aborted builds have settled, before the grace period", async () => {
+      vi.useFakeTimers();
+      try {
+        const builds: Array<ReturnType<typeof hanging>> = [];
+        const { host, exits } = setup(() => {
+          const b = hanging();
+          builds.push(b);
+          return b;
+        });
+        host.handle(start("a"));
+        await vi.advanceTimersByTimeAsync(1);
+        host.handle({ kind: "shutdown" });
+        await vi.advanceTimersByTimeAsync(10);
+        expect(exits).toEqual([]);
+        for (const b of builds) b.settle();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(exits).toEqual([0]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("exits after the grace period even if a build never settles", async () => {
+      vi.useFakeTimers();
+      try {
+        const { host, exits } = setup(() => hanging());
+        host.handle(start("a"));
+        await vi.advanceTimersByTimeAsync(1);
+        host.handle({ kind: "shutdown" });
+        await vi.advanceTimersByTimeAsync(49);
+        expect(exits).toEqual([]);
+        await vi.advanceTimersByTimeAsync(2);
+        expect(exits).toEqual([0]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("exits right away when no build is running, and only once", async () => {
+      const { host, exits } = setup(() => hanging());
+      host.handle({ kind: "shutdown" });
+      host.handle({ kind: "shutdown" });
+      await tick(80);
+      expect(exits).toEqual([0]);
+    });
+
+    it("refuses new builds once shutting down", async () => {
+      let runs = 0;
+      const { host } = setup(() => {
+        runs++;
+        return hanging();
+      });
+      host.handle({ kind: "shutdown" });
+      host.handle(start("late"));
+      await tick();
+      expect(runs).toBe(0);
+    });
   });
 });

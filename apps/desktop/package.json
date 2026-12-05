@@ -17,6 +17,7 @@
     "@ce/contracts": "*",
     "@ce/engine": "*",
     "@ce/player": "*",
+    "@ce/world": "*",
     "pixi.js": "8.23.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

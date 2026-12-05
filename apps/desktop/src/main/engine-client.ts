@@ -6,6 +6,7 @@ import {
   parseCancelRequest,
   parseHostMessage,
   parseStartRequest,
+  parseSubmitAnswersRequest,
 } from "./ipc-routing";
 
 /** The slice of Electron's UtilityProcess that the client needs (so it can be faked in tests). */
@@ -90,11 +91,11 @@ export function createEngineClient(options: EngineClientOptions) {
 
   return {
     startBuild(payload: unknown): StartBuildResponse {
-      const prompt = parseStartRequest(payload);
+      const { prompt, worldId } = parseStartRequest(payload);
       const h = ensureHost();
       const buildId = newId();
       tracker.begin(buildId);
-      send(h, { kind: "start", buildId, prompt });
+      send(h, { kind: "start", buildId, prompt, worldId });
       return { buildId };
     },
 
@@ -102,6 +103,12 @@ export function createEngineClient(options: EngineClientOptions) {
     cancelBuild(payload: unknown): void {
       const buildId = parseCancelRequest(payload);
       if (host && tracker.has(buildId)) send(host, { kind: "cancel", buildId });
+    },
+
+    /** Throws on a malformed payload; silently ignores ids main did not issue or that finished. */
+    submitAnswers(payload: unknown): void {
+      const { buildId, answers } = parseSubmitAnswersRequest(payload);
+      if (host && tracker.has(buildId)) send(host, { kind: "answers", buildId, answers });
     },
 
     getStatus(): Promise<StatusResponse> {

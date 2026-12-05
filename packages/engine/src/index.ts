@@ -1,4 +1,9 @@
-export { runBuild } from "./pipeline/run-build";
+export {
+  type BuildHandle,
+  type BuildResult,
+  type RunBuildOptions,
+  runBuild,
+} from "./pipeline/run-build";
 export { ClaudeProvider } from "./providers/claude/adapter";
 export { buildClaudeArgs } from "./providers/claude/args";
 export { resolveClaudeExecutable } from "./providers/claude/resolve";

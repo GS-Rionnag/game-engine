@@ -1,12 +1,23 @@
 import { type BuildFailReason, type EngineEvent, StartBuildRequest } from "@ce/contracts";
 import { z } from "zod";
-import { BuildId, HostMessage } from "./host-protocol";
+import { Answers, BuildId, HostMessage, WorldId } from "./host-protocol";
 
 const CancelBuildRequest = z.object({ buildId: BuildId });
+const StrictStartRequest = StartBuildRequest.extend({ worldId: WorldId });
+const AnswersRequest = z.object({ buildId: BuildId, answers: Answers });
 
-/** Validates a renderer `startBuild` payload and returns the prompt. Throws on invalid input. */
-export function parseStartRequest(payload: unknown): string {
-  return StartBuildRequest.parse(payload).prompt;
+/** Validates a renderer `startBuild` payload. Throws on invalid input. */
+export function parseStartRequest(payload: unknown): { prompt: string; worldId: string } {
+  const { prompt, worldId } = StrictStartRequest.parse(payload);
+  return { prompt, worldId };
+}
+
+/** Validates a renderer `submitAnswers` payload. Throws on invalid input. */
+export function parseSubmitAnswersRequest(payload: unknown): {
+  buildId: string;
+  answers: z.infer<typeof Answers>;
+} {
+  return AnswersRequest.parse(payload);
 }
 
 /** Validates a renderer `cancelBuild` payload and returns the build id. Throws on invalid input. */
