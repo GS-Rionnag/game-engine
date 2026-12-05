@@ -1,5 +1,5 @@
-import { Skeleton } from "./screens/Skeleton";
+import { Studio } from "./screens/Studio";
 
 export function App() {
-  return <Skeleton />;
+  return <Studio />;
 }
