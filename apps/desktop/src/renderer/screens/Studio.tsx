@@ -12,6 +12,7 @@ import {
   startedBuild,
   type UiStageId,
 } from "../lib/build-state";
+import { formatCount, RUNNING_LINE } from "../lib/stage-progress";
 import { type ClaudeStatus, describeClaudeStatus } from "../lib/status";
 import { PlayerFrame } from "../player-frame";
 
@@ -113,6 +114,35 @@ function Questions({
   );
 }
 
+function StageLine({ id, stage }: { id: UiStageId; stage: BuildState["stages"][UiStageId] }) {
+  if (stage.status === "done" && stage.summary) {
+    return (
+      <p data-testid={`summary-${id}`} className="mt-1 text-xs text-neutral-600">
+        {stage.summary}
+      </p>
+    );
+  }
+  if (stage.status !== "running" && stage.status !== "repairing") return null;
+  return (
+    <div className="mt-1 space-y-0.5 text-xs text-neutral-500">
+      <p className="flex items-center gap-1.5">
+        <span>{RUNNING_LINE[id]}</span>
+        <span aria-hidden="true" className="ce-dots">
+          <i />
+          <i />
+          <i />
+        </span>
+        {stage.chars > 0 && (
+          <span className="ml-auto tabular-nums text-neutral-400">
+            {formatCount(stage.chars)} chars
+          </span>
+        )}
+      </p>
+      {stage.snippet && <p className="break-words italic text-neutral-400">{stage.snippet}</p>}
+    </div>
+  );
+}
+
 function StageList({ build }: { build: BuildState }) {
   return (
     <ol className="space-y-2">
@@ -132,9 +162,7 @@ function StageList({ build }: { build: BuildState }) {
                 {STATUS_LABEL[stage.status]}
               </span>
             </div>
-            {stage.line && (
-              <p className="mt-1 break-words text-xs text-neutral-500">{stage.line}</p>
-            )}
+            <StageLine id={id} stage={stage} />
             <div className="mt-1 flex flex-wrap gap-1">
               {stage.facts.map((fact) => (
                 <span key={fact} title={fact} className={`${chip} border-neutral-300`}>

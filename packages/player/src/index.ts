@@ -88,14 +88,16 @@ export async function mountPlayer(
 
     const fit = () => {
       const { w, h } = scene.size();
-      const s = fitScale(w, h, el.clientWidth, el.clientHeight);
+      const cw = el.clientWidth > 0 ? el.clientWidth : w;
+      const s = fitScale(w, h, cw, el.clientHeight);
+      const ch = el.clientHeight > 0 ? el.clientHeight : h * s;
+      // The canvas fills the whole frame; the room is scaled to fit and centred inside it.
       scene.root.scale.set(s);
-      const pw = w * s;
-      const ph = h * s;
-      app.renderer.resize(pw, ph);
-      stage.style.width = `${pw}px`;
-      stage.style.height = `${ph}px`;
-      overlay.setFontSize(Math.max(11, Math.min(17, ph / 32)));
+      scene.root.position.set((cw - w * s) / 2, (ch - h * s) / 2);
+      app.renderer.resize(cw, ch);
+      stage.style.width = `${cw}px`;
+      stage.style.height = `${ch}px`;
+      overlay.setFontSize(Math.max(11, Math.min(17, ch / 32)));
       app.render();
     };
 

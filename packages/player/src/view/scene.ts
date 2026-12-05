@@ -3,6 +3,7 @@ import type { GameState } from "../core";
 import { placeOf } from "../core/state";
 import { type Dir, layoutPlace } from "../map";
 import { chunkSteps, clampLabelX, easeToward, labelSide } from "../sim";
+import { labelVisible } from "./labels";
 import { displayName } from "./names";
 
 /** Padding (px) around the world so edge tokens and labels never clip. */
@@ -17,6 +18,7 @@ const FACING_ROTATION: Record<Dir, number> = {
 };
 
 type Token = { view: Container; label: Text };
+type Npc = { token: Token; tile: { x: number; y: number } };
 
 export interface Scene {
   /** Root to place in the stage; scale it to fit. */
@@ -45,6 +47,8 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
     playerCast ? displayName(playerCast.characterId) : "You",
   );
   world.addChild(room, player.view);
+  // The player is identified by colour and the facing arrow; only nearby NPCs get name labels.
+  player.label.visible = false;
   const facingArrow = player.view.getChildByLabel("facing") as Container;
 
   let shownPlace: string | undefined;
@@ -54,6 +58,7 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
   let clock = 0;
   let exitGlows: Graphics[] = [];
   let objectViews: { clueId: string | undefined; view: Graphics }[] = [];
+  let npcs: Npc[] = [];
 
   function placeLabel({ view, label }: Token): void {
     const cx = clampLabelX(view.x, label.width / 2, -PAD, worldW + PAD);
@@ -71,6 +76,7 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
     for (const child of room.removeChildren()) child.destroy({ children: true });
     exitGlows = [];
     objectViews = [];
+    npcs = [];
     const place = placeOf(bp, state.placeId);
     if (!place) throw new Error(`unknown place ${state.placeId}`);
     const layout = layoutPlace(place, tileSize);
@@ -108,6 +114,7 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
       const token = makeToken(tileSize, false, displayName(c.characterId));
       token.view.position.set((c.tile.x + 0.5) * tileSize, (c.tile.y + 0.5) * tileSize);
       placeLabel(token);
+      npcs.push({ token, tile: { ...c.tile } });
       room.addChild(token.view);
     }
   }
@@ -125,7 +132,7 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
     for (const o of objectViews) {
       o.view.alpha = o.clueId !== undefined && state.clues.includes(o.clueId) ? 0.3 : 1;
     }
-    placeLabel(player);
+    for (const n of npcs) n.token.label.visible = labelVisible(n.tile, state.pos);
     return before.w !== worldW || before.h !== worldH;
   }
 
@@ -141,7 +148,6 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
       }
       const pulse = 0.65 + 0.35 * Math.sin(clock / 330);
       for (const g of exitGlows) g.alpha = pulse;
-      placeLabel(player);
     },
   };
 }

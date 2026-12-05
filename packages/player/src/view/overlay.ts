@@ -82,8 +82,17 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
   const chips = el("div", "position:absolute;top:0.6em;right:0.6em;display:flex;gap:0.4em");
   const toastHost = el(
     "div",
-    "position:absolute;top:3.4em;left:0.6em;right:0.6em;pointer-events:none;display:flex;flex-direction:column;gap:0.4em;align-items:flex-start",
+    "position:absolute;top:3.4em;left:0.6em;right:0.6em;pointer-events:none;display:flex;flex-direction:column;gap:0.4em;align-items:center",
   );
+  // Thin, low-contrast scrollbars that match the dark panels (Firefox + Chromium).
+  const scrollStyle = document.createElement("style");
+  scrollStyle.textContent =
+    ".ce-scroll{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,0.22) transparent}" +
+    ".ce-scroll::-webkit-scrollbar{width:8px;height:8px}" +
+    ".ce-scroll::-webkit-scrollbar-track{background:transparent}" +
+    ".ce-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.22);border-radius:4px;border:2px solid transparent;background-clip:padding-box}" +
+    ".ce-scroll::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,0.36);background-clip:padding-box}";
+  root.append(scrollStyle);
   const hint = el(
     "div",
     `position:absolute;left:0.6em;bottom:0.6em;padding:0.3em 0.7em;border-radius:6px;background:${PANEL_BG};border:${PANEL_BORDER};font-size:0.9em;display:none`,
@@ -173,6 +182,7 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
       "div",
       `pointer-events:auto;box-sizing:border-box;width:100%;max-width:26em;max-height:100%;overflow:auto;padding:1em 1.1em;border-radius:12px;background:${PANEL_BG};border:${PANEL_BORDER}`,
     );
+    card.className = "ce-scroll";
     if (m.mode === "notebook") {
       card.append(
         el("div", `color:${ACCENT};font-weight:700;margin-bottom:0.5em`, "Clue notebook"),
@@ -187,7 +197,7 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
         );
         row.append(
           el("span", `color:${ACCENT};font-weight:700`, String(i + 1)),
-          el("span", "", text),
+          el("span", "min-width:0;overflow-wrap:anywhere", text),
         );
         card.append(row);
       });
@@ -280,13 +290,18 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
       const uiOpen = m.mode === "world";
       chips.style.opacity = uiOpen ? "1" : "0.4";
       renderDialogue(m.mode === "dialogue" ? m.dialogue : null, m.dock);
+      // Toasts sit under the HUD, or at the bottom while the dialogue box is docked to the top,
+      // so they never cover the dialogue.
+      const toastBottom = m.mode === "dialogue" && m.dock === "top";
+      toastHost.style.top = toastBottom ? "" : "3.4em";
+      toastHost.style.bottom = toastBottom ? "0.8em" : "";
       renderPanel(m);
       renderHint(m);
     },
     toast(text) {
       const t = el(
         "div",
-        `max-width:100%;padding:0.45em 0.8em;border-radius:8px;background:${PANEL_BG};border:1px solid ${ACCENT};font-size:0.9em;opacity:0;transform:translateY(-6px);transition:opacity 200ms ${EASE_OUT},transform 200ms ${EASE_OUT}`,
+        `box-sizing:border-box;max-width:28em;padding:0.45em 0.8em;border-radius:8px;overflow-wrap:anywhere;background:${PANEL_BG};border:1px solid ${ACCENT};font-size:0.9em;opacity:0;transform:translateY(-6px);transition:opacity 200ms ${EASE_OUT},transform 200ms ${EASE_OUT}`,
       );
       t.append(
         el("span", `color:${ACCENT};font-weight:700;margin-right:0.5em`, "New clue"),
@@ -300,7 +315,7 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
       later(() => {
         t.style.opacity = "0";
         later(() => t.remove(), 220);
-      }, 3200);
+      }, 2500);
     },
     setFontSize(px) {
       root.style.fontSize = `${px}px`;
