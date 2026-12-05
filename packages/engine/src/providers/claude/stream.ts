@@ -6,9 +6,11 @@ const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 
+// Text fallbacks, used only when the result carries no structured error fields.
 const AUTH_RE =
-  /invalid api key|\/login|not logged in|log in|sign in|authentication|unauthorized|401/i;
-const RATE_RE = /rate.?limit|limit reached|usage limit|429|overloaded_quota/i;
+  /invalid api key|please run \/login|not logged in|failed to authenticate|authentication[_ ]error|\bunauthorized\b|api error: 401\b/i;
+const RATE_RE =
+  /rate.?limit|limit reached|usage limit|overloaded_quota|api error: 429\b|too many requests/i;
 
 function rateLimitEvent(info: Json): ProviderEvent {
   const window = str(info.rateLimitType);
@@ -78,11 +80,28 @@ export async function parseClaudeStream(
   }
 
   if (result.is_error === true) {
-    const text = str(result.result) ?? str(result.subtype) ?? "Claude reported an error";
-    if (rejected || RATE_RE.test(text)) {
+    const errors = Array.isArray(result.errors)
+      ? result.errors.filter((x): x is string => typeof x === "string")
+      : [];
+    const text =
+      str(result.result) ??
+      (errors.length > 0 ? errors.join("; ") : undefined) ??
+      str(result.subtype) ??
+      "Claude reported an error";
+    const status = num(result.api_error_status);
+    const type = str(result.api_error_type);
+    const structured =
+      status !== undefined || type !== undefined || result.terminal_reason !== undefined;
+    if (status === 401 || status === 403 || type === "authentication_error") {
+      throw new ProviderError("not-signed-in", text);
+    }
+    if (rejected || status === 429) {
       throw new ProviderError("rate-limited", text, undefined, rejectedResetsAt);
     }
-    if (AUTH_RE.test(text)) throw new ProviderError("not-signed-in", text);
+    if (!structured) {
+      if (RATE_RE.test(text)) throw new ProviderError("rate-limited", text);
+      if (AUTH_RE.test(text)) throw new ProviderError("not-signed-in", text);
+    }
     throw new ProviderError("exited", text);
   }
 

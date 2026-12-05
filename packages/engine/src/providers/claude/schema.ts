@@ -7,6 +7,11 @@ function convertTuples(node: unknown): unknown {
   for (const [key, value] of Object.entries(node)) out[key] = convertTuples(value);
   const prefix = out.prefixItems;
   if (Array.isArray(prefix)) {
+    if (out.items !== undefined && out.items !== false) {
+      throw new Error("Rest tuples (z.tuple([...], rest)) are not supported in CLI output schemas");
+    }
+    // Heterogeneous tuples collapse to items.anyOf; per-position types are
+    // re-validated by zod after the call.
     const { prefixItems: _drop, ...rest } = out;
     const first = prefix[0];
     const uniform = prefix.every((p) => JSON.stringify(p) === JSON.stringify(first));

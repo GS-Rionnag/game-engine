@@ -78,3 +78,50 @@ describe("parseClaudeStream", () => {
     await expect(parseClaudeStream(lines)).rejects.toMatchObject({ kind: "rate-limited" });
   });
 });
+
+describe("parseClaudeStream structured errors", () => {
+  it("parses a real CLI capture", async () => {
+    const events: ProviderEvent[] = [];
+    const r = await parseClaudeStream(fixture("real-success.jsonl"), (e) => events.push(e));
+
+    expect(events.some((e) => e.type === "text-delta")).toBe(true);
+    const rl = events.filter((e) => e.type === "rate-limit");
+    expect(rl).toHaveLength(1);
+    expect(rl[0]).toMatchObject({ utilization: 0.15 });
+  });
+
+  it("classifies api_error_status 401 as not-signed-in", async () => {
+    expect((await failure("not-signed-in-real.jsonl")).kind).toBe("not-signed-in");
+  });
+
+  it("classifies an api 404 model error as exited with its message", async () => {
+    const e = await failure("api-404.jsonl");
+    expect(e.kind).toBe("exited");
+    expect(e.message).toContain("selected model");
+  });
+
+  it("does not treat a bare 401 or 429 in arbitrary text as auth or rate limit", async () => {
+    const lines = (async function* () {
+      yield '{"type":"result","is_error":true,"result":"Processed 4290 rows, error at line 401"}';
+    })();
+    await expect(parseClaudeStream(lines)).rejects.toMatchObject({ kind: "exited" });
+  });
+
+  it("classifies api_error_status 429 as rate-limited", async () => {
+    const lines = (async function* () {
+      yield '{"type":"result","is_error":true,"api_error_status":429,"result":"slow down"}';
+    })();
+    await expect(parseClaudeStream(lines)).rejects.toMatchObject({ kind: "rate-limited" });
+  });
+
+  it("uses errors[] then subtype when result is absent", async () => {
+    const a = (async function* () {
+      yield '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["boom","bang"]}';
+    })();
+    await expect(parseClaudeStream(a)).rejects.toMatchObject({ message: "boom; bang" });
+    const b = (async function* () {
+      yield '{"type":"result","subtype":"error_during_execution","is_error":true}';
+    })();
+    await expect(parseClaudeStream(b)).rejects.toMatchObject({ message: "error_during_execution" });
+  });
+});

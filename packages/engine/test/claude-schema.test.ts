@@ -34,4 +34,10 @@ describe("toCliJsonSchema", () => {
     expect(() => toCliJsonSchema(Blueprint)).toThrow(/object/);
     expect(() => toCliJsonSchema(z.string())).toThrow(/object/);
   });
+
+  it("throws a clear error on rest tuples", () => {
+    expect(() => toCliJsonSchema(z.object({ t: z.tuple([z.string()], z.number()) }))).toThrow(
+      /rest/i,
+    );
+  });
 });
