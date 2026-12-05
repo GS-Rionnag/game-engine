@@ -15,6 +15,7 @@ import {
 import { PLAYER_FRAME_URL } from "../shared/player-protocol";
 import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
+import { createGamesService } from "./games-service";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
 import { originOf } from "./url-policy";
 import { createWorldService } from "./world-service";
@@ -87,12 +88,14 @@ const worldsDir = resolveWorldsDir({
 });
 const getWorld = createWorldService(worldsDir);
 
+// Finished games live under userData; only dev and tests may redirect them.
+const gamesDir =
+  !app.isPackaged && process.env.CE_GAMES_DIR
+    ? process.env.CE_GAMES_DIR
+    : path.join(app.getPath("userData"), "games");
+const games = createGamesService(gamesDir);
+
 function forkEngineHost(): HostHandle {
-  // Finished games live under userData; only dev and tests may redirect them.
-  const gamesDir =
-    !app.isPackaged && process.env.CE_GAMES_DIR
-      ? process.env.CE_GAMES_DIR
-      : path.join(app.getPath("userData"), "games");
   const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
     serviceName: "engine-host",
     env: { ...process.env, CE_WORLDS_DIR: worldsDir, CE_GAMES_DIR: gamesDir },
@@ -153,6 +156,14 @@ function registerIpc(): void {
   ipcMain.handle(
     IpcChannels.getWorld,
     guarded((payload: unknown) => getWorld(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.listGames,
+    guarded(() => games.list()),
+  );
+  ipcMain.handle(
+    IpcChannels.getGame,
+    guarded((payload: unknown) => games.get(payload)),
   );
   ipcMain.handle(
     IpcChannels.getStatus,

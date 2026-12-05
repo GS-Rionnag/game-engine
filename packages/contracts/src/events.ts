@@ -100,6 +100,12 @@ export const EngineEvent = z.discriminatedUnion("type", [
     gameId: z.string(),
     blueprint: Blueprint.optional(),
   }),
-  z.object({ ...base, type: z.literal("build.failed"), reason: BuildFailReason }),
+  z.object({
+    ...base,
+    type: z.literal("build.failed"),
+    reason: BuildFailReason,
+    detail: z.string().optional(),
+    resetsAt: z.number().optional(),
+  }),
 ]);
 export type EngineEvent = z.infer<typeof EngineEvent>;

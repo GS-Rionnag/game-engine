@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  GetGameRequest,
   GetWorldRequest,
   GetWorldResponse,
   IpcChannels,
+  ListGamesResponse,
   StartBuildRequest,
   StartBuildResponse,
   StatusResponse,
@@ -64,5 +66,18 @@ describe("getWorld", () => {
   it("response requires a pack and chapters", () => {
     expect(GetWorldResponse.safeParse({ chapters: [] }).success).toBe(false);
     expect(GetWorldResponse.safeParse({ pack: {}, chapters: [] }).success).toBe(false);
+  });
+
+  it("lists and fetches games with validated slugs", () => {
+    expect(IpcChannels.listGames).toBe("ce:list-games");
+    expect(IpcChannels.getGame).toBe("ce:get-game");
+
+
+    expect(GetGameRequest.safeParse({ worldId: "..", gameId: "abc" }).success).toBe(false);
+    expect(
+      ListGamesResponse.safeParse({
+
+      }).success,
+    ).toBe(true);
   });
 });

@@ -71,6 +71,16 @@ describe("EngineEvent", () => {
     const types = new Set(samples.map((s) => s.type));
     expect(types.size).toBe(19);
   });
+  it("accepts optional detail and resetsAt on build.failed", () => {
+    const e = { buildId: "b", seq: 1, at: "2026-12-05T00:00:00.000Z", type: "build.failed" };
+    expect(
+      EngineEvent.safeParse({ ...e, reason: "rate-limited", detail: "d", resetsAt: 1 }).success,
+    ).toBe(true);
+    expect(EngineEvent.safeParse({ ...e, reason: "rate-limited", resetsAt: "x" }).success).toBe(
+      false,
+    );
+  });
+
   it("rejects a free-form build.failed reason", () => {
     expect(
       EngineEvent.safeParse({ ...base, seq: 0, type: "build.failed", reason: "boom" }).success,

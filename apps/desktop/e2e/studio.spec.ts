@@ -109,6 +109,24 @@ test("prompt, questions, submit: all six stages finish and the game is playable 
   expect(log.at(-1)?.type).toBe("build.completed");
 });
 
+test("relaunching lists the saved game and opens it in the play view", async () => {
+  test.setTimeout(90_000);
+  const first = await launch(happy);
+
+  await expect(first.page.getByTestId("director-questions")).toBeVisible({ timeout: 15_000 });
+  await first.page.getByTestId("submit-answers").click();
+  await expect(first.page.getByTestId("play-title")).toHaveText(GAME_TITLE, { timeout: 60_000 });
+  await app?.close();
+  app = undefined;
+
+  const { page } = await launch(happy);
+  const list = page.getByTestId("games-list");
+  await expect(list).toContainText(GAME_TITLE, { timeout: 15_000 });
+  await list.getByRole("button").first().click();
+  await expect(page.getByTestId("play-title")).toHaveText(GAME_TITLE);
+  await expect(page.getByTestId("player-frame")).toBeVisible();
+});
+
 test("cancel during a slow stage reports Cancelled and leaves no claude processes or saved game", async () => {
   test.setTimeout(60_000);
   const pidFile = path.join(tmp, "pids.txt");

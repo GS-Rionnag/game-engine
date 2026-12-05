@@ -1,6 +1,8 @@
 import type {
   EngineEvent,
+  GetGameResponse,
   GetWorldResponse,
+  ListGamesResponse,
   StartBuildResponse,
   StatusResponse,
   SubmitAnswersRequest,
@@ -17,5 +19,8 @@ export interface CeApi {
   onEvent(callback: (event: EngineEvent) => void): () => void;
   getStatus(): Promise<StatusResponse>;
   /** The loaded world pack (cached in main) plus its source chapter titles. */
+  /** Saved games, newest first. */
+  listGames(): Promise<ListGamesResponse>;
+  getGame(worldId: string, gameId: string): Promise<GetGameResponse>;
   getWorld(worldId: string): Promise<GetWorldResponse>;
 }

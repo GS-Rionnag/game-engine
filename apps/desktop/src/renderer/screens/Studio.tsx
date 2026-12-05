@@ -1,11 +1,12 @@
-import { Blueprint } from "@ce/contracts";
-import { useEffect, useReducer, useState } from "react";
+import { Blueprint, type ListGamesResponse } from "@ce/contracts";
+import { useCallback, useEffect, useReducer, useState } from "react";
 import tinyBlueprintJson from "../../../../../packages/contracts/fixtures/tiny-blueprint.json";
 import {
   applyBuildEvent,
   type BuildState,
   describeFailReason,
   factLabel,
+  formatResetTime,
   initialBuildState,
   STAGE_ORDER,
   type StageStatus,
@@ -62,6 +63,50 @@ const STATUS_CLASS: Record<StageStatus, string> = {
   failed: "text-red-700",
   repairing: "text-amber-700",
 };
+
+function relativeDate(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  const mins = Math.round((Date.now() - ms) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+function GameList({
+  games,
+  onOpen,
+}: {
+  games: ListGamesResponse["games"];
+  onOpen: (game: ListGamesResponse["games"][number]) => void;
+}) {
+  return (
+    <section data-testid="games-list" className="space-y-2">
+      <h2 className="text-base font-semibold">Your games</h2>
+      <ul className="space-y-2">
+        {games.map((g) => (
+          <li key={`${g.worldId}/${g.gameId}`}>
+            <button
+              type="button"
+              data-testid={`game-${g.gameId}`}
+              onClick={() => onOpen(g)}
+              className="w-full rounded border border-neutral-200 p-3 text-left hover:bg-neutral-50"
+            >
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="text-sm font-semibold">{g.title}</span>
+                <span className="text-xs text-neutral-500">{relativeDate(g.createdAt)}</span>
+              </span>
+              <span className="block text-xs text-neutral-600">{g.logline}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 const chip = "rounded-full border px-2 py-0.5 text-xs";
 
@@ -227,6 +272,29 @@ export function Studio() {
   const [build, dispatch] = useReducer(reducer, initialBuildState);
   const [startError, setStartError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [games, setGames] = useState<ListGamesResponse["games"]>([]);
+
+  const refreshGames = useCallback(() => {
+    window.ce
+      .listGames()
+      .then((r) => setGames(r.games))
+      .catch(() => setGames([]));
+  }, []);
+
+  // Reload whenever we return to the prompt screen or a build ends.
+  useEffect(() => {
+    if (build.phase === "idle" || build.phase === "failed") refreshGames();
+  }, [build.phase, refreshGames]);
+
+  async function openGame(game: ListGamesResponse["games"][number]) {
+    setStartError(null);
+    try {
+      const { blueprint } = await window.ce.getGame(game.worldId, game.gameId);
+      dispatch({ kind: "play", blueprint });
+    } catch (error) {
+      setStartError(error instanceof Error ? error.message : String(error));
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -299,15 +367,39 @@ export function Studio() {
           data-testid="error"
           className="flex items-center justify-between gap-3 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800"
         >
-          <span>{errorText}</span>
+          <div className="space-y-1">
+            <p>{errorText}</p>
+            {phase === "failed" && !startError && build.failDetail && (
+              <p data-testid="error-detail" className="break-words text-xs">
+                {build.failDetail}
+              </p>
+            )}
+            {phase === "failed" && !startError && build.resetsAt !== null && (
+              <p data-testid="error-resets" className="text-xs">
+                Resets at {formatResetTime(build.resetsAt)}
+              </p>
+            )}
+          </div>
           {phase === "failed" && (
-            <button
-              type="button"
-              onClick={newGame}
-              className="rounded border border-red-400 px-3 py-1 text-sm"
-            >
-              Try again
-            </button>
+            <div className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                onClick={newGame}
+                className="rounded border border-red-400 px-3 py-1 text-sm"
+              >
+                Try again
+              </button>
+              {games.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="play-saved"
+                  onClick={() => games[0] && void openGame(games[0])}
+                  className="rounded border border-red-400 px-3 py-1 text-sm"
+                >
+                  Play a saved game
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -349,6 +441,8 @@ export function Studio() {
           </div>
         </section>
       )}
+
+      {phase === "idle" && games.length > 0 && <GameList games={games} onOpen={openGame} />}
 
       {phase === "starting" && <p className="text-sm text-neutral-600">Starting the build...</p>}
 
