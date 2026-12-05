@@ -119,6 +119,30 @@ describe("resolveClaudeExecutable", () => {
     });
   });
 
+  it("runs a script through the node that sits next to it", async () => {
+    const dir = join(root, "with node");
+    const node = touch(join(dir, isWin ? "node.exe" : "node"));
+    const cli = touch(join(dir, "cli.js"));
+    expect(await resolveClaudeExecutable(opts({ CE_CLAUDE_PATH: cli }))).toEqual({
+      command: node,
+      argsPrefix: [cli],
+    });
+  });
+
+  it.runIf(isWin)("finds node next to the shim for a cli.js target", async () => {
+    const npm = join(root, "npm with node");
+    const node = touch(join(npm, "node.exe"));
+    touch(
+      join(npm, "claude.cmd"),
+      '@"%~dp0\\node.exe" "%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n',
+    );
+    const cli = touch(join(npm, "node_modules", "@anthropic-ai", "claude-code", "cli.js"));
+    expect(await resolveClaudeExecutable(opts({ PATH: npm }))).toEqual({
+      command: node,
+      argsPrefix: [cli],
+    });
+  });
+
   it.runIf(isWin)("prefers claude.exe on PATH", async () => {
     const dir = join(root, "native");
     const exe = touch(join(dir, "claude.exe"));

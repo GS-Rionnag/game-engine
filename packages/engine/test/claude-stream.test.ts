@@ -44,6 +44,13 @@ describe("parseClaudeStream", () => {
     ]);
   });
 
+  it("maps input_json_delta partial_json to live text-delta events", async () => {
+    const events: ProviderEvent[] = [];
+    await parseClaudeStream(fixture("success.jsonl"), (e) => events.push(e));
+    const texts = events.flatMap((e) => (e.type === "text-delta" ? [e.text] : []));
+    expect(texts).toEqual(["Investigating", '{"title"', ':"The Case"']);
+  });
+
   it("rejects bad-output when there is no result line", async () => {
     expect((await failure("malformed.jsonl")).kind).toBe("bad-output");
   });

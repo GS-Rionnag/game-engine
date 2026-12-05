@@ -48,9 +48,15 @@ export async function parseClaudeStream(
 
     if (msg.type === "stream_event" && isObj(msg.event)) {
       const delta = isObj(msg.event.delta) ? msg.event.delta : undefined;
-      if (msg.event.type === "content_block_delta" && delta?.type === "text_delta") {
-        const text = str(delta.text);
-        if (text !== undefined) onEvent?.({ type: "text-delta", text });
+      if (msg.event.type === "content_block_delta") {
+        // With --json-schema the answer itself streams as partial tool-input JSON.
+        const text =
+          delta?.type === "text_delta"
+            ? str(delta.text)
+            : delta?.type === "input_json_delta"
+              ? str(delta.partial_json)
+              : undefined;
+        if (text !== undefined && text !== "") onEvent?.({ type: "text-delta", text });
       }
     } else if (
       msg.type === "assistant" &&

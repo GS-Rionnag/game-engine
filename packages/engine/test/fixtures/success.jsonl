@@ -2,6 +2,7 @@
 {"type":"stream_event","event":{"type":"message_start","message":{"role":"assistant","content":[]}}}
 {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Investigating"}}}
 {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"title\""}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":":\"The Case\""}}}
 
 {"type":"assistant","message":{"content":[{"type":"text","text":"Investigating"},{"type":"tool_use","name":"StructuredOutput","input":{}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{}}]}}

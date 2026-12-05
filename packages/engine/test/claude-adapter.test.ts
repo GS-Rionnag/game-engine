@@ -131,6 +131,97 @@ describe("ClaudeProvider.run", () => {
     expect(existsSync(join(tmpdir(), "evil.txt"))).toBe(false);
   });
 
+  it("does not leak secrets or loader options into the child environment", async () => {
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
+      FAKE_CLAUDE_DUMP_ENV: "1",
+      ANTHROPIC_API_KEY: "sk-secret",
+      ANTHROPIC_AUTH_TOKEN: "tok",
+      ANTHROPIC_BASE_URL: "http://evil.example",
+      CLAUDE_CODE_USE_BEDROCK: "1",
+      NODE_OPTIONS: "--no-warnings",
+      ELECTRON_RUN_AS_NODE: "1",
+      UNRELATED_SECRET: "s3",
+    });
+    const events: ProviderEvent[] = [];
+    await new ClaudeProvider().run({
+      ...base,
+      prompt: "x",
+      output: Mystery,
+      onEvent: (e) => events.push(e),
+    });
+    const dump = texts(events).find((t) => t.startsWith("env:"));
+    const childEnv = JSON.parse((dump ?? "env:{}").slice(4)) as Record<string, string>;
+    const names = Object.keys(childEnv).map((k) => k.toUpperCase());
+    for (const banned of [
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_AUTH_TOKEN",
+      "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "NODE_OPTIONS",
+      "ELECTRON_RUN_AS_NODE",
+      "UNRELATED_SECRET",
+    ]) {
+      expect(names).not.toContain(banned);
+    }
+    expect(names).toContain("PATH");
+    expect(childEnv.FAKE_CLAUDE_DUMP_ENV).toBe("1");
+  });
+
+  it("passes proxy and CA settings through to the child environment", async () => {
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
+      FAKE_CLAUDE_DUMP_ENV: "1",
+      HTTPS_PROXY: "http://proxy.example:8080",
+    });
+    const events: ProviderEvent[] = [];
+    await new ClaudeProvider().run({
+      ...base,
+      prompt: "x",
+      output: Mystery,
+      onEvent: (e) => events.push(e),
+    });
+    const dump = texts(events).find((t) => t.startsWith("env:"));
+    const childEnv = JSON.parse((dump ?? "env:{}").slice(4)) as Record<string, string>;
+    expect(childEnv.HTTPS_PROXY).toBe("http://proxy.example:8080");
+  });
+
+  it("keeps draining stdout when onEvent throws", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    let calls = 0;
+    const r = await new ClaudeProvider().run({
+      ...base,
+      prompt: "x",
+      output: Mystery,
+      onEvent: () => {
+        calls++;
+        throw new Error("ui exploded");
+      },
+    });
+    expect(calls).toBeGreaterThan(1);
+
+  });
+
+  it("attaches the stderr tail to an exited error reported by the result line", async () => {
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "error.jsonl"),
+      FAKE_CLAUDE_EXIT_CODE: "1",
+      FAKE_CLAUDE_STDERR: "stack: deep failure",
+    });
+    const err = await failure(new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery }));
+    expect(err.kind).toBe("exited");
+    expect(err.detail).toContain("stack: deep failure");
+  });
+
+  it("rejects Windows reserved file names", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    for (const name of ["CON", "nul.txt", "notes/COM1.md", "lpt9"]) {
+      await expect(
+        new ClaudeProvider().run({ ...base, prompt: "x", files: { [name]: "x" }, output: Mystery }),
+      ).rejects.toThrow(/reserved/i);
+    }
+  });
+
   it("rejects with bad-output when structured output fails the schema", async () => {
     useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
     const err = await failure(
@@ -147,6 +238,7 @@ describe("ClaudeProvider.run", () => {
     vi.stubEnv("CE_CLAUDE_PATH", join(root, "nope", "claude.exe"));
     const err = await failure(new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery }));
     expect(err.kind).toBe("not-installed");
+    expect(err.message).toContain(join(root, "nope", "claude.exe"));
   });
 
   it("rejects with not-signed-in on an auth error result", async () => {

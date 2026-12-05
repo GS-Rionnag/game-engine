@@ -37,14 +37,49 @@ async function isFile(p: string): Promise<boolean> {
   }
 }
 
-/** Node binary for running .js entry points. In Electron, process.execPath is not node. */
-function nodeCommand(): string {
-  return process.versions.electron === undefined ? process.execPath : "node";
+interface Ctx {
+  env: ResolveOptions["env"];
+  fallbacks: boolean;
 }
 
-function forFile(file: string): ClaudeExecutable {
+const NODE_NAME = isWin ? "node.exe" : "node";
+
+function nodeFallbackDirs(env: ResolveOptions["env"]): string[] {
+  if (isWin) {
+    const dirs = [
+      getEnv(env, "PROGRAMFILES"),
+      getEnv(env, "PROGRAMFILES(X86)"),
+      getEnv(env, "LOCALAPPDATA") && path.join(getEnv(env, "LOCALAPPDATA") ?? "", "Programs"),
+    ];
+    return dirs.flatMap((d) => (d ? [path.join(d, "nodejs")] : []));
+  }
+  return ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", path.join(homedir(), ".local", "bin")];
+}
+
+/**
+ * Node binary for running .js entry points: next to the original shim/script, well-known install
+ * dirs, process.execPath (only when it really is node, not Electron), then PATH. Falls back to the
+ * bare name "node" so a spawn failure names it.
+ */
+async function findNode(nearDir: string, ctx: Ctx): Promise<string> {
+  const candidates = [path.join(nearDir, NODE_NAME)];
+  if (ctx.fallbacks)
+    candidates.push(...nodeFallbackDirs(ctx.env).map((d) => path.join(d, NODE_NAME)));
+  if (process.versions.electron === undefined) candidates.push(process.execPath);
+  const pathDirs = (getEnv(ctx.env, "PATH") ?? "").split(path.delimiter);
+  for (const d of pathDirs)
+    if (d.trim() !== "") candidates.push(path.join(d.replace(/^"(.*)"$/, "$1"), NODE_NAME));
+  for (const c of candidates) if (await isFile(c)) return c;
+  return "node";
+}
+
+async function forFile(
+  file: string,
+  ctx: Ctx,
+  nearDir = path.dirname(file),
+): Promise<ClaudeExecutable> {
   return SCRIPT_RE.test(file)
-    ? { command: nodeCommand(), argsPrefix: [file] }
+    ? { command: await findNode(nearDir, ctx), argsPrefix: [file] }
     : { command: file, argsPrefix: [] };
 }
 
@@ -52,7 +87,7 @@ function forFile(file: string): ClaudeExecutable {
  * Windows npm shims (claude.cmd / claude.ps1 / extensionless sh) cannot be spawned without cmd.exe,
  * whose ~8 KB command line is too small for real schemas. Find the real target instead.
  */
-async function resolveShim(shim: string): Promise<ClaudeExecutable | null> {
+async function resolveShim(shim: string, ctx: Ctx): Promise<ClaudeExecutable | null> {
   const dir = path.dirname(shim);
   const standard = path.join(
     dir,
@@ -62,7 +97,7 @@ async function resolveShim(shim: string): Promise<ClaudeExecutable | null> {
     "bin",
     "claude.exe",
   );
-  if (await isFile(standard)) return forFile(standard);
+  if (await isFile(standard)) return forFile(standard, ctx);
 
   let text: string;
   try {
@@ -81,20 +116,24 @@ async function resolveShim(shim: string): Promise<ClaudeExecutable | null> {
     targets.push(path.resolve(dir, expanded));
   }
   // Prefer a native executable over a script entry point.
-  for (const t of targets) if (/\.exe$/i.test(t) && (await isFile(t))) return forFile(t);
-  for (const t of targets) if (SCRIPT_RE.test(t) && (await isFile(t))) return forFile(t);
+  for (const t of targets) if (/\.exe$/i.test(t) && (await isFile(t))) return forFile(t, ctx);
+  for (const t of targets) if (SCRIPT_RE.test(t) && (await isFile(t))) return forFile(t, ctx, dir);
   return null;
 }
 
-async function fromFile(file: string): Promise<ClaudeExecutable | null> {
-  if (SCRIPT_RE.test(file)) return forFile(file);
+async function fromFile(file: string, ctx: Ctx): Promise<ClaudeExecutable | null> {
+  if (SCRIPT_RE.test(file)) return forFile(file, ctx);
   if (isWin) {
     const ext = path.extname(file);
-    if (SHIM_RE.test(file) || ext === "") return resolveShim(file);
-    return forFile(file);
+    if (SHIM_RE.test(file) || ext === "") return resolveShim(file, ctx);
+    return forFile(file, ctx);
   }
   // macOS/Linux: npm and Homebrew install `claude` as a symlink; report the real target.
-  return forFile(await realpath(file));
+  try {
+    return await forFile(await realpath(file), ctx, path.dirname(file));
+  } catch {
+    return null;
+  }
 }
 
 function pathCandidates(env: ResolveOptions["env"]): string[] {
@@ -134,10 +173,11 @@ export async function resolveClaudeExecutable(
   opts: ResolveOptions = {},
 ): Promise<ClaudeExecutable | null> {
   const env = opts.env ?? process.env;
+  const ctx: Ctx = { env, fallbacks: opts.fallbacks !== false };
   const override = opts.override ?? getEnv(env, "CE_CLAUDE_PATH");
   if (override !== undefined && override !== "") {
     const file = path.resolve(override);
-    return (await isFile(file)) ? fromFile(file) : null;
+    return (await isFile(file)) ? fromFile(file, ctx) : null;
   }
   const candidates = [
     ...pathCandidates(env),
@@ -145,7 +185,7 @@ export async function resolveClaudeExecutable(
   ];
   for (const file of candidates) {
     if (!(await isFile(file))) continue;
-    const exe = await fromFile(file);
+    const exe = await fromFile(file, ctx);
     if (exe) return exe;
   }
   return null;

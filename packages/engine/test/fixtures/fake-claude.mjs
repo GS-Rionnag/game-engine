@@ -5,6 +5,7 @@
 //   FAKE_CLAUDE_SLEEP_MS       delay before replaying the fixture
 //   FAKE_CLAUDE_SPAWN_CHILD=1  spawn a long-lived grandchild; pids are reported as a text delta "pids:<self>,<child>"
 //   FAKE_CLAUDE_REPORT_CWD=1   reports cwd + its files as a text delta "cwd:<json>"
+//   FAKE_CLAUDE_DUMP_ENV=1     reports process.env as a text delta "env:<json>"
 //   FAKE_CLAUDE_STDERR        text written to stderr
 //   FAKE_CLAUDE_EXIT_CODE      exit code (default 0)
 // The prompt read from stdin is echoed back as one text_delta stream_event.
@@ -50,6 +51,8 @@ if (env.FAKE_CLAUDE_REPORT_CWD === "1") {
   }
   delta(`cwd:${JSON.stringify({ cwd: process.cwd(), files })}`);
 }
+
+if (env.FAKE_CLAUDE_DUMP_ENV === "1") delta(`env:${JSON.stringify(env)}`);
 
 delta(prompt);
 

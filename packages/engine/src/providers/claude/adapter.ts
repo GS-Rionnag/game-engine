@@ -18,19 +18,67 @@ import { toCliJsonSchema } from "./schema";
 import { parseClaudeStream } from "./stream";
 
 const isWin = process.platform === "win32";
-const STDERR_TAIL = 4000;
+const STDERR_TAIL = 2000;
 const KILL_GRACE_MS = 1500;
 const VERSION_TIMEOUT_MS = 10_000;
 
 type Parsed = Awaited<ReturnType<typeof parseClaudeStream>>;
 
-const notInstalled = (detail?: string) =>
-  new ProviderError("not-installed", "Claude Code was not found", detail);
+const notInstalled = (detail?: string, message = "Claude Code was not found") =>
+  new ProviderError("not-installed", message, detail);
+
+const ENV_ALLOW = new Set([
+  "PATH",
+  "PATHEXT",
+  "SYSTEMROOT",
+  "COMSPEC",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "HOME",
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LANG",
+  "TERM",
+  "USER",
+  "USERNAME",
+  "LOGNAME",
+  "SHELL",
+  "CLAUDE_CONFIG_DIR",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "ALL_PROXY",
+  "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+]);
+const ENV_ALLOW_PREFIX = ["LC_", "XDG_", "FAKE_CLAUDE_"];
+const ENV_DENY_PREFIX = ["ANTHROPIC_", "ELECTRON_", "CLAUDE_CODE_USE_", "NODE_OPTIONS"];
+
+/** The child gets an allowlisted environment: no API keys, provider switches or loader options. */
+function childEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (ENV_DENY_PREFIX.some((p) => upper.startsWith(p))) continue;
+    if (ENV_ALLOW.has(upper) || ENV_ALLOW_PREFIX.some((p) => upper.startsWith(p))) out[key] = value;
+  }
+  return out;
+}
+
+const RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 /** Kills the child and everything it spawned. Resolves once the kill command has run. */
 function killTree(child: ChildProcess): Promise<void> {
   const pid = child.pid;
-  if (pid === undefined) return Promise.resolve();
+  if (pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve();
+  }
   if (!isWin) {
     try {
       process.kill(-pid, "SIGKILL"); // detached → the child leads its own process group
@@ -53,8 +101,23 @@ function killTree(child: ChildProcess): Promise<void> {
   });
 }
 
+/** POSIX only, best effort: descendants may outlive a child that exited on its own. */
+function reapGroup(child: ChildProcess): void {
+  if (isWin || child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    // group already gone
+  }
+}
+
 async function writeFiles(dir: string, files: Record<string, string> | undefined): Promise<void> {
   for (const [name, content] of Object.entries(files ?? {})) {
+    for (const segment of name.split(/[\\/]/)) {
+      if (RESERVED_NAME.test(segment.split(".")[0] ?? "")) {
+        throw new Error(`File path "${name}" uses a reserved Windows device name`);
+      }
+    }
     const target = path.resolve(dir, name);
     const rel = path.relative(dir, target);
     if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
@@ -90,12 +153,13 @@ function execute(
       child = spawn(exe.command, [...exe.argsPrefix, ...args], {
         cwd,
         shell: false,
+        env: childEnv(process.env),
         windowsHide: true,
         detached: !isWin,
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (e) {
-      fail(notInstalled(e instanceof Error ? e.message : String(e)));
+      fail(notInstalled(`${e instanceof Error ? e.message : String(e)} (command: ${exe.command})`));
       return;
     }
     const { stdin, stdout, stderr } = child;
@@ -105,6 +169,10 @@ function execute(
     }
 
     const closed = new Promise<number | null>((r) => child.once("close", (code) => r(code)));
+    let stderrTail = "";
+    const tail = () => stderrTail.trim() || undefined;
+    const describe = (...parts: (string | undefined)[]) =>
+      parts.filter((p) => p !== undefined && p !== "").join(" | ") || undefined;
 
     const stopWith = (err: ProviderError) => {
       if (settled) return;
@@ -129,14 +197,14 @@ function execute(
     }
 
     child.once("error", (e: NodeJS.ErrnoException) => {
+      const detail = describe(`${e.message} (command: ${exe.command})`, tail());
       if (e.code === "ENOENT" || e.code === "EACCES" || e.code === "EINVAL") {
-        fail(notInstalled(e.message));
+        fail(notInstalled(detail));
       } else {
-        fail(new ProviderError("exited", "Claude process failed", e.message));
+        fail(new ProviderError("exited", "Claude process failed", detail));
       }
     });
 
-    let stderrTail = "";
     stderr.setEncoding("utf8");
     stderr.on("data", (d: string) => {
       stderrTail = (stderrTail + d).slice(-STDERR_TAIL);
@@ -146,7 +214,12 @@ function execute(
     stdin.end(req.prompt, "utf8");
 
     const onEvent = (e: ProviderEvent) => {
-      if (!settled) req.onEvent?.(e);
+      if (settled) return;
+      try {
+        req.onEvent?.(e);
+      } catch {
+        // a throwing consumer must not stop draining stdout
+      }
     };
     const parsed = parseClaudeStream(
       createInterface({ input: stdout, crlfDelay: Number.POSITIVE_INFINITY }),
@@ -156,6 +229,8 @@ function execute(
       (error: unknown) => ({ ok: false as const, error }),
     );
 
+    void closed.then(() => reapGroup(child));
+
     void Promise.all([parsed, closed]).then(([p, code]) => {
       if (settled) return;
       if (p.ok) {
@@ -163,14 +238,9 @@ function execute(
         cleanup();
         resolve(p.value);
       } else if (p.error instanceof ProviderError && p.error.kind === "bad-output" && code !== 0) {
-        const detail = stderrTail.trim();
-        fail(
-          new ProviderError(
-            "exited",
-            `Claude exited with code ${code ?? "unknown"}`,
-            detail === "" ? undefined : detail,
-          ),
-        );
+        fail(new ProviderError("exited", `Claude exited with code ${code ?? "unknown"}`, tail()));
+      } else if (p.error instanceof ProviderError && p.error.kind === "exited") {
+        fail(new ProviderError("exited", p.error.message, describe(p.error.detail, tail())));
       } else {
         fail(p.error);
       }
@@ -213,7 +283,15 @@ export class ClaudeProvider implements AgentProvider {
   async run<T>(req: AgentRunRequest<T>): Promise<AgentRunResult<T>> {
     if (req.signal?.aborted) throw new ProviderError("cancelled", "Run cancelled");
     const exe = await this.#resolve();
-    if (!exe) throw notInstalled("Install Claude Code or set CE_CLAUDE_PATH");
+    if (!exe) {
+      const wanted = this.#executable ?? process.env.CE_CLAUDE_PATH;
+      throw wanted
+        ? notInstalled(
+            "Check CE_CLAUDE_PATH",
+            `Claude Code was not found at ${path.resolve(wanted)}`,
+          )
+        : notInstalled("Install Claude Code or set CE_CLAUDE_PATH");
+    }
     const args = buildClaudeArgs({
       jsonSchema: toCliJsonSchema(req.output),
       systemPrompt: req.systemPrompt,
