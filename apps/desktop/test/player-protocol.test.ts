@@ -76,3 +76,27 @@ describe("FrameToParent", () => {
     expect(FrameToParent.safeParse(value).success).toBe(false);
   });
 });
+
+describe("theme and clue-gained messages", () => {
+  it("accepts theme parent->frame and rejects bad ones", () => {
+    expect(
+      ParentToFrame.safeParse({ kind: "theme", tokens: { "--bg": "#fff" }, mode: "dark" }).success,
+    ).toBe(true);
+    expect(ParentToFrame.safeParse({ kind: "theme", tokens: {}, mode: "sepia" }).success).toBe(
+      false,
+    );
+    expect(
+      ParentToFrame.safeParse({ kind: "theme", tokens: { a: 1 }, mode: "light" }).success,
+    ).toBe(false);
+    expect(ParentToFrame.safeParse({ kind: "theme", mode: "light" }).success).toBe(false);
+  });
+  it("accepts clue-gained frame->parent and rejects bad ones", () => {
+    expect(FrameToParent.safeParse({ kind: "clue-gained", clueId: "c1", text: "t" }).success).toBe(
+      true,
+    );
+    expect(FrameToParent.safeParse({ kind: "clue-gained", clueId: "c1" }).success).toBe(false);
+    expect(
+      FrameToParent.safeParse({ kind: "clue-gained", clueId: "c1", text: "t", x: 1 }).success,
+    ).toBe(false);
+  });
+});

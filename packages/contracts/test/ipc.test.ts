@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   GetGameRequest,
+  GetPassageRequest,
+  GetPassageResponse,
   GetWorldRequest,
   GetWorldResponse,
   IpcChannels,
   ListGamesResponse,
+  Settings,
   StartBuildRequest,
   StartBuildResponse,
   StatusResponse,
@@ -79,5 +82,34 @@ describe("getWorld", () => {
 
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("getPassage and settings", () => {
+
+  it("has channels", () => {
+    expect(IpcChannels.getPassage).toBe("ce:get-passage");
+    expect(IpcChannels.getSettings).toBe("ce:get-settings");
+    expect(IpcChannels.setSettings).toBe("ce:set-settings");
+  });
+  it("validates request", () => {
+    expect(GetPassageRequest.safeParse(req).success).toBe(true);
+    expect(GetPassageRequest.safeParse({ ...req, context: 400 }).success).toBe(true);
+    expect(GetPassageRequest.safeParse({ ...req, context: 401 }).success).toBe(false);
+    expect(GetPassageRequest.safeParse({ ...req, context: -1 }).success).toBe(false);
+    expect(GetPassageRequest.safeParse({ ...req, worldId: "../x" }).success).toBe(false);
+    expect(GetPassageRequest.safeParse({ ...req, start: 1.5 }).success).toBe(false);
+  });
+  it("validates response", () => {
+    const ok = { text: "abc", start: 0, end: 3, quoteStart: 1, quoteEnd: 2 };
+    expect(GetPassageResponse.safeParse(ok).success).toBe(true);
+    expect(GetPassageResponse.safeParse({ ...ok, quoteEnd: undefined }).success).toBe(false);
+  });
+  it("validates settings", () => {
+    for (const theme of ["system", "light", "dark"]) {
+      expect(Settings.safeParse({ theme }).success).toBe(true);
+    }
+    expect(Settings.safeParse({ theme: "sepia" }).success).toBe(false);
+    expect(Settings.safeParse({}).success).toBe(false);
   });
 });

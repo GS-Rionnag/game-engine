@@ -19,6 +19,11 @@ export const ParentToFrame = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("load"), blueprint: Blueprint }),
   z.strictObject({ kind: z.literal("unload") }),
   z.strictObject({ kind: z.literal("state") }),
+  z.strictObject({
+    kind: z.literal("theme"),
+    tokens: z.record(z.string(), z.string()),
+    mode: z.enum(["light", "dark"]),
+  }),
 ]);
 export type ParentToFrame = z.infer<typeof ParentToFrame>;
 
@@ -35,5 +40,6 @@ export const FrameToParent = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("loaded") }),
   z.strictObject({ kind: z.literal("error"), message: z.string().max(MAX_ERROR_MESSAGE) }),
   z.strictObject({ kind: z.literal("state"), value: PlayerStateValue }),
+  z.strictObject({ kind: z.literal("clue-gained"), clueId: z.string(), text: z.string() }),
 ]);
 export type FrameToParent = z.infer<typeof FrameToParent>;

@@ -63,6 +63,70 @@ const samples = [
   },
 ].map((s, i) => ({ ...base, seq: i, ...s }));
 
+const extras = [
+  {
+    type: "blueprint.patched",
+    stage: "builder",
+    path: "/rooms/0",
+    value: {},
+    op: "add",
+    element: { kind: "room", id: "r1", placeId: "place.garden", tile: { x: 1, y: 2 } },
+    provenance: { kind: "canon", facts: ["place.garden"] },
+  },
+  {
+    type: "fact.selected",
+    stage: "lorekeeper",
+
+    why: "protagonist",
+    source: { chapter: 1, start: 0, end: 40 },
+  },
+  {
+    type: "stage.progress",
+    stage: "builder",
+    message: "placing",
+    focus: { kind: "room", elementId: "r1", factIds: ["place.garden"] },
+    done: 1,
+    total: 4,
+  },
+  {
+    type: "canon.issue",
+    issueId: "i2",
+    path: "/cast/0",
+    stage: "writer",
+    severity: "error",
+    message: "x",
+    factIds: [],
+    elementId: "c1",
+  },
+  { type: "canon.resolved", issueId: "i2", byStage: "writer" },
+  { type: "test.result", ok: false, details: "d", check: "reachable" },
+].map((s, i) => ({ ...base, seq: 100 + i, ...s }));
+
+describe("EngineEvent additions", () => {
+  it.each(extras)("round-trips extended $type", (sample) => {
+    expect(EngineEvent.parse(sample)).toEqual(sample);
+  });
+  it("rejects invalid additions", () => {
+    const b = { ...base, seq: 1 };
+    const bad = [
+      { type: "blueprint.patched", stage: "writer", path: "/a", value: 1, op: "mutate" },
+      {
+        type: "blueprint.patched",
+        stage: "writer",
+        path: "/a",
+        value: 1,
+        element: { kind: "wall", id: "x" },
+      },
+
+      { type: "stage.progress", stage: "writer", message: "m", done: -1 },
+      { type: "stage.progress", stage: "writer", message: "m", focus: { elementId: "x" } },
+      { type: "canon.resolved", issueId: "i", byStage: "nobody" },
+      { type: "test.result", ok: true, details: "d", check: 3 },
+    ];
+    for (const e of bad) expect(EngineEvent.safeParse({ ...b, ...e }).success, e.type).toBe(false);
+  });
+});
+
 describe("EngineEvent", () => {
   it.each(samples)("round-trips $type", (sample) => {
     expect(EngineEvent.parse(sample)).toEqual(sample);

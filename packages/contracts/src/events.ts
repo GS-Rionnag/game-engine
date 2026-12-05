@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Blueprint } from "./blueprint";
+import { Blueprint, Provenance, TilePos } from "./blueprint";
 import { ProviderErrorShape } from "./errors";
 import { DirectorOutput } from "./stages";
 import { FactId } from "./world";
@@ -35,7 +35,21 @@ const base = { buildId: z.string(), seq: z.number().int().min(0), at: z.iso.date
 export const EngineEvent = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("build.started"), prompt: z.string() }),
   z.object({ ...base, type: z.literal("stage.started"), stage: StageId }),
-  z.object({ ...base, type: z.literal("stage.progress"), stage: StageId, message: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("stage.progress"),
+    stage: StageId,
+    message: z.string(),
+    focus: z
+      .object({
+        kind: z.string(),
+        elementId: z.string().optional(),
+        factIds: z.array(FactId).optional(),
+      })
+      .optional(),
+    done: z.number().int().min(0).optional(),
+    total: z.number().int().min(0).optional(),
+  }),
   z.object({
     ...base,
     type: z.literal("stage.completed"),
@@ -50,7 +64,20 @@ export const EngineEvent = z.discriminatedUnion("type", [
   }),
   z.object({ ...base, type: z.literal("agent.thinking"), stage: StageId, textDelta: z.string() }),
   z.object({ ...base, type: z.literal("agent.tool"), stage: StageId, name: z.string() }),
-  z.object({ ...base, type: z.literal("fact.selected"), stage: StageId, factId: FactId }),
+  z.object({
+    ...base,
+    type: z.literal("fact.selected"),
+    stage: StageId,
+    factId: FactId,
+    why: z.string().optional(),
+    source: z
+      .object({
+        chapter: z.number().int().min(0),
+        start: z.number().int().min(0),
+        end: z.number().int().min(0),
+      })
+      .optional(),
+  }),
   z.object({
     ...base,
     type: z.literal("asset.created"),
@@ -66,8 +93,24 @@ export const EngineEvent = z.discriminatedUnion("type", [
     stage: StageId,
     path: z.string(),
     value: z.unknown(),
+    op: z.enum(["add", "update", "remove"]).optional(),
+    element: z
+      .object({
+        kind: z.enum(["room", "cast", "object", "clue", "dialogue"]),
+        id: z.string(),
+        placeId: FactId.optional(),
+        tile: TilePos.optional(),
+      })
+      .optional(),
+    provenance: Provenance.optional(),
   }),
-  z.object({ ...base, type: z.literal("test.result"), ok: z.boolean(), details: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("test.result"),
+    ok: z.boolean(),
+    details: z.string(),
+    check: z.string().optional(),
+  }),
   z.object({
     ...base,
     type: z.literal("canon.issue"),
@@ -77,8 +120,14 @@ export const EngineEvent = z.discriminatedUnion("type", [
     severity: z.enum(["error", "warning"]),
     message: z.string(),
     factIds: z.array(FactId),
+    elementId: z.string().optional(),
   }),
-  z.object({ ...base, type: z.literal("canon.resolved"), issueId: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("canon.resolved"),
+    issueId: z.string(),
+    byStage: StageId.optional(),
+  }),
   z.object({ ...base, type: z.literal("canon.passed") }),
   z.object({ ...base, type: z.literal("repair.started"), stage: StageId, reason: z.string() }),
   z.object({

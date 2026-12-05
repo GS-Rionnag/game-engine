@@ -12,6 +12,9 @@ export const IpcChannels = {
   getWorld: "ce:get-world",
   listGames: "ce:list-games",
   getGame: "ce:get-game",
+  getPassage: "ce:get-passage",
+  getSettings: "ce:get-settings",
+  setSettings: "ce:set-settings",
 } as const;
 
 export const StartBuildRequest = z.object({
@@ -67,3 +70,25 @@ export type GetGameRequest = z.infer<typeof GetGameRequest>;
 
 export const GetGameResponse = z.object({ blueprint: Blueprint });
 export type GetGameResponse = z.infer<typeof GetGameResponse>;
+
+export const GetPassageRequest = z.object({
+  worldId: WorldIdSlug,
+  chapter: z.number().int().min(0),
+  start: z.number().int().min(0),
+  end: z.number().int().min(0),
+  context: z.number().int().min(0).max(400).optional(),
+});
+export type GetPassageRequest = z.infer<typeof GetPassageRequest>;
+
+/** `quoteStart`/`quoteEnd` are offsets of the quote within `text`. */
+export const GetPassageResponse = z.object({
+  text: z.string(),
+  start: z.number().int().min(0),
+  end: z.number().int().min(0),
+  quoteStart: z.number().int().min(0),
+  quoteEnd: z.number().int().min(0),
+});
+export type GetPassageResponse = z.infer<typeof GetPassageResponse>;
+
+export const Settings = z.object({ theme: z.enum(["system", "light", "dark"]) });
+export type Settings = z.infer<typeof Settings>;
