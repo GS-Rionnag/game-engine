@@ -8,9 +8,9 @@ Orchestrator-maintained. Plan: `docs/superpowers/plans/2026-12-05-m0-m1-foundati
 |---|---|---|---|---|---|
 | 1 | Workspace root + quality gates (T1) | Sonnet / medium | TDD, verification | — | done |
 
-| 2b | World pack schemas + `validateWorldPack` (T2) | Sonnet / medium | TDD, verification | 1, 2a | todo |
-| 3a | Blueprint schema + fixture (T3) | Sonnet / high | TDD, verification | 2b | todo |
-| 3b | Events, provider, IPC contracts (T3) | Sonnet / medium | TDD, verification | 2b | todo |
+| 2b | World pack schemas + `validateWorldPack` (T2) | Sonnet / medium | TDD, verification | 1, 2a | done |
+| 3a | Blueprint schema + fixture (T3) | Sonnet / high | TDD, verification | 2b | done |
+| 3b | Events, provider, IPC contracts (T3) | Sonnet / medium | TDD, verification | 2b | done |
 | 4a | Claude args builder + stream parser + fixtures (T4) | Sonnet / medium | TDD, verification | 3b | todo |
 | 4b | ClaudeProvider spawn / cancel / detect, cross-platform (T4) | Opus / high | TDD, systematic-debugging, verification | 4a | todo |
 | 5 | Pipeline skeleton (XState) + engine CLI (T5) | Sonnet / high | TDD, verification | 4b | todo |
@@ -28,3 +28,4 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 - 2026-12-05: setup, design approved, plan written, playbook written.
 - WO1 done: TypeScript pinned to 6.0.3 (dependency-cruiser 18.9 can't parse TS 7.0). Review fixes applied (Biome includes, depcruise electron rule).
 - Carry-forward for WO7: re-verify `engine-no-electron` once electron is installed (resolved `node_modules/electron/` path); add `apps/desktop` entries to knip.json. Every package overrides base tsconfig (`types`, DOM lib, `jsx`) as needed.
+- Contracts reviewed by Opus and fixed (LLM-friendly arrays, non-recursive conditions, gameType union, {x,y} tiles, seq + richer events). Spike: Claude CLI produced a valid Blueprint; adapter requirements added to plan Task 4. Contracts FROZEN.

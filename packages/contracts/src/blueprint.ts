@@ -24,7 +24,8 @@ export const Provenance = z
 export type Provenance = z.infer<typeof Provenance>;
 
 const Value = z.union([z.boolean(), z.number(), z.string()]);
-const Tile = z.tuple([z.number().int(), z.number().int()]);
+export const TilePos = z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0) });
+export type TilePos = z.infer<typeof TilePos>;
 
 export const ConditionLeaf = z.union([
   z.strictObject({ var: z.string(), eq: Value }),
@@ -49,7 +50,7 @@ export const CastMember = z.object({
   characterId: FactId,
   role: z.enum(["player", "suspect", "culprit", "witness", "npc", "hazard"]),
   placeId: FactId,
-  tile: Tile,
+  tile: TilePos,
   behavior: z.enum(["idle", "wander", "patrol", "follow"]),
   portrait: z.string().optional(),
   sprite: z.string().optional(),
@@ -68,7 +69,7 @@ export const BlueprintPlace = z
     collision: z
       .array(z.array(z.boolean()))
       .describe("Same dimensions as tiles; true marks a blocked tile the player cannot enter."),
-    exits: z.array(z.object({ to: FactId, at: Tile })),
+    exits: z.array(z.object({ to: FactId, at: TilePos })),
     provenance: Provenance,
   })
   .superRefine((place, ctx) => {
@@ -97,7 +98,7 @@ export type BlueprintPlace = z.infer<typeof BlueprintPlace>;
 export const BlueprintObject = z.object({
   objectId: FactId,
   placeId: FactId,
-  tile: Tile,
+  tile: TilePos,
   interaction: z.enum(["inspect", "collect", "use"]),
   clueId: z.string().optional(),
   provenance: Provenance,

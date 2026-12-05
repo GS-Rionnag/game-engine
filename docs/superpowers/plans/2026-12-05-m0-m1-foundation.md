@@ -158,6 +158,11 @@ AGENTS.md (modify: commands + layout)
 - [ ] **Step 3:** Implement. Spawn with `cross-spawn` (handles `.cmd` shims and quoting on Windows), `stdio: ["pipe","pipe","pipe"]`, prompt written to stdin then closed; stdout read line by line; kill the process tree on abort (`taskkill /T /F /PID` on Windows, process group `kill(-pid)` elsewhere — spawn with `detached: true` on POSIX). Validate `structured` with `req.output.parse`. Schema to pass: `z.toJSONSchema(req.output)`.
 - [ ] **Step 4:** Run → PASS. **Step 5:** Commit `feat(engine): claude cli adapter`.
 
+**Spike findings (2026-12-05, binding for Task 4):**
+- Never spawn through `cmd.exe` / the `claude.cmd` shim on Windows: its ~8 KB command-line limit is smaller than real schemas (the full Blueprint schema is ~26 KB). Resolve the real executable: if `claude` resolves to an npm shim (`claude.cmd`/`claude` script), use `<npm prefix>/node_modules/@anthropic-ai/claude-code/bin/claude.exe` (Windows) or the shim's target; spawn with `shell: false`. Keep `CE_CLAUDE_PATH` as the override (tests point it at `node fake-claude.mjs` via a small wrapper or accept `CE_CLAUDE_PATH` + `CE_CLAUDE_ARGS_PREFIX`).
+- Add `toCliJsonSchema(schema: z.ZodType): object` in `providers/claude/schema.ts`: `z.toJSONSchema`, delete top-level `$schema`, convert any `prefixItems` tuple to `items` + `minItems`/`maxItems`, and throw if the root is not `type: "object"` (the API rejects top-level `oneOf/anyOf/allOf`). Stage outputs are always plain objects; whole-Blueprint unions are never sent to the model.
+- Verified: a mystery-variant Blueprint schema passed through this conversion produced a `Blueprint.safeParse`-valid object (Sonnet, 31 s, $0.09).
+
 ### Task 5: Build pipeline skeleton and engine CLI
 
 **Files:**
