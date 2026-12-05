@@ -1,23 +1,16 @@
 import type { Blueprint } from "@ce/contracts";
-import { Application, Container, Graphics, Text } from "pixi.js";
-import { type Dir, layoutPlace, tryMove } from "./map";
-import { chunkSteps, clampLabelX, easeToward, fitScale, labelSide } from "./sim";
-import { installTestHook, type PlayerState } from "./test-hook";
+import { Application } from "pixi.js";
+import { type Action, createGame, dispatch, type GameState } from "./core";
+import { placeOf } from "./core/state";
+import { fitScale } from "./sim";
+import { type GameSnapshot, installTestHook, type PlayerState } from "./test-hook";
+import { type Intent, type Panel, routeKey, uiMode } from "./view/input";
+import { accuseList, dialogueView, endingView, interactHint, notebookView } from "./view/model";
+import { createOverlay, type OverlayModel } from "./view/overlay";
+import { createScene } from "./view/scene";
 
 export type { PlayerState };
 export type PlayerHandle = { destroy(): void; state(): PlayerState };
-
-/** Padding (px) around the world so edge tokens and labels never clip. */
-const PAD = 14;
-const TILE_COLORS: Record<number, number> = { 0: 0x3b4a3a, 1: 0x2a2a35, 2: 0x6b5a2e };
-const KEYS: Record<string, Dir> = {
-  ArrowUp: "up",
-  ArrowDown: "down",
-  ArrowLeft: "left",
-  ArrowRight: "right",
-};
-
-type Token = { view: Container; label: Text };
 
 export async function mountPlayer(
   el: HTMLElement,
@@ -25,14 +18,12 @@ export async function mountPlayer(
   opts: { tileSize?: number } = {},
 ): Promise<PlayerHandle> {
   const tileSize = opts.tileSize ?? 32;
-  const place = bp.places[0];
-  if (!place) throw new Error("blueprint has no places");
-  const layout = layoutPlace(place, tileSize);
-  // Empty tile grids must not produce a 0x0 canvas.
-  const worldW = Math.max(layout.size.w, tileSize);
-  const worldH = Math.max(layout.size.h, tileSize);
-  const totalW = worldW + PAD * 2;
-  const totalH = worldH + PAD * 2;
+  // Throws a descriptive error for a blueprint with no usable player or places.
+  let state: GameState = createGame(bp);
+  const scene = createScene(bp, tileSize);
+  let panel: Panel | null = null;
+  let selected = 0;
+  let accused: string | undefined;
 
   const cleanups: (() => void)[] = [];
   let destroyed = false;
@@ -51,8 +42,8 @@ export async function mountPlayer(
 
   try {
     await app.init({
-      width: totalW,
-      height: totalH,
+      width: 1,
+      height: 1,
       background: "#111118",
       antialias: true,
       autoStart: false,
@@ -73,90 +64,134 @@ export async function mountPlayer(
       if (prevTabIndex === null) el.removeAttribute("tabindex");
       else el.setAttribute("tabindex", prevTabIndex);
     });
-    el.appendChild(app.canvas);
 
-    const scaled = new Container();
-    const world = new Container();
-    world.position.set(PAD, PAD);
-    scaled.addChild(world);
-    app.stage.addChild(scaled);
-    for (const t of layout.tiles) {
-      world.addChild(
-        new Graphics().rect(t.x, t.y, tileSize, tileSize).fill(TILE_COLORS[t.kind] ?? 0x555555),
-      );
-    }
-    for (const o of bp.objects.filter((o) => o.placeId === place.placeId)) {
-      const cx = (o.tile.x + 0.5) * tileSize;
-      const cy = (o.tile.y + 0.5) * tileSize;
-      const r = tileSize * 0.25;
-      world.addChild(
-        new Graphics().poly([cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy]).fill(0xe8c547),
-      );
-    }
+    // The canvas and the DOM overlay share one box so the overlay always covers exactly the picture.
+    const stage = document.createElement("div");
+    stage.style.cssText = "position:relative;overflow:hidden";
+    app.canvas.style.display = "block";
+    stage.appendChild(app.canvas);
+    el.appendChild(stage);
+    cleanups.push(() => stage.remove());
+    app.stage.addChild(scene.root);
 
-    let tile = { x: 0, y: 0 };
-    let player: Token | undefined;
-    const placeLabel = ({ view, label }: Token) => {
-      const cx = clampLabelX(view.x, label.width / 2, -PAD, worldW + PAD);
-      label.x = cx - view.x;
-      if (labelSide(view.y + PAD, tileSize, label.height) === "below") {
-        label.anchor.set(0.5, 0);
-        label.y = tileSize * 0.4;
-      } else {
-        label.anchor.set(0.5, 1);
-        label.y = -tileSize * 0.4;
-      }
-    };
-    for (const c of bp.cast.filter((c) => c.placeId === place.placeId)) {
-      const isPlayer = c.role === "player";
-      const view = new Container();
-      view.addChild(
-        new Graphics()
-          .circle(0, 0, tileSize * 0.38)
-          .fill(isPlayer ? 0x4fc3f7 : 0xb0b0c0)
-          .stroke({ width: isPlayer ? 3 : 1, color: isPlayer ? 0xffffff : 0x222222 }),
-      );
-      const label = new Text({
-        text: c.characterId.split(".").pop() ?? c.characterId,
-        style: { fill: 0xffffff, fontSize: 10 },
-      });
-      view.addChild(label);
-      view.position.set((c.tile.x + 0.5) * tileSize, (c.tile.y + 0.5) * tileSize);
-      world.addChild(view);
-      const token = { view, label };
-      placeLabel(token);
-      if (isPlayer && !player) {
-        player = token;
-        tile = { ...c.tile };
-      }
-    }
-
-    // Fixed-timestep simulation, separate from rendering. The sprite eases toward the tile
-    // centre; logical state moves instantly.
-    const advance = (ms: number) => {
-      if (!player) return;
-      const { view } = player;
-      for (const dt of chunkSteps(ms)) {
-        view.x = easeToward(view.x, (tile.x + 0.5) * tileSize, dt);
-        view.y = easeToward(view.y, (tile.y + 0.5) * tileSize, dt);
-      }
-      placeLabel(player);
-    };
+    const overlay = createOverlay({
+      choose: (index) => act({ type: "choose", index }),
+      advance: () => act({ type: "advance" }),
+      openPanel: (p) => openPanel(p),
+      closePanel: () => closePanel(),
+      select: (i) => select(i),
+      confirmAccuse: () => confirm(),
+      restart: () => restart(),
+    });
+    stage.appendChild(overlay.root);
+    cleanups.push(() => overlay.destroy());
 
     const fit = () => {
-      const s = fitScale(totalW, totalH, el.clientWidth, el.clientHeight);
-      scaled.scale.set(s);
-      app.renderer.resize(totalW * s, totalH * s);
+      const { w, h } = scene.size();
+      const s = fitScale(w, h, el.clientWidth, el.clientHeight);
+      scene.root.scale.set(s);
+      const pw = w * s;
+      const ph = h * s;
+      app.renderer.resize(pw, ph);
+      stage.style.width = `${pw}px`;
+      stage.style.height = `${ph}px`;
+      overlay.setFontSize(Math.max(11, Math.min(17, ph / 32)));
       app.render();
     };
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    cleanups.push(() => ro.disconnect());
+
+    const dock = (): "top" | "bottom" => {
+      const height = placeOf(bp, state.placeId)?.height ?? 0;
+      return state.pos.y + 0.5 >= height / 2 ? "top" : "bottom";
+    };
+
+    const overlayModel = (): OverlayModel => ({
+      mode: uiMode(state, panel),
+      dialogue: dialogueView(state),
+      notebook: notebookView(state),
+      suspects: accuseList(state),
+      selected,
+      hint: interactHint(state),
+      ending: endingView(state, accused),
+      clueCount: state.clues.length,
+      dock: dock(),
+    });
+
+    /** Brings picture and UI in line with `state`. */
+    const refresh = (snap = false) => {
+      if (scene.sync(state, { snap })) fit();
+      overlay.render(overlayModel());
+    };
+
+    const setState = (next: GameState) => {
+      if (next === state) return;
+      const gained = next.clues.length > state.clues.length;
+      state = next;
+      if (state.outcome !== "playing") panel = null;
+      if (gained && state.notice) overlay.toast(state.notice);
+      refresh();
+    };
+    const act = (action: Action) => setState(dispatch(state, action));
+
+    const openPanel = (p: Panel) => {
+      if (uiMode(state, panel) !== "world") return;
+      panel = p;
+      selected = 0;
+      refresh();
+    };
+    const closePanel = () => {
+      if (panel === null) return;
+      panel = null;
+      refresh();
+    };
+    const select = (i: number) => {
+      const max = accuseList(state).length;
+      if (max === 0) return;
+      selected = Math.min(Math.max(i, 0), max - 1);
+      refresh();
+    };
+    const confirm = () => {
+      const target = accuseList(state)[selected];
+      if (!target || panel !== "accuse") return;
+      accused = target.characterId;
+      panel = null;
+      act({ type: "accuse", characterId: target.characterId });
+      refresh();
+    };
+    const restart = () => {
+      state = createGame(bp);
+      panel = null;
+      selected = 0;
+      accused = undefined;
+      refresh(true);
+    };
+    const interact = () => {
+      const talked = dispatch(state, { type: "interact" });
+      setState(talked === state ? dispatch(state, { type: "useExit" }) : talked);
+    };
+
+    const run = (intent: Intent) => {
+      switch (intent.kind) {
+        case "action":
+          return act(intent.action);
+        case "interact":
+          return interact();
+        case "panel":
+          return openPanel(intent.panel);
+        case "close":
+          return closePanel();
+        case "select":
+          return select(selected + intent.delta);
+        case "selectIndex":
+          return select(intent.index);
+        case "confirm":
+          return confirm();
+        case "restart":
+          return restart();
+      }
+    };
 
     const onKey = (e: KeyboardEvent) => {
-      const dir = KEYS[e.key];
-      if (!dir) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       const t = e.target;
       if (
         t instanceof HTMLElement &&
@@ -164,30 +199,57 @@ export async function mountPlayer(
       ) {
         return;
       }
+      const intent = routeKey(uiMode(state, panel), e.key);
+      if (!intent) return;
       e.preventDefault();
-      tile = tryMove(place, tile, dir);
+      // Holding a key repeats movement only; it must not skip dialogue or re-trigger actions.
+      const isMove = intent.kind === "action" && intent.action.type === "move";
+      if (e.repeat && !isMove) return;
+      run(intent);
     };
     el.addEventListener("keydown", onKey);
     cleanups.push(() => el.removeEventListener("keydown", onKey));
     el.focus({ preventScroll: true });
 
-    const state = (): PlayerState => ({
-      placeId: place.placeId,
-      player: { ...tile },
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    cleanups.push(() => ro.disconnect());
+
+    // Strict shape: the frame validates what this returns.
+    const playerState = (): PlayerState => ({
+      placeId: state.placeId,
+      player: { ...state.pos },
       ready: true,
     });
+    const snapshot = (): GameSnapshot => {
+      const d = dialogueView(state);
+      return {
+        ...playerState(),
+        facing: state.facing,
+        clues: [...state.clues],
+        outcome: state.outcome,
+        dialogue:
+          state.dialogue && d
+            ? { ...state.dialogue, speaker: d.speaker, line: d.line, choices: d.choices }
+            : null,
+        mode: uiMode(state, panel),
+        notice: state.notice,
+      };
+    };
+
     // After the first step() call the real-time loop stops advancing the simulation, so
     // stepping is exact and unaffected by rAF timing. Rendering continues.
     let manual = false;
     cleanups.push(
       installTestHook({
         ready: true,
-        state,
+        state: snapshot,
         step(ms) {
           manual = true;
-          advance(ms);
+          scene.advance(ms);
           app.render();
         },
+        dispatch: act,
       }),
     );
     let raf = 0;
@@ -195,15 +257,16 @@ export async function mountPlayer(
     const loop = (now: number) => {
       const dt = Math.min(now - last, 100);
       last = now;
-      if (!manual) advance(dt);
+      if (!manual) scene.advance(dt);
       app.render();
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     cleanups.push(() => cancelAnimationFrame(raf));
+    refresh(true);
     fit();
 
-    return { state, destroy };
+    return { state: playerState, destroy };
   } catch (err) {
     destroy();
     throw err;
