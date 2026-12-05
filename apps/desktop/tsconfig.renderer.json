@@ -3,7 +3,7 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
-    "types": []
+    "types": ["vite/client"]
   },
-  "include": ["src/renderer", "src/shared"]
+  "include": ["src/renderer", "src/player-frame", "src/shared"]
 }

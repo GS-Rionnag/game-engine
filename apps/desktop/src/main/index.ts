@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { IpcChannels } from "@ce/contracts";
@@ -11,12 +12,16 @@ import {
   session,
   utilityProcess,
 } from "electron";
+import { PLAYER_FRAME_URL } from "../shared/player-protocol";
 import { createEngineClient, type HostHandle } from "./engine-client";
+import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
+import { originOf } from "./url-policy";
 
 /** Production renderer is served from this privileged scheme so CSP can be sent as a real header. */
 const APP_SCHEME = "ce-app";
 const APP_HOST = "main";
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
+const PLAYER_ORIGIN = `${PLAYER_SCHEME}://${PLAYER_HOST}`;
 
 const devServerUrl: string | undefined =
   typeof MAIN_WINDOW_VITE_DEV_SERVER_URL === "string" && MAIN_WINDOW_VITE_DEV_SERVER_URL !== ""
@@ -25,7 +30,7 @@ const devServerUrl: string | undefined =
 
 const appOrigin = devServerUrl ? new URL(devServerUrl).origin : APP_ORIGIN;
 
-function buildCsp(): string {
+function buildAppCsp(): string {
   const dev = devServerUrl ? new URL(devServerUrl) : undefined;
   const devHttp = dev ? ` ${dev.origin}` : "";
   const devWs = dev ? ` ws://${dev.host}` : "";
@@ -34,15 +39,21 @@ function buildCsp(): string {
     `script-src 'self'${devHttp}`,
     `style-src 'self' 'unsafe-inline'${devHttp}`,
     "img-src 'self' data:",
-    "frame-src ce-player:",
+    `frame-src ${PLAYER_ORIGIN}`,
     `connect-src 'self'${devHttp}${devWs}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
   ].join("; ");
 }
 
-const CSP = buildCsp();
+const APP_CSP = buildAppCsp();
+const PLAYER_CSP = playerCsp(appOrigin);
+const devDebug = process.env.CE_DEV_DEBUG === "1" && !app.isPackaged;
 
 // Must run before `ready`.
-if (process.env.CE_DEV_DEBUG === "1" && !app.isPackaged) {
+if (devDebug) {
   app.commandLine.appendSwitch("remote-debugging-port", "9222");
 }
 
@@ -51,6 +62,8 @@ protocol.registerSchemesAsPrivileged([
     scheme: APP_SCHEME,
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
+  // Player frame: no CORS, no fetch API, no CSP bypass, no service workers.
+  { scheme: PLAYER_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
 let mainWindow: BrowserWindow | null = null;
@@ -82,11 +95,12 @@ const engine = createEngineClient({
   },
 });
 
-/** Only the main window's own app frame may call the engine. */
+/** Only the main window's own top-level app frame may call the engine. */
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
   return (
     mainWindow !== null &&
     event.sender === mainWindow.webContents &&
+    event.senderFrame !== null &&
     event.senderFrame === mainWindow.webContents.mainFrame &&
     isAppUrl(event.senderFrame.url)
   );
@@ -121,44 +135,121 @@ app.on("before-quit", (event) => {
   void engine.shutdown().finally(() => app.quit());
 });
 
-function rendererDir(): string {
-  return path.join(__dirname, "..", "renderer", MAIN_WINDOW_VITE_NAME);
+function rendererDir(name: string): string {
+  return path.join(__dirname, "..", "renderer", name);
+}
+
+function errorResponse(status: number, csp: string): Response {
+  return new Response(null, {
+    status,
+    headers: { "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff" },
+  });
 }
 
 function registerAppProtocol(): void {
-  const root = rendererDir();
+  const root = rendererDir(MAIN_WINDOW_VITE_NAME);
   protocol.handle(APP_SCHEME, async (request) => {
-    const url = new URL(request.url);
-    if (url.host !== APP_HOST) return new Response("Not found", { status: 404 });
-    const relative = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
-    const filePath = path.resolve(root, `.${relative}`);
-    if (filePath !== root && !filePath.startsWith(root + path.sep)) {
-      return new Response("Forbidden", { status: 403 });
+    try {
+      let url: URL;
+      let relative: string;
+      try {
+        url = new URL(request.url);
+        relative = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+      } catch {
+        return errorResponse(400, APP_CSP);
+      }
+      if (url.host !== APP_HOST) return errorResponse(404, APP_CSP);
+      const filePath = path.resolve(root, `.${relative}`);
+      if (!filePath.startsWith(root + path.sep)) return errorResponse(404, APP_CSP);
+      const upstream = await net.fetch(pathToFileURL(filePath).toString());
+      if (!upstream.ok) return errorResponse(404, APP_CSP);
+      const headers = new Headers(upstream.headers);
+      headers.set("Content-Security-Policy", APP_CSP);
+      headers.set("X-Content-Type-Options", "nosniff");
+      return new Response(upstream.body, { status: upstream.status, headers });
+    } catch {
+      // Missing file (net.fetch rejects) or any other failure; never leak details.
+      return errorResponse(404, APP_CSP);
     }
-    const upstream = await net.fetch(pathToFileURL(filePath).toString());
-    const headers = new Headers(upstream.headers);
-    headers.set("Content-Security-Policy", CSP);
-    return new Response(upstream.body, { status: upstream.status, headers });
   });
+}
+
+function registerPlayerProtocol(): void {
+  const root = rendererDir("player_frame");
+  protocol.handle(PLAYER_SCHEME, async (request) => {
+    let status = 404;
+    try {
+      const asset = resolvePlayerAsset(request.url, request.method);
+      if (!asset.ok) {
+        status = asset.status;
+        return errorResponse(asset.status, PLAYER_CSP);
+      }
+      // An allowlisted bare file name joined to a fixed directory: no traversal is possible.
+      const body = request.method === "HEAD" ? null : await readFile(path.join(root, asset.file));
+      status = 200;
+      return new Response(body, {
+        status,
+        headers: {
+          "Content-Type": asset.contentType,
+          "Content-Security-Policy": PLAYER_CSP,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store",
+        },
+      });
+    } catch {
+      status = 404;
+      return errorResponse(404, PLAYER_CSP);
+    } finally {
+      if (devDebug) console.log(`[ce-player] ${status} ${request.method} ${request.url}`);
+    }
+  });
+}
+
+/** CSP per response URL: the app policy for app documents, the frame policy for ce-player. */
+function cspFor(url: string): string | undefined {
+  const origin = originOf(url);
+  if (origin === appOrigin) return APP_CSP;
+  if (origin === PLAYER_ORIGIN) return PLAYER_CSP;
+  return undefined;
 }
 
 function hardenSession(): void {
   const ses = session.defaultSession;
   ses.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: { ...details.responseHeaders, "Content-Security-Policy": [CSP] },
-    });
+    const csp = cspFor(details.url);
+    if (!csp) {
+      callback({});
+      return;
+    }
+    const headers = Object.fromEntries(
+      Object.entries(details.responseHeaders ?? {}).filter(
+        ([name]) => name.toLowerCase() !== "content-security-policy",
+      ),
+    );
+    callback({ responseHeaders: { ...headers, "Content-Security-Policy": [csp] } });
   });
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
+  // HID / serial / USB devices and their pickers, screen capture, downloads: all denied.
+  ses.setDevicePermissionHandler(() => false);
+  ses.on("select-hid-device", (event, _details, callback) => {
+    event.preventDefault();
+    callback();
+  });
+  ses.on("select-serial-port", (event, _ports, _wc, callback) => {
+    event.preventDefault();
+    callback("");
+  });
+  ses.on("select-usb-device", (event, _details, callback) => {
+    event.preventDefault();
+    callback();
+  });
+  ses.setDisplayMediaRequestHandler((_request, callback) => callback(null));
+  ses.on("will-download", (event) => event.preventDefault());
 }
 
 function isAppUrl(raw: string): boolean {
-  try {
-    return new URL(raw).origin === appOrigin;
-  } catch {
-    return false;
-  }
+  return originOf(raw) === appOrigin;
 }
 
 app.on("web-contents-created", (_event, contents) => {
@@ -166,10 +257,26 @@ app.on("web-contents-created", (_event, contents) => {
   contents.on("will-navigate", (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
+  // Covers iframes too: a subframe may only load the player page, directly inside the app's
+  // own main frame.
+  contents.on("will-frame-navigate", (details) => {
+    const parent = details.frame?.parent ?? null;
+    const allowed = details.isMainFrame
+      ? isAppUrl(details.url)
+      : details.url === PLAYER_FRAME_URL &&
+        parent !== null &&
+        parent === contents.mainFrame &&
+        isAppUrl(parent.url);
+    if (!allowed) details.preventDefault();
+  });
   contents.on("will-redirect", (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.on("select-bluetooth-device", (event, _devices, callback) => {
+    event.preventDefault();
+    callback("");
+  });
 });
 
 function createWindow(): void {
@@ -184,6 +291,8 @@ function createWindow(): void {
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
+      webviewTag: false,
+      devTools: !app.isPackaged,
     },
   });
   mainWindow.once("ready-to-show", () => mainWindow?.show());
@@ -213,6 +322,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     hardenSession();
     registerAppProtocol();
+    registerPlayerProtocol();
     registerIpc();
     createWindow();
   });

@@ -1,5 +1,6 @@
 import type { EngineEvent, StatusResponse } from "@ce/contracts";
 import { useEffect, useState } from "react";
+import { DevPlayerTest } from "./DevPlayerTest";
 
 function describeStatus(status: StatusResponse): string {
   const claude = status.providers.find((p) => p.id === "claude")?.status;
@@ -78,6 +79,7 @@ export function App() {
         </button>
       </div>
       <pre data-testid="events">{lines.join("\n")}</pre>
+      {import.meta.env.DEV && <DevPlayerTest />}
     </main>
   );
 }

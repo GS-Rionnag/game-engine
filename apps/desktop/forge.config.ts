@@ -26,7 +26,11 @@ const config: ForgeConfig = {
           target: "preload",
         },
       ],
-      renderer: [{ name: "main_window", config: "vite.renderer.config.ts" }],
+      renderer: [
+        { name: "main_window", config: "vite.renderer.config.ts" },
+        // Sandboxed game frame, served by main via ce-player:// (built even in dev; see config).
+        { name: "player_frame", config: "vite.player.config.ts" },
+      ],
     }),
     new FusesPlugin({
       version: FuseVersion.V1,
@@ -35,6 +39,7 @@ const config: ForgeConfig = {
       [FuseV1Options.EnableNodeCliInspectArguments]: false,
       [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
       [FuseV1Options.OnlyLoadAppFromAsar]: true,
+      [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
     }),
   ],
 };
