@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   type AgentProvider,
+  type AgentRunRequest,
+  type AgentRunResult,
+  type Blueprint,
   type EngineEvent,
   ProviderError,
   type ProviderEvent,
@@ -9,12 +12,13 @@ import {
 } from "@ce/contracts";
 import { worldSummary } from "@ce/world";
 import { createActor, toPromise } from "xstate";
+import { buildBlueprint } from "../build";
+import { type CanonIssue, checkCanon, testBlueprint } from "../checks";
+import { saveGame } from "../games";
+import { runDesigner } from "../stages/designer";
 import { runDirector } from "../stages/director";
-import {
-  placeholderDesigner,
-  placeholderLorekeeper,
-  placeholderWriter,
-} from "../stages/placeholders";
+import { runLorekeeper } from "../stages/lorekeeper";
+import { runWriter } from "../stages/writer";
 import {
   type Answer,
   type BuildData,
@@ -41,14 +45,35 @@ export interface RunBuildOptions {
   onEvent: (e: EngineEvent) => void;
   signal?: AbortSignal;
   buildId?: string;
-  /** Replaces individual stage implementations (tests, and later tasks' real stages). */
+  /** Where finished games are saved (`<gamesDir>/<worldId>/<gameId>/`); not saved when omitted. */
+  gamesDir?: string;
+  /** Replaces individual stage implementations (tests). */
   stages?: Partial<Record<StageKey, StageImpl>>;
+}
+
+/** What `report.json` holds about a finished build. */
+export interface BuildReport {
+  gameId: string;
+  worldId: string;
+  buildId: string;
+  durationMs: number;
+  /** Summed over every agent call, when the provider reports cost. */
+  costUsd?: number;
+  repairs: number;
+  test: { ok: boolean; reasons: string[] };
+  canon: { errors: number; warnings: number; issues: CanonIssue[] };
+  adjustments: string[];
 }
 
 /** Everything a finished build produced. */
 export interface BuildResult
   extends Required<Pick<BuildData, "director" | "answers" | "lorekeeper" | "designer" | "writer">> {
   buildId: string;
+  blueprint: Blueprint;
+  gameId: string;
+  report: BuildReport;
+  /** The saved game's directory; absent when no `gamesDir` was given. */
+  gameDir?: string;
 }
 
 export interface BuildHandle {
@@ -57,9 +82,9 @@ export interface BuildHandle {
   submitAnswers(answers: Answer[]): void;
   cancel(): void;
   /**
-   * Resolves after \`build.completed\`. On any failure the build emits \`build.failed\` and this
-   * REJECTS with the ProviderError (a stage's own error; a \`cancelled\` one for cancellation;
-   * anything unexpected wrapped as \`exited\`). Callers must handle the rejection.
+   * Resolves after `build.completed`. On any failure the build emits `build.failed` and this
+   * REJECTS with the ProviderError (a stage's own error; a `cancelled` one for cancellation;
+   * anything unexpected wrapped as `exited`). Callers must handle the rejection.
    */
   done: Promise<BuildResult>;
 }
@@ -91,51 +116,138 @@ function providerEventBody(stage: StageId, e: ProviderEvent): EventBody {
   }
 }
 
+/** Appends what a failed check found to a stage's request, for the repair round. */
+function withRepairNotes(prompt: string, notes: string[] | undefined): string {
+  if (!notes?.length) return prompt;
+  return [
+    prompt,
+    "# Repair: problems found in the previous attempt",
+    `Your earlier result was rejected by the game's checks. Fix every one of these, keep what already works:\n${notes.map((n) => `- ${n}`).join("\n")}`,
+  ].join("\n\n");
+}
+
+/** A stage's input that an earlier stage should have produced. */
+function required<T>(value: T | undefined, name: string): T {
+  if (value === undefined) throw new Error(`The ${name} output is missing`);
+  return value;
+}
+
+type FinishedData = Required<
+  Pick<
+    BuildData,
+    "director" | "answers" | "lorekeeper" | "designer" | "writer" | "builder" | "checks"
+  >
+>;
+
 /**
  * Starts the build pipeline: director -> (wait for the player's answers) -> lorekeeper -> designer
- * -> writer -> builder -> checks. Only the Director is a real stage so far; the rest are
- * placeholders that the following tasks replace.
+ * -> writer -> builder -> checks (tester + canon), with one repair round when a check fails.
+ * A passing build is saved under `gamesDir` (when given) before `build.completed` is emitted.
  *
- * Emits events with seq 0,1,2... in order. No events are emitted after \`build.completed\` /
- * \`build.failed\`, even if a provider ignores cancellation and keeps talking.
+ * Emits events with seq 0,1,2... in order. No events are emitted after `build.completed` /
+ * `build.failed`, even if a provider ignores cancellation and keeps talking.
  */
 export function runBuild(opts: RunBuildOptions): BuildHandle {
   const buildId = opts.buildId ?? randomUUID();
-  const summary = worldSummary(opts.world);
+  const { world, prompt } = opts;
+  const summary = worldSummary(world);
+  const startedAt = Date.now();
   let seq = 0;
   let closed = false;
+  let costUsd: number | undefined;
+  /** Everything emitted, for the saved build log. */
+  const log: EngineEvent[] = [];
 
+  // Sums what every agent call reports it cost.
+  const provider: AgentProvider = {
+    id: opts.provider.id,
+    detect: () => opts.provider.detect(),
+    run: async <T>(req: AgentRunRequest<T>): Promise<AgentRunResult<T>> => {
+      const result = await opts.provider.run(req);
+      if (result.costUsd !== undefined) costUsd = (costUsd ?? 0) + result.costUsd;
+      return result;
+    },
+  };
+
+  const stamp = (body: EventBody): EngineEvent =>
+    ({ ...body, buildId, seq, at: new Date().toISOString() }) as EngineEvent;
+  const send = (event: EngineEvent): void => {
+    seq = event.seq + 1;
+    log.push(event);
+    opts.onEvent(event);
+  };
   const emit = (body: EventBody): void => {
-    if (closed) return;
-    opts.onEvent({
-      ...body,
-      buildId,
-      seq: seq++,
-      at: new Date().toISOString(),
-    } as EngineEvent);
+    if (!closed) send(stamp(body));
   };
   const close = (body: EventBody): void => {
-    emit(body);
+    send(stamp(body));
     closed = true;
   };
 
   const defaults: Record<StageKey, StageImpl> = {
     director: (_data, ctx) =>
       runDirector(
-        opts.provider,
-        { prompt: opts.prompt, worldSummary: summary },
+        provider,
+        { prompt, worldSummary: summary },
         { signal: ctx.signal, onEvent: ctx.onProviderEvent },
       ),
-    // TODO(Task 5): real Lorekeeper.
-    lorekeeper: async () => placeholderLorekeeper(),
-    // TODO(Task 6): real Designer.
-    designer: async () => placeholderDesigner(),
-    // TODO(Task 7): real Writer.
-    writer: async () => placeholderWriter(),
-    // TODO(Task 8): code stage that assembles the Blueprint.
-    builder: async () => ({ placeholder: true }),
-    // TODO(Task 9/10): tester and canon checker.
-    checks: async () => ({ placeholder: true }),
+    lorekeeper: (data, ctx) =>
+      runLorekeeper(
+        provider,
+        {
+          prompt,
+          director: required(data.director, "director"),
+          answers: required(data.answers, "answers"),
+          world,
+        },
+        { signal: ctx.signal, onEvent: ctx.onProviderEvent },
+      ),
+    designer: (data, ctx) =>
+      runDesigner(
+        provider,
+        {
+          prompt: withRepairNotes(prompt, data.repair?.designer),
+          director: required(data.director, "director"),
+          answers: required(data.answers, "answers"),
+          selection: required(data.lorekeeper, "lorekeeper"),
+          world,
+        },
+        { signal: ctx.signal, onEvent: ctx.onProviderEvent },
+      ),
+    writer: (data, ctx) =>
+      runWriter(
+        provider,
+        {
+          prompt: withRepairNotes(prompt, data.repair?.writer),
+          answers: required(data.answers, "answers"),
+          selection: required(data.lorekeeper, "lorekeeper"),
+          design: required(data.designer, "designer"),
+          world,
+        },
+        { signal: ctx.signal, onEvent: ctx.onProviderEvent },
+      ),
+    builder: async (data) => {
+      const built = buildBlueprint({
+        worldId: world.meta.id,
+        prompt,
+        director: required(data.director, "director"),
+        answers: required(data.answers, "answers"),
+        selection: required(data.lorekeeper, "lorekeeper"),
+        design: required(data.designer, "designer"),
+        writing: required(data.writer, "writer"),
+      });
+      if (!built.blueprint) {
+        throw new ProviderError(
+          "bad-output",
+          `Could not assemble the game: ${built.errors.join("; ")}`,
+        );
+      }
+      return { blueprint: built.blueprint, adjustments: built.adjustments };
+    },
+    checks: async (data) => {
+      const { blueprint } = required(data.builder, "builder");
+      return { test: testBlueprint(blueprint), issues: checkCanon(blueprint, world) };
+    },
   };
 
   const runners = {} as Record<StageKey, StageRunner>;
@@ -148,7 +260,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
       });
   }
 
-  emit({ type: "build.started", prompt: opts.prompt });
+  emit({ type: "build.started", prompt });
 
   const actor = createActor(buildMachine, { input: { emit, runners } });
   const cancel = (): void => {
@@ -164,6 +276,57 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
   if (opts.signal?.aborted) cancel();
   else actor.send({ type: "START" });
 
+  /** Saves a passing build and emits `build.completed`; a save failure fails the build instead. */
+  async function complete(data: FinishedData, repairs: number): Promise<BuildResult> {
+    const { blueprint, adjustments } = data.builder;
+    const gameId = blueprint.meta.id;
+    const { test, issues } = data.checks;
+    const report: BuildReport = {
+      gameId,
+      worldId: world.meta.id,
+      buildId,
+      durationMs: Date.now() - startedAt,
+      ...(costUsd !== undefined && { costUsd }),
+      repairs,
+      test,
+      canon: {
+        errors: issues.filter((i) => i.severity === "error").length,
+        warnings: issues.filter((i) => i.severity === "warning").length,
+        issues,
+      },
+      adjustments,
+    };
+    // Nothing more is emitted from here: the completion is the next (and last) event.
+    closed = true;
+    const completed = stamp({ type: "build.completed", gameId, blueprint });
+    let gameDir: string | undefined;
+    try {
+      if (opts.gamesDir !== undefined) {
+        // The thinking deltas are noise in a saved log; the rest tells the build's story.
+        const saved = [...log, completed].filter((e) => e.type !== "agent.thinking");
+        gameDir = await saveGame(opts.gamesDir, world.meta.id, blueprint, saved, report);
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      close({ type: "build.failed", reason: "exited" });
+      throw new ProviderError("exited", `Could not save the game: ${message}`);
+    }
+    send(completed);
+    const { director, answers, lorekeeper, designer, writer } = data;
+    return {
+      buildId,
+      director,
+      answers,
+      lorekeeper,
+      designer,
+      writer,
+      blueprint,
+      gameId,
+      report,
+      ...(gameDir !== undefined && { gameDir }),
+    };
+  }
+
   const done = (async (): Promise<BuildResult> => {
     try {
       await toPromise(actor);
@@ -171,16 +334,28 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
       opts.signal?.removeEventListener("abort", cancel);
     }
     const snapshot = actor.getSnapshot();
-    const { director, answers, lorekeeper, designer, writer } = snapshot.context.data;
-    if (snapshot.value === "done" && director && answers && lorekeeper && designer && writer) {
-      close({ type: "build.completed", gameId: buildId }); // TODO(Task 11): a real game id
-      return { buildId, director, answers, lorekeeper, designer, writer };
+    const { director, answers, lorekeeper, designer, writer, builder, checks } =
+      snapshot.context.data;
+    if (
+      snapshot.value === "done" &&
+      director &&
+      answers &&
+      lorekeeper &&
+      designer &&
+      writer &&
+      builder &&
+      checks
+    ) {
+      return complete(
+        { director, answers, lorekeeper, designer, writer, builder, checks },
+        snapshot.context.repairs,
+      );
     }
     const error =
       snapshot.value === "failed" && snapshot.context.error
         ? snapshot.context.error
         : new ProviderError("cancelled", "Build cancelled");
-    close({ type: "build.failed", reason: error.kind });
+    close({ type: "build.failed", reason: snapshot.context.failReason ?? error.kind });
     throw error;
   })();
 

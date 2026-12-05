@@ -11,9 +11,13 @@ if (!port) throw new Error("engine-host must run as an Electron utilityProcess")
 const worldsDir = process.env.CE_WORLDS_DIR;
 if (!worldsDir) throw new Error("engine-host needs CE_WORLDS_DIR");
 
+// Main resolves where finished games are saved (userData/games); same hand-over as the worlds.
+const gamesDir = process.env.CE_GAMES_DIR;
+if (!gamesDir) throw new Error("engine-host needs CE_GAMES_DIR");
+
 const provider = new ClaudeProvider();
 const host = createHostController({
-  run: (options) => runBuild({ ...options, provider }),
+  run: (options) => runBuild({ ...options, provider, gamesDir }),
   // The id was validated as a safe slug (host-protocol WorldId) before it reaches this point.
   loadWorld: (worldId) => loadWorldPack(path.join(worldsDir, worldId)),
   detect: () => provider.detect(),

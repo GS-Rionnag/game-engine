@@ -1,6 +1,9 @@
 import { StageId } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
+import { designerSpec } from "../src/stages/designer";
+import { lorekeeperSpec } from "../src/stages/lorekeeper";
 import { STAGE_SPECS, stageSpec } from "../src/stages/registry";
+import { writerSpec } from "../src/stages/writer";
 
 describe("stage registry", () => {
   it("loads the director instructions from director.md", () => {
@@ -26,5 +29,15 @@ describe("stage registry", () => {
     expect(STAGE_SPECS.designer.timeoutMs).toBe(180_000);
     expect(STAGE_SPECS.writer.timeoutMs).toBe(180_000);
     expect(STAGE_SPECS.director.model).toBe("sonnet");
+  });
+
+  it("registers the real stage specs, not placeholders", () => {
+    expect(STAGE_SPECS.lorekeeper).toBe(lorekeeperSpec);
+    expect(STAGE_SPECS.designer).toBe(designerSpec);
+    expect(STAGE_SPECS.writer).toBe(writerSpec);
+    for (const id of ["lorekeeper", "designer", "writer"] as const) {
+      expect(STAGE_SPECS[id].instructions).not.toMatch(/^TODO/);
+      expect(STAGE_SPECS[id].instructions.length).toBeGreaterThan(200);
+    }
   });
 });

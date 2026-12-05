@@ -1,5 +1,6 @@
 export {
   type BuildHandle,
+  type BuildReport,
   type BuildResult,
   type RunBuildOptions,
   runBuild,

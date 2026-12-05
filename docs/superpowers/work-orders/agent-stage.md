@@ -1,0 +1,31 @@
+# Work order: implement one agent stage (Lorekeeper / Designer / Writer)
+
+Your prompt names the stage. Do only that stage. Don't commit.
+
+## Read first
+- `AGENTS.md`
+- `docs/superpowers/plans/2026-12-05-m3-mystery-end-to-end.md` — Architecture, Global Constraints, Review Focus, and **your stage's task** (5 Lorekeeper, 6 Designer, 7 Writer).
+- Design spec §2.1 canon contract: `docs/superpowers/specs/2026-12-05-character-engine-v1-design.md`.
+- Your output schema: `packages/contracts/src/stages.ts`.
+- Pattern to copy: `packages/engine/src/stages/director.ts` + `director.md` and how `registry.ts` declares a stage (don't edit `registry.ts`).
+
+
+## Skills
+`test-driven-development`, `verification-before-completion`. Context7 for any library API you're unsure of.
+
+## Deliverables (only these files)
+- `packages/engine/src/stages/<stage>.md` — instructions for the model, < 80 lines: role, the canon contract in brief, exactly what to produce, quality bar, common mistakes to avoid. Written for Claude: direct, concrete, with one tiny example.
+- `packages/engine/src/stages/<stage>.ts` — `export const <stage>Spec: StageSpec<Output>` (instructions via `?raw` import like director; model and timeoutMs per plan Global Constraints) and `export async function run<Stage>(provider: AgentProvider, input: <Input>, ctx: StageContext): Promise<Output>` where `StageContext` is whatever `director.ts` uses (onEvent/signal/buildId — mirror it). Build the prompt from the inputs (keep it compact: pass only the world records the stage needs, not the whole pack). **Post-validate** the output against the world (ids exist; stage-specific rules below); on violations, retry once with the violation list appended; then throw `ProviderError("bad-output", <list>)`.
+- `packages/engine/test/stages/<stage>.test.ts` — fake-provider tests: prompt contains what it must; valid output passes; an invalid id triggers exactly one retry; still invalid → bad-output.
+
+Stage-specific rules:
+
+
+- **Writer** — input `{ prompt, answers, selection, design, world }` (pass full character records incl. speech for the cast); one graph per non-player cast member; 3–8 nodes; `kind: "fact"` lines must cite ids from the world; clue-giving choices use `giveClue` effects whose ids match `design.mystery.clues`; voice: use the character's diction, catchphrases and sample lines as style references (don't just repeat the sample lines).
+
+## Verify
+1. `npm run check` (if it fails only on files outside yours, say so).
+
+
+## Report (≤ 160 words)
+Files, test results, live-call excerpt + timing, prompt-design choices worth reviewing.

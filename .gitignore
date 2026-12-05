@@ -27,3 +27,6 @@ Thumbs.db
 
 # Agent worktrees
 .claude/worktrees/
+
+# Games saved by the engine CLI (npm run engine -w @ce/engine -- make)
+/games/

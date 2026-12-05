@@ -1,5 +1,5 @@
 import type { AgentProvider, ProviderEvent } from "@ce/contracts";
-import type { StageSpec } from "./registry";
+import type { StageSpec } from "./spec";
 
 export interface StageRunContext {
   signal?: AbortSignal;

@@ -85,9 +85,14 @@ function forkEngineHost(): HostHandle {
     resourcesPath: process.resourcesPath,
     override: process.env.CE_WORLDS_DIR,
   });
+  // Finished games live under userData; only dev and tests may redirect them.
+  const gamesDir =
+    !app.isPackaged && process.env.CE_GAMES_DIR
+      ? process.env.CE_GAMES_DIR
+      : path.join(app.getPath("userData"), "games");
   const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
     serviceName: "engine-host",
-    env: { ...process.env, CE_WORLDS_DIR: worldsDir },
+    env: { ...process.env, CE_WORLDS_DIR: worldsDir, CE_GAMES_DIR: gamesDir },
   });
   return {
     postMessage: (message) => child.postMessage(message),

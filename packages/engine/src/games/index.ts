@@ -1,0 +1,1 @@
+export { saveGame } from "./store";

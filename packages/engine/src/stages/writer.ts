@@ -9,8 +9,8 @@ import {
   WriterOutput,
 } from "@ce/contracts";
 import { indexWorld } from "@ce/world";
-import type { StageSpec } from "./registry";
 import { runStage, type StageRunContext } from "./run-stage";
+import type { StageSpec } from "./spec";
 import writerInstructions from "./writer.md?raw";
 
 export const writerSpec: StageSpec<WriterOutput> = {

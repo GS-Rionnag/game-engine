@@ -1,4 +1,6 @@
 import {
+  type Blueprint,
+  type BuildFailReason,
   type DesignerOutput,
   type DirectorOutput,
   type EngineEvent,
@@ -8,6 +10,7 @@ import {
   type WriterOutput,
 } from "@ce/contracts";
 import { assign, fromPromise, setup } from "xstate";
+import type { CanonIssue, TestResult } from "../checks";
 
 /** An engine event before the emitter stamps `buildId`, `seq` and `at` onto it. */
 export type EventBody = EngineEvent extends infer E
@@ -28,11 +31,32 @@ export interface BuildData {
   lorekeeper?: LorekeeperOutput;
   designer?: DesignerOutput;
   writer?: WriterOutput;
-  /** TODO(Task 8): the assembled Blueprint. */
-  builder?: unknown;
-  /** TODO(Task 9/10): tester and canon results. */
-  checks?: unknown;
+  builder?: BuilderOutput;
+  checks?: ChecksOutput;
+  /** Notes for the stages' next run, set when a repair round sends the build back. */
+  repair?: RepairNotes;
 }
+
+/** What the Builder stage produces: the assembled game plus what it had to adjust. */
+interface BuilderOutput {
+  blueprint: Blueprint;
+  adjustments: string[];
+}
+
+/** What the checks stage produces: the tester's verdict and every canon issue. */
+export interface ChecksOutput {
+  test: TestResult;
+  issues: CanonIssue[];
+}
+
+/** What went wrong, per stage that has to try again. */
+export interface RepairNotes {
+  designer?: string[];
+  writer?: string[];
+}
+
+/** At most one repair round per build. */
+const MAX_REPAIRS = 1;
 
 /** One stage's work. `signal` aborts when the build is cancelled or the stage is left. */
 export type StageRunner = (data: BuildData, signal: AbortSignal) => Promise<unknown>;
@@ -47,6 +71,11 @@ export interface BuildMachineInput {
 interface BuildContext extends BuildMachineInput {
   data: BuildData;
   error?: ProviderError;
+  /** Why the build ended in `failed` when the cause is a failed check rather than a stage. */
+  failReason?: BuildFailReason;
+  repairs: number;
+  /** Canon issues already announced, so a re-check only reports what changed. */
+  announced: CanonIssue[];
 }
 
 type BuildEvent = { type: "START" } | { type: "CANCEL" } | { type: "ANSWERS"; answers: Answer[] };
@@ -64,6 +93,46 @@ function resolveAnswers(director: DirectorOutput, given: Answer[]): Answer[] {
     questionId: q.id,
     answer: given.find((a) => a.questionId === q.id)?.answer ?? q.default,
   }));
+}
+
+const errorsOf = (checks: ChecksOutput) => checks.issues.filter((i) => i.severity === "error");
+
+const checksPassed = (checks: ChecksOutput | undefined): boolean =>
+  checks?.test.ok === true && errorsOf(checks).length === 0;
+
+/** Tester reasons about dialogue graphs are the Writer's to fix; everything else is the design's. */
+const isDialogueReason = (reason: string) => reason.startsWith("dialogue ");
+
+/** Splits the failures into what each stage has to put right. */
+function repairNotes(checks: ChecksOutput): RepairNotes {
+  const designer: string[] = [];
+  const writer: string[] = [];
+  for (const reason of checks.test.reasons) {
+    (isDialogueReason(reason) ? writer : designer).push(reason);
+  }
+  for (const issue of errorsOf(checks)) {
+    (issue.stage === "writer" ? writer : designer).push(issue.message);
+  }
+  return {
+    ...(designer.length > 0 && { designer }),
+    ...(writer.length > 0 && { writer }),
+  };
+}
+
+/** One line per fix the next stage run has to make: the repair.started reason. */
+const reasonOf = (notes: string[]) => notes.join("\n");
+
+/** Why a build with a failing check ends: the tester's word wins over canon. */
+function failureOf(checks: ChecksOutput): { reason: BuildFailReason; message: string } {
+  if (!checks.test.ok) {
+    return { reason: "unsolvable", message: `Unsolvable: ${checks.test.reasons.join("; ")}` };
+  }
+  return {
+    reason: "canon",
+    message: `Canon violations: ${errorsOf(checks)
+      .map((i) => i.message)
+      .join("; ")}`,
+  };
 }
 
 /** The StageIds a machine state reports as started/completed/failed (checks = tester + canon). */
@@ -103,6 +172,10 @@ export const buildMachine = setup({
   },
   guards: {
     wasCancelled: ({ event }) => (event as { error?: ProviderError }).error?.kind === "cancelled",
+    checksPassed: ({ context }) => checksPassed(context.data.checks),
+    repairsExhausted: ({ context }) => context.repairs >= MAX_REPAIRS,
+    designerMustRepair: ({ context }) =>
+      context.data.checks !== undefined && repairNotes(context.data.checks).designer !== undefined,
   },
   actions: {
     announceStage: ({ context }, params: { key: StageKey }) => {
@@ -115,12 +188,125 @@ export const buildMachine = setup({
       }),
     }),
     completeStage: ({ context, event }, params: { key: StageKey }) => {
-      const stages = REPORTED[params.key];
       const output = (event as { output?: unknown }).output;
-      for (const stage of stages) {
-        context.emit({ type: "stage.completed", stage, ...(stages.length === 1 && { output }) });
+      switch (params.key) {
+        case "lorekeeper": {
+          const picks = output as LorekeeperOutput;
+          for (const { id } of [
+            ...picks.characters,
+            ...picks.places,
+            ...picks.objects,
+            ...picks.rules,
+          ]) {
+            context.emit({ type: "fact.selected", stage: "lorekeeper", factId: id });
+          }
+          context.emit({ type: "stage.completed", stage: "lorekeeper", output });
+          break;
+        }
+        case "builder": {
+          const built = output as BuilderOutput;
+          context.emit({
+            type: "stage.completed",
+            stage: "builder",
+            output: {
+              title: built.blueprint.meta.title,
+              places: built.blueprint.places.length,
+              cast: built.blueprint.cast.length,
+              objects: built.blueprint.objects.length,
+              adjustments: built.adjustments,
+            },
+          });
+          break;
+        }
+        case "checks":
+          break; // reportChecks speaks for the tester and the canon checker
+        default:
+          for (const stage of REPORTED[params.key]) {
+            context.emit({ type: "stage.completed", stage, output });
+          }
       }
     },
+    reportChecks: ({ context, event }) => {
+      const checks = (event as unknown as { output: ChecksOutput }).output;
+      const errors = errorsOf(checks);
+      // On the last round a failure ends the build, so the failing stage is failed, not completed.
+      const final = !checksPassed(checks) && context.repairs >= MAX_REPAIRS;
+      const fail = (message: string) => new ProviderError("bad-output", message).toShape();
+
+      context.emit({
+        type: "test.result",
+        ok: checks.test.ok,
+        details: checks.test.ok ? "Solvable, dialogue consistent." : checks.test.reasons.join("\n"),
+      });
+      if (final && !checks.test.ok) {
+        context.emit({
+          type: "stage.failed",
+          stage: "tester",
+          error: fail(failureOf(checks).message),
+        });
+      } else {
+        context.emit({ type: "stage.completed", stage: "tester", output: checks.test });
+      }
+
+      const now = new Set(checks.issues.map((i) => i.issueId));
+      const before = new Set(context.announced.map((i) => i.issueId));
+      for (const issue of context.announced) {
+        if (!now.has(issue.issueId))
+          context.emit({ type: "canon.resolved", issueId: issue.issueId });
+      }
+      for (const issue of checks.issues) {
+        if (before.has(issue.issueId)) continue;
+        context.emit({
+          type: "canon.issue",
+          issueId: issue.issueId,
+          path: issue.path,
+          stage: issue.stage,
+          severity: issue.severity,
+          message: issue.message,
+          factIds: issue.factIds,
+        });
+      }
+      if (errors.length === 0) context.emit({ type: "canon.passed" });
+      if (final && errors.length > 0) {
+        context.emit({
+          type: "stage.failed",
+          stage: "canon",
+          error: fail(`Canon violations: ${errors.map((i) => i.message).join("; ")}`),
+        });
+      } else {
+        context.emit({
+          type: "stage.completed",
+          stage: "canon",
+          output: { issues: checks.issues },
+        });
+      }
+    },
+    rememberIssues: assign({
+      announced: ({ event }) => (event as unknown as { output: ChecksOutput }).output.issues,
+    }),
+    announceRepair: ({ context }) => {
+      const notes = repairNotes(context.data.checks as ChecksOutput);
+      const stage = notes.designer ? "designer" : "writer";
+      context.emit({
+        type: "repair.started",
+        stage,
+        reason: reasonOf(notes[stage] ?? []),
+      });
+    },
+    applyRepair: assign({
+      repairs: ({ context }) => context.repairs + 1,
+      data: ({ context }) => ({
+        ...context.data,
+        repair: repairNotes(context.data.checks as ChecksOutput),
+      }),
+    }),
+    failChecks: assign(({ context }) => {
+      const failure = failureOf(context.data.checks as ChecksOutput);
+      return {
+        failReason: failure.reason,
+        error: new ProviderError("bad-output", failure.message),
+      };
+    }),
     storeError: assign({
       error: ({ event }) => (event as unknown as { error: ProviderError }).error,
     }),
@@ -147,7 +333,13 @@ export const buildMachine = setup({
 }).createMachine({
   id: "build",
   initial: "idle",
-  context: ({ input }) => ({ emit: input.emit, runners: input.runners, data: {} }),
+  context: ({ input }) => ({
+    emit: input.emit,
+    runners: input.runners,
+    data: {},
+    repairs: 0,
+    announced: [],
+  }),
   states: {
     idle: { on: { START: "director", CANCEL: "cancelled" } },
     director: stageState("director", "awaitingAnswers"),
@@ -159,7 +351,20 @@ export const buildMachine = setup({
     designer: stageState("designer", "writer"),
     writer: stageState("writer", "builder"),
     builder: stageState("builder", "checks"),
-    checks: stageState("checks", "done"),
+    checks: stageState("checks", "evaluate", ["reportChecks", "rememberIssues"]),
+    // Judges the checks: done, one repair round to the stage at fault, or failed.
+    evaluate: {
+      always: [
+        { guard: "checksPassed", target: "done" },
+        { guard: "repairsExhausted", target: "failed", actions: "failChecks" },
+        {
+          guard: "designerMustRepair",
+          target: "designer",
+          actions: ["announceRepair", "applyRepair"],
+        },
+        { target: "writer", actions: ["announceRepair", "applyRepair"] },
+      ],
+    },
     done: { type: "final" },
     failed: { type: "final" },
     cancelled: { type: "final" },
@@ -167,7 +372,11 @@ export const buildMachine = setup({
 });
 
 /** A state that runs one stage: announces it, invokes its runner, and routes the outcome. */
-function stageState<Next extends string>(key: StageKey, next: Next) {
+function stageState<Next extends string>(
+  key: StageKey,
+  next: Next,
+  after: ("reportChecks" | "rememberIssues")[] = [],
+) {
   const params = { key };
   return {
     entry: { type: "announceStage", params },
@@ -179,10 +388,7 @@ function stageState<Next extends string>(key: StageKey, next: Next) {
       }),
       onDone: {
         target: next,
-        actions: [
-          { type: "storeOutput", params },
-          { type: "completeStage", params },
-        ],
+        actions: [{ type: "storeOutput", params }, { type: "completeStage", params }, ...after],
       },
       onError: [
         { guard: "wasCancelled", target: "cancelled" },
