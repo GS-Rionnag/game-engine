@@ -16,7 +16,8 @@
       "!!**/dist",
       "!!**/out",
       "!!**/fixtures",
-      "!!skills-lock.json"
+      "!!skills-lock.json",
+      "!**/*.md"
     ]
   },
   "formatter": {
