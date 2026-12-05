@@ -7,6 +7,10 @@
     "packages/*": {
       "entry": ["test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "apps/desktop": {
+      "entry": ["vite.{main,preload,renderer}.config.ts"],
+      "project": ["*.ts", "src/**/*.{ts,tsx}"]
     }
   }
 }
