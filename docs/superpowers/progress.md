@@ -1,0 +1,28 @@
+# Progress log
+
+Orchestrator-maintained. Plan: `docs/superpowers/plans/2026-12-05-m0-m1-foundation.md`. Playbook: `orchestration.md`.
+
+## M0–M1 dispatch table
+
+| # | Work order (plan task) | Model / effort | Skills | Depends on | Status |
+|---|---|---|---|---|---|
+| 1 | Workspace root + quality gates (T1) | Sonnet / medium | TDD, verification | — | todo |
+
+| 2b | World pack schemas + `validateWorldPack` (T2) | Sonnet / medium | TDD, verification | 1, 2a | todo |
+| 3a | Blueprint schema + fixture (T3) | Sonnet / high | TDD, verification | 2b | todo |
+| 3b | Events, provider, IPC contracts (T3) | Sonnet / medium | TDD, verification | 2b | todo |
+| 4a | Claude args builder + stream parser + fixtures (T4) | Sonnet / medium | TDD, verification | 3b | todo |
+| 4b | ClaudeProvider spawn / cancel / detect, cross-platform (T4) | Opus / high | TDD, systematic-debugging, verification | 4a | todo |
+| 5 | Pipeline skeleton (XState) + engine CLI (T5) | Sonnet / high | TDD, verification | 4b | todo |
+| 6 | Player package (T6) | Sonnet / medium | TDD, pixijs, playwright-cli, verification | 3a | todo |
+| 7 | Electron secure shell + engine host (T7) | Opus / high | TDD, verification | 3b, 5 | todo |
+| 8 | Skeleton screen + sandboxed player frame (T8) | Sonnet / medium | shadcn, playwright-cli, verification | 6, 7 | todo |
+| 9 | E2E + agent guardrails (T9) | Sonnet / medium | TDD, playwright-cli, verification | 8 | todo |
+| R | Per-task review | Opus / medium | — | each | — |
+| M | Milestone whole-branch review | Fable / high | — | 9 | — |
+
+Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} → {7} → {8} → {9}.
+
+## Log
+
+- 2026-12-05: setup, design approved, plan written, playbook written.
