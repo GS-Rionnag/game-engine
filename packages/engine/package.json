@@ -1,0 +1,15 @@
+{
+  "name": "@ce/engine",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ce/contracts": "*",
+    "zod": "4.6.7"
+  }
+}

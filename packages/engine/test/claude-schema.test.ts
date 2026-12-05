@@ -1,0 +1,37 @@
+import { Blueprint } from "@ce/contracts";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { toCliJsonSchema } from "../src/providers/claude/schema";
+
+describe("toCliJsonSchema", () => {
+  it("drops $schema and keeps an object root", () => {
+    const out = toCliJsonSchema(z.object({ a: z.string() }));
+    expect(out).not.toHaveProperty("$schema");
+    expect(out.type).toBe("object");
+  });
+
+  it("converts tuples (prefixItems) to items + min/maxItems, recursively", () => {
+    const out = toCliJsonSchema(
+      z.object({ pos: z.tuple([z.number(), z.number()]), n: z.array(z.tuple([z.string()])) }),
+    );
+    expect(JSON.stringify(out)).not.toContain("prefixItems");
+    const props = out.properties as Record<string, Record<string, unknown>>;
+    expect(props.pos).toMatchObject({ type: "array", minItems: 2, maxItems: 2 });
+    expect(props.pos?.items).toBeDefined();
+  });
+
+  it("converts the Blueprint mystery variant with no prefixItems or $schema", () => {
+    const mystery = Blueprint.options.find((o) => o.shape.gameType.value === "mystery");
+    expect(mystery).toBeDefined();
+    const out = toCliJsonSchema(mystery as z.ZodType);
+    const s = JSON.stringify(out);
+    expect(s).not.toContain("prefixItems");
+    expect(s).not.toContain("$schema");
+    expect(out.type).toBe("object");
+  });
+
+  it("throws when the root is not an object", () => {
+    expect(() => toCliJsonSchema(Blueprint)).toThrow(/object/);
+    expect(() => toCliJsonSchema(z.string())).toThrow(/object/);
+  });
+});
