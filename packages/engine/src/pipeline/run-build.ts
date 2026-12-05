@@ -15,7 +15,7 @@ import { buildBlueprint } from "../build";
 import { type CanonIssue, checkCanon, testBlueprint } from "../checks";
 import { saveGame } from "../games";
 import { runDesigner } from "../stages/designer";
-import { runDirector } from "../stages/director";
+import { type DirectorOutput, runDirector } from "../stages/director";
 import { runLorekeeper } from "../stages/lorekeeper";
 import { runWriter } from "../stages/writer";
 import {
@@ -233,6 +233,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
         selection: required(data.lorekeeper, "lorekeeper"),
         design: required(data.designer, "designer"),
         writing: required(data.writer, "writer"),
+        world,
       });
       if (!built.blueprint) {
         throw new ProviderError(
@@ -250,7 +251,21 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
 
   const runners = {} as Record<StageKey, StageRunner>;
   for (const key of Object.keys(defaults) as StageKey[]) {
-    const impl = opts.stages?.[key] ?? defaults[key];
+    const base = opts.stages?.[key] ?? defaults[key];
+    const impl: StageImpl =
+      key === "director"
+        ? async (data, ctx) => {
+            const out = (await base(data, ctx)) as DirectorOutput;
+            if (out.gameType === "mystery") return out;
+            // v1 only builds mysteries; never let another type reach the paid stages.
+            emit({
+              type: "stage.progress",
+              stage: AGENT_STAGE.director,
+              message: `Director chose "${out.gameType}"; building a mystery instead.`,
+            });
+            return { ...out, gameType: "mystery" };
+          }
+        : base;
     runners[key] = (data, signal) =>
       impl(data, {
         signal,
