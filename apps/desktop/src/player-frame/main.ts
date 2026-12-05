@@ -3,7 +3,7 @@ import "../shared/zod-jitless";
 // Must come before anything that initialises a Pixi renderer: installs static shader/uniform sync
 // functions so Pixi never needs `new Function` (the frame CSP has no 'unsafe-eval').
 import "pixi.js/unsafe-eval";
-import { mountPlayer, type PlayerHandle } from "@ce/player";
+import { mountPlayer, type PlayerHandle, type ThemeMode } from "@ce/player";
 import { z } from "zod";
 import {
   FrameToParent,
@@ -11,6 +11,7 @@ import {
   ParentToFrame,
   PlayerConnect,
 } from "../shared/player-protocol";
+import { acceptThemeTokens } from "./theme";
 
 // No inline styles are allowed by the frame CSP (default-src 'none'); CSSOM writes are not
 // governed by style-src, so lay the page out from script.
@@ -25,6 +26,17 @@ document.body.appendChild(root);
 let port: MessagePort | null = null;
 let handle: PlayerHandle | null = null;
 let queue: Promise<void> = Promise.resolve();
+/** Latest theme from the parent; applied to the document now and to every game mounted later. */
+let theme: { tokens: Record<string, string>; mode: ThemeMode } | null = null;
+
+function applyDocumentTheme(next: NonNullable<typeof theme>): void {
+  const style = document.documentElement.style;
+  for (const [name, value] of Object.entries(next.tokens)) style.setProperty(name, value);
+  style.colorScheme = next.mode;
+  // Matches the Pixi background, so the frame never shows another colour while resizing.
+  const well = next.tokens["--ce-board-well"];
+  if (well) style.backgroundColor = well;
+}
 
 function send(message: FrameToParent): void {
   port?.postMessage(FrameToParent.parse(message));
@@ -46,7 +58,10 @@ async function handleMessage(message: ParentToFrame): Promise<void> {
     case "load": {
       unload();
       try {
-        handle = await mountPlayer(root, message.blueprint);
+        handle = await mountPlayer(root, message.blueprint, {
+          ...(theme ? { theme } : {}),
+          onClueGained: ({ clueId, text }) => send({ kind: "clue-gained", clueId, text }),
+        });
         send({ kind: "loaded" });
       } catch (error) {
         unload();
@@ -56,6 +71,11 @@ async function handleMessage(message: ParentToFrame): Promise<void> {
     }
     case "unload":
       unload();
+      return;
+    case "theme":
+      theme = { tokens: acceptThemeTokens(message.tokens), mode: message.mode };
+      applyDocumentTheme(theme);
+      handle?.setTheme(theme.tokens, theme.mode);
       return;
     case "state":
       if (handle) send({ kind: "state", value: handle.state() });

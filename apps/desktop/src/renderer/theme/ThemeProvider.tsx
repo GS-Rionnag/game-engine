@@ -50,6 +50,17 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     return () => query.removeEventListener("change", onChange);
   }, []);
 
+  // Main's settings file is authoritative; adopt it if it differs from the first-paint cache.
+  useEffect(() => {
+    let live = true;
+    void store.hydrate?.().then((persisted) => {
+      if (live) setModeState(persisted);
+    });
+    return () => {
+      live = false;
+    };
+  }, [store]);
+
   const resolved = resolveTheme(mode, systemDark);
   useEffect(() => {
     applyTheme(document.documentElement, resolved, nextFrame);
@@ -74,4 +85,9 @@ export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
   if (!ctx) throw new Error("useTheme must be used inside <ThemeProvider>");
   return ctx;
+}
+
+/** Like `useTheme`, but `null` outside a provider (components that merely follow the theme). */
+export function useOptionalTheme(): ThemeContextValue | null {
+  return useContext(ThemeContext);
 }

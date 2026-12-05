@@ -19,6 +19,9 @@ const api: CeApi = {
     };
   },
   getWorld: (worldId) => ipcRenderer.invoke(IpcChannels.getWorld, { worldId }),
+  getPassage: (request) => ipcRenderer.invoke(IpcChannels.getPassage, request),
+  getSettings: () => ipcRenderer.invoke(IpcChannels.getSettings),
+  setSettings: (settings) => ipcRenderer.invoke(IpcChannels.setSettings, settings),
   listGames: () => ipcRenderer.invoke(IpcChannels.listGames),
   getGame: (worldId, gameId) => ipcRenderer.invoke(IpcChannels.getGame, { worldId, gameId }),
   getStatus: () => ipcRenderer.invoke(IpcChannels.getStatus),

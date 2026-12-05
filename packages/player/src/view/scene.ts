@@ -5,11 +5,10 @@ import { type Dir, layoutPlace } from "../map";
 import { chunkSteps, clampLabelX, easeToward, labelSide } from "../sim";
 import { labelVisible } from "./labels";
 import { nameIn } from "./names";
+import { DEFAULT_PALETTE, type Palette } from "./palette";
 
 /** Padding (px) around the world so edge tokens and labels never clip. */
 const PAD = 14;
-const TILE_COLORS: Record<number, number> = { 0: 0x3b4a3a, 1: 0x2a2a35, 2: 0x6b5a2e, 3: 0x4a3f2a };
-const EXIT_COLOR = 0x7ee787;
 const FACING_ROTATION: Record<Dir, number> = {
   right: 0,
   down: Math.PI / 2,
@@ -29,9 +28,16 @@ export interface Scene {
   sync(state: GameState, opts?: { snap?: boolean }): boolean;
   /** Advances easing and pulses by `ms`; deterministic for a given sequence of calls. */
   advance(ms: number): void;
+  /** Recolours the picture in place (room, tokens, labels) without losing positions or state. */
+  setPalette(palette: Palette): void;
 }
 
-export function createScene(bp: GameState["blueprint"], tileSize: number): Scene {
+export function createScene(
+  bp: GameState["blueprint"],
+  tileSize: number,
+  initial: Palette = DEFAULT_PALETTE,
+): Scene {
+  let palette = initial;
   // Fail early on malformed grids rather than when the player first walks in.
   for (const p of bp.places) layoutPlace(p, tileSize);
 
@@ -41,11 +47,12 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
   root.addChild(world);
   const room = new Container();
   const playerCast = bp.cast.find((c) => c.role === "player");
-  const player = makeToken(tileSize, true, playerCast ? nameIn(bp, playerCast.characterId) : "You");
+  const playerName = playerCast ? nameIn(bp, playerCast.characterId) : "You";
+  let player = makeToken(tileSize, true, palette, playerName);
   world.addChild(room, player.view);
   // The player is identified by colour and the facing arrow; only nearby NPCs get name labels.
   player.label.visible = false;
-  const facingArrow = player.view.getChildByLabel("facing") as Container;
+  let facingArrow = player.view.getChildByLabel("facing") as Container;
 
   let shownPlace: string | undefined;
   let worldW = tileSize;
@@ -55,6 +62,7 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
   let exitGlows: Graphics[] = [];
   let objectViews: { clueId: string | undefined; view: Graphics }[] = [];
   let npcs: Npc[] = [];
+  let lastState: GameState | undefined;
 
   function placeLabel({ view, label }: Token): void {
     const cx = clampLabelX(view.x, label.width / 2, -PAD, worldW + PAD);
@@ -81,15 +89,15 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
 
     const tiles = new Graphics();
     for (const t of layout.tiles) {
-      tiles.rect(t.x, t.y, tileSize, tileSize).fill(TILE_COLORS[t.kind] ?? 0x555555);
+      tiles.rect(t.x, t.y, tileSize, tileSize).fill(tileColor(palette, t.kind));
     }
     room.addChild(tiles);
 
     for (const exit of place.exits) {
       const glow = new Graphics()
         .rect(exit.at.x * tileSize, exit.at.y * tileSize, tileSize, tileSize)
-        .fill({ color: EXIT_COLOR, alpha: 0.3 })
-        .stroke({ width: 2, color: EXIT_COLOR, alignment: 1 });
+        .fill({ color: palette.exit, alpha: 0.3 })
+        .stroke({ width: 2, color: palette.exit, alignment: 1 });
       exitGlows.push(glow);
       room.addChild(glow);
     }
@@ -100,14 +108,14 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
       const r = tileSize * 0.25;
       const view = new Graphics()
         .poly([cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy])
-        .fill(0xe8c547);
+        .fill(palette.object);
       objectViews.push({ clueId: o.clueId, view });
       room.addChild(view);
     }
 
     for (const c of bp.cast) {
       if (c.role === "player" || c.placeId !== place.placeId) continue;
-      const token = makeToken(tileSize, false, nameIn(bp, c.characterId));
+      const token = makeToken(tileSize, false, palette, nameIn(bp, c.characterId));
       token.view.position.set((c.tile.x + 0.5) * tileSize, (c.tile.y + 0.5) * tileSize);
       placeLabel(token);
       npcs.push({ token, tile: { ...c.tile } });
@@ -116,6 +124,7 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
   }
 
   function sync(state: GameState, opts: { snap?: boolean } = {}): boolean {
+    lastState = state;
     const before = { w: worldW, h: worldH };
     const changedRoom = shownPlace !== state.placeId;
     if (changedRoom) {
@@ -132,8 +141,24 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
     return before.w !== worldW || before.h !== worldH;
   }
 
+  function setPalette(next: Palette): void {
+    palette = next;
+    const old = player;
+    player = makeToken(tileSize, true, palette, playerName);
+    player.view.position.copyFrom(old.view.position);
+    player.label.visible = false;
+    facingArrow = player.view.getChildByLabel("facing") as Container;
+    world.addChild(player.view);
+    old.view.destroy({ children: true });
+    if (lastState) {
+      buildRoom(lastState);
+      sync(lastState);
+    }
+  }
+
   return {
     root,
+    setPalette,
     size: () => ({ w: worldW + PAD * 2, h: worldH + PAD * 2 }),
     sync,
     advance(ms) {
@@ -148,13 +173,31 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
   };
 }
 
-function makeToken(tileSize: number, isPlayer: boolean, name?: string): Token {
+function tileColor(palette: Palette, kind: number): number {
+  switch (kind) {
+    case 0:
+      return palette.floor;
+    case 1:
+      return palette.wall;
+    case 2:
+      return palette.door;
+    case 3:
+      return palette.rug;
+    default:
+      return palette.wall;
+  }
+}
+
+function makeToken(tileSize: number, isPlayer: boolean, palette: Palette, name?: string): Token {
   const view = new Container();
   view.addChild(
     new Graphics()
       .circle(0, 0, tileSize * 0.38)
-      .fill(isPlayer ? 0x4fc3f7 : 0xb0b0c0)
-      .stroke({ width: isPlayer ? 3 : 1, color: isPlayer ? 0xffffff : 0x222222 }),
+      .fill(isPlayer ? palette.player : palette.npc)
+      .stroke({
+        width: isPlayer ? 3 : 1,
+        color: isPlayer ? palette.playerRing : palette.npcRing,
+      }),
   );
   if (isPlayer) {
     // Points right at rotation 0; the scene rotates it to the facing direction.
@@ -163,14 +206,14 @@ function makeToken(tileSize: number, isPlayer: boolean, name?: string): Token {
     arrow.addChild(
       new Graphics()
         .poly([r + 1, 0, r - 5, -5, r - 5, 5])
-        .fill(0xffffff)
-        .stroke({ width: 1, color: 0x111118 }),
+        .fill(palette.playerRing)
+        .stroke({ width: 1, color: palette.background }),
     );
     view.addChild(arrow);
   }
   const label = new Text({
     text: name ?? "You",
-    style: { fill: 0xffffff, fontSize: 10 },
+    style: { fill: palette.label, fontSize: 10 },
   });
   view.addChild(label);
   return { view, label };

@@ -1,0 +1,47 @@
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { createSettingsStore } from "../src/main/settings-store";
+
+const tmp = () => mkdtemp(path.join(os.tmpdir(), "ce-settings-"));
+
+describe("settings store", () => {
+  it("defaults to the system theme when no file exists", async () => {
+    const store = createSettingsStore(path.join(await tmp(), "settings.json"));
+    expect(await store.get()).toEqual({ theme: "system" });
+  });
+  it("persists, validates, and leaves no temp files", async () => {
+    const dir = await tmp();
+    const file = path.join(dir, "settings.json");
+    const store = createSettingsStore(file);
+    expect(await store.set({ theme: "dark" })).toEqual({ theme: "dark" });
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ theme: "dark" });
+    expect(await createSettingsStore(file).get()).toEqual({ theme: "dark" });
+    expect(await readdir(dir)).toEqual(["settings.json"]);
+  });
+  it("rejects invalid settings without changing the stored value", async () => {
+    const store = createSettingsStore(path.join(await tmp(), "settings.json"));
+    await store.set({ theme: "light" });
+    await expect(store.set({ theme: "purple" })).rejects.toThrow();
+    await expect(store.set(null)).rejects.toThrow();
+    expect(await store.get()).toEqual({ theme: "light" });
+  });
+  it("falls back to defaults for a corrupt file", async () => {
+    const file = path.join(await tmp(), "settings.json");
+    await writeFile(file, "{not json");
+    expect(await createSettingsStore(file).get()).toEqual({ theme: "system" });
+  });
+  it("notifies subscribers on change", async () => {
+    const store = createSettingsStore(path.join(await tmp(), "settings.json"));
+    const seen: string[] = [];
+    store.onChange((s) => seen.push(s.theme));
+    await store.set({ theme: "dark" });
+    expect(seen).toEqual(["dark"]);
+  });
+  it("serialises overlapping writes so the last call wins", async () => {
+    const store = createSettingsStore(path.join(await tmp(), "settings.json"));
+    await Promise.all([store.set({ theme: "dark" }), store.set({ theme: "light" })]);
+    expect(await store.get()).toEqual({ theme: "light" });
+  });
+});

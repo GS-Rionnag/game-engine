@@ -2,6 +2,7 @@ import type { Blueprint } from "@ce/contracts";
 import { useEffect, useRef, useState } from "react";
 import { PLAYER_FRAME_URL } from "../shared/player-protocol";
 import { connectPlayerFrame, type PlayerFrameConnection } from "./player-frame-client";
+import { useOptionalTheme } from "./theme/ThemeProvider";
 
 export type PlayerState = "connecting" | "ready" | "loaded" | "error";
 
@@ -9,15 +10,23 @@ export type PlayerState = "connecting" | "ready" | "loaded" | "error";
 export function PlayerFrame({
   blueprint,
   onState,
+  onClueGained,
 }: {
   blueprint: Blueprint;
   onState?: (state: PlayerState) => void;
+  /** The player picked up a clue; `text` is its notice. */
+  onClueGained?: (clue: { clueId: string; text: string }) => void;
 }) {
   const connection = useRef<PlayerFrameConnection | null>(null);
   const blueprintRef = useRef(blueprint);
   blueprintRef.current = blueprint;
   const onStateRef = useRef(onState);
   onStateRef.current = onState;
+  const onClueRef = useRef(onClueGained);
+  onClueRef.current = onClueGained;
+  const theme = useOptionalTheme();
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<PlayerState>("connecting");
 
@@ -29,6 +38,18 @@ export function PlayerFrame({
     },
     [],
   );
+
+  /** Posts the current theme tokens to the frame (no-op before it has connected). */
+  function postTheme() {
+    const t = themeRef.current;
+    if (!t) return;
+    connection.current?.post({ kind: "theme", tokens: t.getTokens(), mode: t.resolved });
+  }
+
+  // Every theme change (including the OS flipping in "system" mode) reaches the running game.
+  const resolved = theme?.resolved;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `resolved` is the trigger; postTheme reads refs.
+  useEffect(postTheme, [resolved]);
 
   function report(next: PlayerState) {
     setState(next);
@@ -43,6 +64,8 @@ export function PlayerFrame({
       switch (message.kind) {
         case "ready":
           report("ready");
+          // Before `load`, so the first frame is already themed.
+          postTheme();
           connection.current?.post({ kind: "load", blueprint: blueprintRef.current });
           return;
         case "loaded":
@@ -51,6 +74,9 @@ export function PlayerFrame({
         case "error":
           setError(message.message);
           report("error");
+          return;
+        case "clue-gained":
+          onClueRef.current?.({ clueId: message.clueId, text: message.text });
           return;
         case "state":
           return;

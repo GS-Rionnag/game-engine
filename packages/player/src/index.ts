@@ -7,20 +7,38 @@ import { type GameSnapshot, installTestHook, type PlayerState } from "./test-hoo
 import { type Intent, type Panel, routeKey, uiMode } from "./view/input";
 import { accuseList, dialogueView, endingView, interactHint, notebookView } from "./view/model";
 import { createOverlay, type OverlayModel } from "./view/overlay";
+import { paletteFromTokens } from "./view/palette";
 import { createScene } from "./view/scene";
 
 export type { PlayerState };
-export type PlayerHandle = { destroy(): void; state(): PlayerState };
+export type ThemeMode = "light" | "dark";
+export type PlayerHandle = {
+  destroy(): void;
+  state(): PlayerState;
+  /** Re-themes the running game in place: CSS vars on the mount element and a rebuilt Pixi palette. */
+  setTheme(tokens: Readonly<Record<string, string>>, mode: ThemeMode): void;
+};
+export type MountOptions = {
+  tileSize?: number;
+  /** Applied before the first frame so the game never flashes the default palette. */
+  theme?: { tokens: Readonly<Record<string, string>>; mode: ThemeMode };
+  /** Called when a move, talk or interaction yields a new clue. */
+  onClueGained?: (clue: { clueId: string; text: string }) => void;
+};
 
 export async function mountPlayer(
   el: HTMLElement,
   bp: Blueprint,
-  opts: { tileSize?: number } = {},
+  opts: MountOptions = {},
 ): Promise<PlayerHandle> {
   const tileSize = opts.tileSize ?? 32;
   // Throws a descriptive error for a blueprint with no usable player or places.
   let state: GameState = createGame(bp);
-  const scene = createScene(bp, tileSize);
+  const scene = createScene(
+    bp,
+    tileSize,
+    opts.theme ? paletteFromTokens(opts.theme.tokens) : undefined,
+  );
   let panel: Panel | null = null;
   let selected = 0;
   let accused: string | undefined;
@@ -44,7 +62,7 @@ export async function mountPlayer(
     await app.init({
       width: 1,
       height: 1,
-      background: "#111118",
+      background: opts.theme ? paletteFromTokens(opts.theme.tokens).background : "#111118",
       antialias: true,
       autoStart: false,
       resolution: window.devicePixelRatio || 1,
@@ -127,9 +145,13 @@ export async function mountPlayer(
     const setState = (next: GameState) => {
       if (next === state) return;
       const gained = next.clues.length > state.clues.length;
+      const newClue = gained ? next.clues.find((id) => !state.clues.includes(id)) : undefined;
       state = next;
       if (state.outcome !== "playing") panel = null;
-      if (gained && state.notice) overlay.toast(state.notice);
+      if (gained && state.notice) {
+        overlay.toast(state.notice);
+        if (newClue !== undefined) opts.onClueGained?.({ clueId: newClue, text: state.notice });
+      }
       refresh();
     };
     const act = (action: Action) => setState(dispatch(state, action));
@@ -268,7 +290,21 @@ export async function mountPlayer(
     refresh(true);
     fit();
 
-    return { state: playerState, destroy };
+    const setTheme: PlayerHandle["setTheme"] = (tokens, mode) => {
+      for (const [name, value] of Object.entries(tokens)) el.style.setProperty(name, value);
+      el.style.colorScheme = mode;
+      const palette = paletteFromTokens(tokens);
+      app.renderer.background.color = palette.background;
+      scene.setPalette(palette);
+      app.render();
+    };
+    if (opts.theme) {
+      for (const [name, value] of Object.entries(opts.theme.tokens))
+        el.style.setProperty(name, value);
+      el.style.colorScheme = opts.theme.mode;
+    }
+
+    return { state: playerState, destroy, setTheme };
   } catch (err) {
     destroy();
     throw err;

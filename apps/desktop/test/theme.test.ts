@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   applyTheme,
+  createIpcThemeStore,
   createLocalStorageThemeStore,
   parseThemeMode,
   readThemeTokens,
@@ -118,5 +119,44 @@ describe("applyTheme", () => {
     expect(root.dataset.theme).toBe("light");
     expect(raf).not.toHaveBeenCalled();
     expect(root.classes.size).toBe(0);
+  });
+});
+
+describe("createIpcThemeStore", () => {
+  const local = () => createLocalStorageThemeStore(memoryStorage());
+  it("loads from the local cache and mirrors saves to the cache and to main", () => {
+    const saved: string[] = [];
+    const store = createIpcThemeStore(local(), {
+      getSettings: async () => ({ theme: "system" }),
+      setSettings: async (s) => void saved.push(s.theme),
+    });
+    expect(store.load()).toBe("system");
+    store.save("dark");
+    expect(store.load()).toBe("dark");
+    expect(saved).toEqual(["dark"]);
+  });
+  it("hydrate adopts main's value and refreshes the cache", async () => {
+    const cache = local();
+    const store = createIpcThemeStore(cache, {
+      getSettings: async () => ({ theme: "light" }),
+      setSettings: async () => undefined,
+    });
+    expect(await store.hydrate()).toBe("light");
+    expect(cache.load()).toBe("light");
+  });
+  it("keeps the cached mode when main is unreachable", async () => {
+    const cache = local();
+    cache.save("dark");
+    const store = createIpcThemeStore(cache, {
+      getSettings: async () => {
+        throw new Error("down");
+      },
+      setSettings: async () => {
+        throw new Error("down");
+      },
+    });
+    expect(await store.hydrate()).toBe("dark");
+    expect(() => store.save("light")).not.toThrow();
+    await Promise.resolve();
   });
 });

@@ -15,13 +15,44 @@ export function resolveTheme(mode: ThemeMode, systemPrefersDark: boolean): Resol
 }
 
 /**
- * Where the chosen mode lives. Today: localStorage. The settings contract adds IPC getSettings/setSettings
- * (main-process settings file, DESIGN.md 2.2); swap by providing a store that talks to it. `load` is sync so the
- * theme can be applied before first paint; an IPC-backed store can hydrate from the preload's sync value.
+ * Where the chosen mode lives. `load` is sync so the theme can be applied before first paint; it reads a fast local
+ * cache. The source of truth is the main-process settings file (DESIGN.md 2.2); a store backed by it implements
+ * `hydrate` to reconcile with that value after startup.
  */
 export interface ThemeStore {
   load(): ThemeMode;
   save(mode: ThemeMode): void;
+  /** Fetches the persisted mode (refreshing the cache); resolves to the cached mode if that fails. */
+  hydrate?(): Promise<ThemeMode>;
+}
+
+interface SettingsApi {
+  getSettings(): Promise<{ theme: ThemeMode }>;
+  setSettings(settings: { theme: ThemeMode }): Promise<unknown>;
+}
+
+/** Main's settings file is authoritative; `cache` (localStorage) only avoids a flash on first paint. */
+export function createIpcThemeStore(
+  cache: ThemeStore,
+  api: SettingsApi,
+): ThemeStore & { hydrate(): Promise<ThemeMode> } {
+  return {
+    load: () => cache.load(),
+    save(mode) {
+      cache.save(mode);
+      // The choice already applies this session; a failed write only loses persistence.
+      api.setSettings({ theme: mode }).catch(() => undefined);
+    },
+    async hydrate() {
+      try {
+        const mode = parseThemeMode((await api.getSettings()).theme);
+        cache.save(mode);
+        return mode;
+      } catch {
+        return cache.load();
+      }
+    },
+  };
 }
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
@@ -48,6 +79,12 @@ export function createLocalStorageThemeStore(storage: StorageLike | undefined): 
 }
 
 export function defaultThemeStore(): ThemeStore {
+  const local = localThemeStore();
+  const api = (globalThis as { ce?: SettingsApi }).ce;
+  return api ? createIpcThemeStore(local, api) : local;
+}
+
+function localThemeStore(): ThemeStore {
   let storage: Storage | undefined;
   try {
     storage = globalThis.localStorage;

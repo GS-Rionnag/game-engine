@@ -7,6 +7,7 @@ import {
   BrowserWindow,
   type IpcMainInvokeEvent,
   ipcMain,
+  nativeTheme,
   net,
   protocol,
   session,
@@ -16,8 +17,11 @@ import { PLAYER_FRAME_URL } from "../shared/player-protocol";
 import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { createGamesService } from "./games-service";
+import { createPassageService } from "./passage-service";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
+import { createSettingsStore } from "./settings-store";
 import { originOf } from "./url-policy";
+import { windowBackground } from "./window-theme";
 import { createWorldService } from "./world-service";
 import { resolveWorldsDir } from "./worlds-dir";
 
@@ -87,6 +91,8 @@ const worldsDir = resolveWorldsDir({
   override: process.env.CE_WORLDS_DIR,
 });
 const getWorld = createWorldService(worldsDir);
+const getPassage = createPassageService(worldsDir);
+const settings = createSettingsStore(path.join(app.getPath("userData"), "settings.json"));
 
 // Finished games live under userData; only dev and tests may redirect them.
 const gamesDir =
@@ -156,6 +162,18 @@ function registerIpc(): void {
   ipcMain.handle(
     IpcChannels.getWorld,
     guarded((payload: unknown) => getWorld(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.getPassage,
+    guarded((payload: unknown) => getPassage(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.getSettings,
+    guarded(() => settings.get()),
+  );
+  ipcMain.handle(
+    IpcChannels.setSettings,
+    guarded((payload: unknown) => settings.set(payload)),
   );
   ipcMain.handle(
     IpcChannels.listGames,
@@ -323,12 +341,15 @@ app.on("web-contents-created", (_event, contents) => {
   });
 });
 
-function createWindow(): void {
-  mainWindow = new BrowserWindow({
+async function createWindow(): Promise<void> {
+  // The persisted theme (or the OS, in "system") picks the window colour before anything paints.
+  const { theme } = await settings.get();
+  const window = new BrowserWindow({
     width: 1280,
     height: 800,
     title: "Character Engine",
     show: false,
+    backgroundColor: windowBackground(theme, nativeTheme.shouldUseDarkColors),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -339,12 +360,24 @@ function createWindow(): void {
       devTools: !app.isPackaged,
     },
   });
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
-  mainWindow.on("closed", () => {
-    mainWindow = null;
+  mainWindow = window;
+  window.once("ready-to-show", () => window.show());
+  window.on("closed", () => {
+    if (mainWindow === window) mainWindow = null;
   });
-  void mainWindow.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`);
+  void window.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`);
 }
+
+/** Keeps the native window colour (resize / overscroll areas) in step with the theme. */
+function syncWindowBackground(): void {
+  void settings.get().then(({ theme }) => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      w.setBackgroundColor(windowBackground(theme, nativeTheme.shouldUseDarkColors));
+    }
+  });
+}
+settings.onChange(syncWindowBackground);
+nativeTheme.on("updated", syncWindowBackground);
 
 if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
   app.quit();
@@ -360,7 +393,7 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
   });
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) void createWindow();
   });
 
   void app.whenReady().then(() => {
@@ -368,6 +401,6 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
     registerAppProtocol();
     registerPlayerProtocol();
     registerIpc();
-    createWindow();
+    void createWindow();
   });
 }

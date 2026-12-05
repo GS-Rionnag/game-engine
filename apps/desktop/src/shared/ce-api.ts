@@ -1,8 +1,11 @@
 import type {
   EngineEvent,
   GetGameResponse,
+  GetPassageRequest,
+  GetPassageResponse,
   GetWorldResponse,
   ListGamesResponse,
+  Settings,
   StartBuildResponse,
   StatusResponse,
   SubmitAnswersRequest,
@@ -23,4 +26,8 @@ export interface CeApi {
   listGames(): Promise<ListGamesResponse>;
   getGame(worldId: string, gameId: string): Promise<GetGameResponse>;
   getWorld(worldId: string): Promise<GetWorldResponse>;
+  /** A source passage with surrounding text, clamped to its chapter (for quote cards). */
+  getPassage(request: GetPassageRequest): Promise<GetPassageResponse>;
+  getSettings(): Promise<Settings>;
+  setSettings(settings: Settings): Promise<Settings>;
 }
