@@ -4,7 +4,7 @@ import { placeOf } from "../core/state";
 import { type Dir, layoutPlace } from "../map";
 import { chunkSteps, clampLabelX, easeToward, labelSide } from "../sim";
 import { labelVisible } from "./labels";
-import { displayName } from "./names";
+import { nameIn } from "./names";
 
 /** Padding (px) around the world so edge tokens and labels never clip. */
 const PAD = 14;
@@ -41,11 +41,7 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
   root.addChild(world);
   const room = new Container();
   const playerCast = bp.cast.find((c) => c.role === "player");
-  const player = makeToken(
-    tileSize,
-    true,
-    playerCast ? displayName(playerCast.characterId) : "You",
-  );
+  const player = makeToken(tileSize, true, playerCast ? nameIn(bp, playerCast.characterId) : "You");
   world.addChild(room, player.view);
   // The player is identified by colour and the facing arrow; only nearby NPCs get name labels.
   player.label.visible = false;
@@ -111,7 +107,7 @@ export function createScene(bp: GameState["blueprint"], tileSize: number): Scene
 
     for (const c of bp.cast) {
       if (c.role === "player" || c.placeId !== place.placeId) continue;
-      const token = makeToken(tileSize, false, displayName(c.characterId));
+      const token = makeToken(tileSize, false, nameIn(bp, c.characterId));
       token.view.position.set((c.tile.x + 0.5) * tileSize, (c.tile.y + 0.5) * tileSize);
       placeLabel(token);
       npcs.push({ token, tile: { ...c.tile } });

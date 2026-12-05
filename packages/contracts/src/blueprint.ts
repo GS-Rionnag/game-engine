@@ -48,6 +48,10 @@ export type Effect = z.infer<typeof Effect>;
 
 export const CastMember = z.object({
   characterId: FactId,
+  name: z
+    .string()
+    .optional()
+    .describe("Display name from the world pack; the player falls back to the id."),
   role: z.enum(["player", "suspect", "culprit", "witness", "npc", "hazard"]),
   placeId: FactId,
   tile: TilePos,
@@ -61,6 +65,10 @@ export type CastMember = z.infer<typeof CastMember>;
 export const BlueprintPlace = z
   .object({
     placeId: FactId,
+    name: z
+      .string()
+      .optional()
+      .describe("Display name from the world pack; the player falls back to the id."),
     width: z.number().int().positive(),
     height: z.number().int().positive(),
     tiles: z
@@ -97,6 +105,10 @@ export type BlueprintPlace = z.infer<typeof BlueprintPlace>;
 
 export const BlueprintObject = z.object({
   objectId: FactId,
+  name: z
+    .string()
+    .optional()
+    .describe("Display name from the world pack; the player falls back to the id."),
   placeId: FactId,
   tile: TilePos,
   interaction: z.enum(["inspect", "collect", "use"]),
