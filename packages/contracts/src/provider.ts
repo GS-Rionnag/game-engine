@@ -1,0 +1,79 @@
+import { z } from "zod";
+import type { ProviderErrorKind, ProviderErrorShape } from "./errors";
+
+export { ProviderErrorKind, ProviderErrorShape } from "./errors";
+
+import type { StageId } from "./events";
+
+export const ProviderId = z.enum(["claude", "codex"]);
+export type ProviderId = z.infer<typeof ProviderId>;
+
+export class ProviderError extends Error {
+  readonly kind: ProviderErrorKind;
+  readonly detail?: string;
+  readonly resetsAt?: number;
+
+  constructor(kind: ProviderErrorKind, message: string, detail?: string, resetsAt?: number) {
+    super(message);
+    this.name = "ProviderError";
+    this.kind = kind;
+    if (detail !== undefined) this.detail = detail;
+    if (resetsAt !== undefined) this.resetsAt = resetsAt;
+  }
+
+  toShape(): ProviderErrorShape {
+    return {
+      kind: this.kind,
+      message: this.message,
+      ...(this.detail !== undefined && { detail: this.detail }),
+      ...(this.resetsAt !== undefined && { resetsAt: this.resetsAt }),
+    };
+  }
+}
+
+export const ProviderEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text-delta"), text: z.string() }),
+  z.object({ type: z.literal("tool"), name: z.string() }),
+  z.object({
+    type: z.literal("rate-limit"),
+    status: z.string(),
+    window: z.string().optional(),
+    utilization: z.number().optional(),
+    resetsAt: z.number().optional(),
+  }),
+]);
+export type ProviderEvent = z.infer<typeof ProviderEvent>;
+
+export const ProviderStatus = z.object({
+  installed: z.boolean(),
+  version: z.string().optional(),
+  signedIn: z.boolean().optional(),
+  path: z.string().optional(),
+});
+export type ProviderStatus = z.infer<typeof ProviderStatus>;
+
+export interface AgentRunRequest<T> {
+  stage: StageId;
+  systemPrompt: string;
+  prompt: string;
+  files?: Record<string, string>;
+  output: z.ZodType<T>;
+  model?: string;
+  tools?: string[];
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onEvent?: (e: ProviderEvent) => void;
+}
+
+export interface AgentRunResult<T> {
+  output: T;
+  costUsd?: number;
+  usage?: { inputTokens?: number; outputTokens?: number };
+  durationMs: number;
+}
+
+export interface AgentProvider {
+  readonly id: ProviderId;
+  detect(): Promise<ProviderStatus>;
+  run<T>(req: AgentRunRequest<T>): Promise<AgentRunResult<T>>;
+}

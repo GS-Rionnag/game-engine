@@ -1,0 +1,79 @@
+import { z } from "zod";
+import { ProviderErrorShape } from "./errors";
+import { FactId } from "./world";
+
+export const StageId = z.enum([
+  "director",
+  "lorekeeper",
+  "designer",
+  "writer",
+  "artist",
+  "builder",
+  "tester",
+  "canon",
+]);
+export type StageId = z.infer<typeof StageId>;
+
+const base = { buildId: z.string(), seq: z.number().int().min(0), at: z.iso.datetime() };
+
+export const EngineEvent = z.discriminatedUnion("type", [
+  z.object({ ...base, type: z.literal("build.started"), prompt: z.string() }),
+  z.object({ ...base, type: z.literal("stage.started"), stage: StageId }),
+  z.object({ ...base, type: z.literal("stage.progress"), stage: StageId, message: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("stage.completed"),
+    stage: StageId,
+    output: z.unknown().optional(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("stage.failed"),
+    stage: StageId,
+    error: ProviderErrorShape,
+  }),
+  z.object({ ...base, type: z.literal("agent.thinking"), stage: StageId, textDelta: z.string() }),
+  z.object({ ...base, type: z.literal("agent.tool"), stage: StageId, name: z.string() }),
+  z.object({ ...base, type: z.literal("fact.selected"), stage: StageId, factId: FactId }),
+  z.object({
+    ...base,
+    type: z.literal("asset.created"),
+    assetId: z.string(),
+    path: z.string(),
+    kind: z.enum(["portrait", "sprite", "tile", "prop"]),
+    factId: FactId.optional(),
+    thumbnailPath: z.string().optional(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("blueprint.patched"),
+    stage: StageId,
+    path: z.string(),
+    value: z.unknown(),
+  }),
+  z.object({ ...base, type: z.literal("test.result"), ok: z.boolean(), details: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("canon.issue"),
+    issueId: z.string(),
+    path: z.string(),
+    stage: StageId,
+    severity: z.enum(["error", "warning"]),
+    message: z.string(),
+    factIds: z.array(FactId),
+  }),
+  z.object({ ...base, type: z.literal("canon.resolved"), issueId: z.string() }),
+  z.object({ ...base, type: z.literal("canon.passed") }),
+  z.object({ ...base, type: z.literal("repair.started"), stage: StageId, reason: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("usage.updated"),
+    status: z.string(),
+    window: z.string().optional(),
+    utilization: z.number().optional(),
+    resetsAt: z.number().optional(),
+  }),
+  z.object({ ...base, type: z.literal("build.completed"), gameId: z.string() }),
+  z.object({ ...base, type: z.literal("build.failed"), reason: z.string() }),
+]);
+export type EngineEvent = z.infer<typeof EngineEvent>;
