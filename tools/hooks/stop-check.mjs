@@ -1,7 +1,7 @@
 // Claude Code Stop hook: run `npm run check`; on failure exit 2 with the failing tail on stderr
 // so Claude keeps working. Works on Windows (Git Bash/cmd) and POSIX.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,6 +13,8 @@ try {
 } catch {}
 // Already continuing because of this hook: do not loop forever.
 if (input.stop_hook_active) process.exit(0);
+// Orchestrator sessions run checks themselves before each commit; parallel workers' half-written files would otherwise block it.
+if (existsSync(resolve(root, ".claude/orchestrating"))) process.exit(0);
 
 const result = spawnSync("npm run check", {
   cwd: root,

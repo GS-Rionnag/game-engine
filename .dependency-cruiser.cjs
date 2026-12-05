@@ -25,6 +25,13 @@ module.exports = {
       to: NODE_CORE,
     },
     {
+      name: "world-only-contracts",
+      comment: "@ce/world is Node-only data tooling: it may import only @ce/contracts.",
+      severity: "error",
+      from: { path: "^packages/world/src" },
+      to: { path: "^packages/(?!world/)|^apps/|^node_modules/electron/" },
+    },
+    {
       name: "no-circular",
       severity: "error",
       from: {},

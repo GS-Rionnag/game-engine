@@ -47,7 +47,7 @@ MCP servers:
 
 Installed (dev tooling, pinned): Biome, Vitest, Knip, dependency-cruiser, `@playwright/test` (desktop e2e) and
 `@playwright/cli` (backs the `playwright-cli` skill: `npx playwright-cli --version`). A Claude Code `Stop` hook
-(`tools/hooks/stop-check.mjs`) runs `npm run check` and blocks finishing while it fails.
+(`tools/hooks/stop-check.mjs`) runs `npm run check` and blocks finishing while it fails. It is skipped while `.claude/orchestrating` exists (orchestrator sessions).
 Still planned (not installed): react-doctor (pinned, without its remote playbook fetch), Storybook 11 skills, the
 `typescript-lsp` Claude Code plugin, and a project skill for Electron security/IPC rules.
 
