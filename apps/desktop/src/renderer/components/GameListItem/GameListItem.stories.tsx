@@ -1,0 +1,156 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent } from "storybook/test";
+import { GameListItem, type GameSummary } from "./GameListItem";
+
+// A fixed clock keeps the relative dates stable in stories, screenshots and tests.
+const NOW = new Date(2026, 11, 5, 14, 0, 0);
+
+const GAME: GameSummary = {
+
+
+  logline:
+
+  updatedAt: new Date(2026, 11, 2, 9, 30),
+  type: "Mystery",
+};
+
+const meta = {
+  title: "Shelf/GameListItem",
+  component: GameListItem,
+  args: { game: GAME, now: NOW, onOpen: fn(), onRename: fn(), onDelete: fn() },
+  parameters: { layout: "padded" },
+  decorators: [
+    (Story) => (
+      <div className="w-[640px] max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
+} satisfies Meta<typeof GameListItem>;
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvas, args }) => {
+
+    await expect(canvas.getByText("3 days ago")).toBeVisible();
+
+
+    await expect(args.onOpen).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** Clicking anywhere on the row opens it; the secondary actions do not. */
+export const RowClickAndActions: Story = {
+  play: async ({ canvas, args }) => {
+
+    await expect(args.onOpen).toHaveBeenCalledTimes(1);
+
+
+
+
+    await expect(args.onOpen).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** Keyboard: Tab reaches Rename, Delete, then the open button; Enter opens. The row draws the focus ring. */
+export const Keyboard: Story = {
+  play: async ({ canvas, args }) => {
+    await userEvent.tab();
+
+    await userEvent.tab();
+    await userEvent.tab();
+
+    await userEvent.keyboard("{Enter}");
+
+  },
+};
+
+export const Building: Story = {
+  args: {
+    game: { ...GAME, status: "building", updatedAt: new Date(2026, 11, 5, 13, 52) },
+    onRename: undefined,
+    onDelete: undefined,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Building")).toBeVisible();
+    await expect(
+
+    ).toBeVisible();
+  },
+};
+
+export const Failed: Story = {
+  args: { game: { ...GAME, status: "failed", updatedAt: new Date(2026, 11, 4, 22, 10) } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Stopped")).toBeVisible();
+    await expect(
+
+    ).toBeVisible();
+  },
+};
+
+export const LongText: Story = {
+  args: {
+    game: {
+      ...GAME,
+      title:
+
+      logline:
+
+    },
+  },
+};
+
+export const WithThumbnail: Story = {
+  args: {
+    game: {
+      ...GAME,
+      thumbnailSrc: `data:image/svg+xml;utf8,${encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 60"><rect width="88" height="60" fill="#e3e7e2"/><rect x="10" y="8" width="30" height="22" fill="none" stroke="#2846a0" stroke-width="2"/><rect x="46" y="8" width="32" height="44" fill="none" stroke="#2846a0" stroke-width="2"/><rect x="10" y="36" width="30" height="16" fill="none" stroke="#2846a0" stroke-width="2"/><circle cx="25" cy="19" r="4" fill="#fbfbf8" stroke="#2846a0"/></svg>',
+      )}`,
+    },
+  },
+};
+
+export const Shelf: Story = {
+  render: (args) => (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <li>
+        <GameListItem
+          {...args}
+          game={{ ...GAME, status: "building", updatedAt: new Date(2026, 11, 5, 13, 52) }}
+        />
+      </li>
+      <li>
+        <GameListItem {...args} />
+      </li>
+      <li>
+        <GameListItem
+          {...args}
+          game={{
+
+
+
+            updatedAt: new Date(2026, 10, 12, 18, 0),
+            type: "Adventure",
+          }}
+        />
+      </li>
+      <li>
+        <GameListItem
+          {...args}
+          game={{
+            id: "tea",
+
+            logline: "Work out which cup is yours before the clock starts again.",
+            updatedAt: new Date(2026, 11, 4, 22, 10),
+            type: "Puzzle",
+            status: "failed",
+          }}
+        />
+      </li>
+    </ul>
+  ),
+};
