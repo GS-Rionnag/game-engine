@@ -15,9 +15,9 @@ Orchestrator-maintained. Plan: `docs/superpowers/plans/2026-12-05-m0-m1-foundati
 | 4b | ClaudeProvider spawn / cancel / detect, cross-platform (T4) | Opus / high | TDD, systematic-debugging, verification | 4a | done |
 | 5 | Pipeline skeleton (XState) + engine CLI (T5) | Sonnet / high | TDD, verification | 4b | done |
 | 6 | Player package (T6) | Sonnet / medium | TDD, pixijs, playwright-cli, verification | 3a | done |
-| 7 | Electron secure shell + engine host (T7) | Opus / high | TDD, verification | 3b, 5 | todo |
-| 8 | Skeleton screen + sandboxed player frame (T8) | Sonnet / medium | shadcn, playwright-cli, verification | 6, 7 | todo |
-| 9 | E2E + agent guardrails (T9) | Sonnet / medium | TDD, playwright-cli, verification | 8 | todo |
+| 7 | Electron secure shell + engine host (T7) | Opus / high | TDD, verification | 3b, 5 | done |
+| 8 | Skeleton screen + sandboxed player frame (T8) | Sonnet / medium | shadcn, playwright-cli, verification | 6, 7 | done |
+| 9 | E2E + agent guardrails (T9) | Sonnet / medium | TDD, playwright-cli, verification | 8 | done |
 | R | Per-task review | Opus / medium | — | each | — |
 | M | Milestone whole-branch review | Fable / high | — | 9 | — |
 
@@ -35,3 +35,4 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 - Requirements for WO8 `ce-player:` frame: scheme standard+secure only (no corsEnabled/bypassCSP/SW); handler serves a fixed allowlist of player build files; iframe `sandbox="allow-scripts"` (never allow-same-origin) + `allow=""`; frame CSP `default-src 'none'; script-src ce-player://player; img-src blob: data:; connect-src 'none'; frame-ancestors <app origin>`; Pixi via `pixi.js/unsafe-eval` import (no 'unsafe-eval'); data + assets via MessageChannel transferables (frame origin is null); zod-validate every message and check event.source both ways.
 - WO7c done: hardening applied; ce-player frame works in dev + packaged (MessageChannel, strict CSP, origin null). Open risk for WO9: packaged exe still honours a --remote-debugging-port switch — quit in main if app.isPackaged and that switch is present.
 
+- WO9 done: 5/5 e2e pass against the fake CLI; Stop hook runs `npm run check`; packaged builds refuse debugger switches. M0–M1 implementation complete; milestone review next.
