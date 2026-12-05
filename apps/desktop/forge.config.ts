@@ -16,6 +16,11 @@ const config: ForgeConfig = {
       build: [
         { entry: { main: "src/main/index.ts" }, config: "vite.main.config.ts", target: "main" },
         {
+          entry: { "engine-host": "src/main/engine-host.ts" },
+          config: "vite.main.config.ts",
+          target: "main",
+        },
+        {
           entry: { preload: "src/preload/index.ts" },
           config: "vite.preload.config.ts",
           target: "preload",

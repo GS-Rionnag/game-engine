@@ -1,5 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["src/main", "src/preload", "forge.config.ts", "vite.*.config.ts"]
+  "include": [
+    "src/main",
+    "src/preload",
+    "src/shared",
+    "test",
+    "forge.config.ts",
+    "vite.*.config.ts"
+  ]
 }

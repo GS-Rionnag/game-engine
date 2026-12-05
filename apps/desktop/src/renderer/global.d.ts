@@ -1,8 +1,8 @@
-export {};
+import type { CeApi } from "../shared/ce-api";
 
 declare global {
   interface Window {
     /** Exposed by the preload script via contextBridge. */
-    readonly ce: { readonly version: string };
+    readonly ce: CeApi;
   }
 }

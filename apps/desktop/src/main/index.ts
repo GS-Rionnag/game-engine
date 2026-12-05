@@ -1,6 +1,17 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, net, protocol, session } from "electron";
+import { IpcChannels } from "@ce/contracts";
+import {
+  app,
+  BrowserWindow,
+  type IpcMainInvokeEvent,
+  ipcMain,
+  net,
+  protocol,
+  session,
+  utilityProcess,
+} from "electron";
+import { createEngineClient, type HostHandle } from "./engine-client";
 
 /** Production renderer is served from this privileged scheme so CSP can be sent as a real header. */
 const APP_SCHEME = "ce-app";
@@ -43,6 +54,72 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+
+function forkEngineHost(): HostHandle {
+  const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
+    serviceName: "engine-host",
+  });
+  return {
+    postMessage: (message) => child.postMessage(message),
+    kill: () => {
+      child.kill();
+    },
+    onMessage: (cb) => {
+      child.on("message", cb);
+    },
+    onExit: (cb) => {
+      child.on("exit", cb);
+    },
+  };
+}
+
+const engine = createEngineClient({
+  fork: forkEngineHost,
+  sendEvent: (event) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IpcChannels.engineEvent, event);
+    }
+  },
+});
+
+/** Only the main window's own app frame may call the engine. */
+function isTrustedSender(event: IpcMainInvokeEvent): boolean {
+  return (
+    mainWindow !== null &&
+    event.sender === mainWindow.webContents &&
+    event.senderFrame === mainWindow.webContents.mainFrame &&
+    isAppUrl(event.senderFrame.url)
+  );
+}
+
+function registerIpc(): void {
+  const guarded =
+    <A extends unknown[], R>(handler: (...args: A) => R) =>
+    (event: IpcMainInvokeEvent, ...args: A): R => {
+      if (!isTrustedSender(event)) throw new Error("Untrusted IPC sender");
+      return handler(...args);
+    };
+  ipcMain.handle(
+    IpcChannels.startBuild,
+    guarded((payload: unknown) => engine.startBuild(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.cancelBuild,
+    guarded((payload: unknown) => engine.cancelBuild(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.getStatus,
+    guarded(() => engine.getStatus()),
+  );
+}
+
+let shuttingDown = false;
+app.on("before-quit", (event) => {
+  if (shuttingDown || !engine.hasHost()) return;
+  shuttingDown = true;
+  event.preventDefault();
+  void engine.shutdown().finally(() => app.quit());
+});
 
 function rendererDir(): string {
   return path.join(__dirname, "..", "renderer", MAIN_WINDOW_VITE_NAME);
@@ -136,6 +213,7 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     hardenSession();
     registerAppProtocol();
+    registerIpc();
     createWindow();
   });
 }

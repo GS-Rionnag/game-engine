@@ -1,7 +1,22 @@
-import { contextBridge } from "electron";
+import { type EngineEvent, IpcChannels } from "@ce/contracts";
+import { contextBridge, ipcRenderer } from "electron";
+import type { CeApi } from "../shared/ce-api";
 
 declare const __CE_VERSION__: string;
 
-const api = Object.freeze({ version: __CE_VERSION__ });
+// Only these wrappers cross the bridge; ipcRenderer itself and the IPC event object never do.
+const api: CeApi = {
+  version: __CE_VERSION__,
+  startBuild: (prompt) => ipcRenderer.invoke(IpcChannels.startBuild, { prompt }),
+  cancelBuild: (buildId) => ipcRenderer.invoke(IpcChannels.cancelBuild, { buildId }),
+  onEvent: (callback) => {
+    const listener = (_event: unknown, payload: EngineEvent): void => callback(payload);
+    ipcRenderer.on(IpcChannels.engineEvent, listener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.engineEvent, listener);
+    };
+  },
+  getStatus: () => ipcRenderer.invoke(IpcChannels.getStatus),
+};
 
-contextBridge.exposeInMainWorld("ce", api);
+contextBridge.exposeInMainWorld("ce", Object.freeze(api));
