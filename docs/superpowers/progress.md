@@ -45,3 +45,6 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
   6. Security e2e (CSP, sender checks, nav guards, ce-app path) + host-crash e2e.
   Later: host crash orphans CLI grandchildren; CE_CLAUDE_PATH honoured when packaged; FAKE_CLAUDE_ in prod allowlist; `npx ce-engine` broken (npm script works); typed build.failed.reason; detect().signedIn; SVG-art spike.
 - Player view done; cosmetic: adjacent token labels overlap (fix in M7 visual pass).
+
+- UX issues from the live run (next wave): stage cards show raw streamed JSON; "New clue" toast overlaps the dialogue box; default white scrollbar in notebook; room renders small in the frame; some clue text clips; adjacent token labels overlap.
+- Still open from M2: World explorer screen (T6); Director options constrained to world ids (T7).
