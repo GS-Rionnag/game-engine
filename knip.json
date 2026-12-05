@@ -3,6 +3,7 @@
   "workspaces": {
     ".": {
       "project": ["*.{ts,cjs}"],
+      "ignore": ["**/storybook-static/**"],
       "ignoreDependencies": ["@playwright/cli"]
     },
     "packages/*": {

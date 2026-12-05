@@ -49,13 +49,20 @@ MCP servers:
 Installed (dev tooling, pinned): Biome, Vitest, Knip, dependency-cruiser, `@playwright/test` (desktop e2e) and
 `@playwright/cli` (backs the `playwright-cli` skill: `npx playwright-cli --version`). A Claude Code `Stop` hook
 (`tools/hooks/stop-check.mjs`) runs `npm run check` and blocks finishing while it fails. It is skipped while `.claude/orchestrating` exists (orchestrator sessions).
-Still planned (not installed): react-doctor (pinned, without its remote playbook fetch), Storybook 11 skills, the
+Storybook 11.0.2 (React-Vite, `@storybook/addon-vitest`) lives in `apps/desktop/.storybook`; stories are colocated
+`*.stories.tsx` in the renderer. The toolbar sets theme (`data-theme`), world (`data-world`) and reduced motion
+(`html[data-reduced-motion="true"]`). Storybook's agent skills are not installed as files: the CLI serves them from the
+pinned package (`npx storybook skills [id]` from `apps/desktop`; local text, no remote fetch). Read them there when writing
+stories (`write-stories`, `test-stories`, `ui-review`, `component-docs`, `setup`).
+Still planned (not installed): react-doctor (pinned, without its remote playbook fetch), the
 `typescript-lsp` Claude Code plugin, and a project skill for Electron security/IPC rules.
 
 ## Commands
 
 - `npm run dev` — Electron app via Forge (set `CE_DEV_DEBUG=1` to expose DevTools port 9222; never in packaged builds).
 - `npm run check` — typecheck, Biome, Vitest, Knip, dependency-cruiser. Must pass before claiming done.
+- `npm run storybook` / `npm run build-storybook` — Storybook dev server (port 6006) / static build to `apps/desktop/storybook-static`.
+- `npm run test-storybook` — story interaction tests in headless Chromium (not part of `check` yet).
 - `npm run e2e` — packages the desktop app and runs Playwright against it with the fake Claude CLI.
 - `npm run engine -w @ce/engine -- make --prompt "..."` — run the Director stage headless; events print as JSON lines.
 - `CE_CLAUDE_PATH` points the engine at a specific `claude` (or a `.mjs` fake, see `packages/engine/test/fixtures`).

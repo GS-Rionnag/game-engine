@@ -15,6 +15,7 @@
       "!!**/node_modules",
       "!!**/dist",
       "!!**/out",
+      "!!**/storybook-static",
       "!!**/fixtures",
       "!!skills-lock.json",
       "!**/*.md"

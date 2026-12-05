@@ -43,7 +43,7 @@ module.exports = {
     // Do not exclude node_modules: `exclude` also drops resolved dependencies, which would hide
     // imports like electron (node_modules/electron/) from the rules above. doNotFollow suffices.
     exclude: {
-      path: "^(docs|tools|\\.claude|\\.agents|\\.codex)(/|$)|(^|/)(\\.vite|out|dist)(/|$)",
+      path: "^(docs|tools|\\.claude|\\.agents|\\.codex)(/|$)|(^|/)(\\.vite|out|dist|storybook-static)(/|$)",
     },
     tsPreCompilationDeps: true,
   },
