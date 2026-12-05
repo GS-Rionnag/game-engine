@@ -1,0 +1,19 @@
+{
+  "name": "@ce/player",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "harness": "vite harness"
+  },
+  "dependencies": {
+    "@ce/contracts": "*",
+    "pixi.js": "8.23.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.1"
+  }
+}
