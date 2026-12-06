@@ -1,0 +1,490 @@
+/**
+ * Director-turn validation (WO11.B2b1). Pure: no `node:*`, no timers. Spec §4.2 "Order validation",
+ * §4.3 (alive caps, leads + styleNote), §4.4 (lore can't be waived), §4.5 (≤ 30 orders, ≤ 2 question cards).
+ *
+ * A turn is accepted item by item: a bad item is rejected with a plain reason and a path into the turn
+ * (`orders[2].refs[0]`); the rest stands. Items are checked in this order, each seeing the effect of the
+ * ones before: cancel → retire → spawn → orders → mute → ask → waive. So a retire may count a same-turn
+ * cancel, a spawn may use room a retire freed, and an order may go to a bot spawned this turn.
+ */
+import type {
+  BotId,
+  DirectorTurn,
+  MakerBotType,
+  OrderId,
+  OrderSpec,
+  OrderState,
+  Slot,
+} from "@ce/contracts";
+import { CREW_CAPS, MAX_ORDERS, MAX_QUESTION_CARDS, slotKind } from "./constants";
+import { isTerminal } from "./order-machine";
+import { deriveSlot, resolveReads, WRITE_SLOTS } from "./slots";
+import type { BotRecord, DatasetIndex, OrderRecord, Rejection, Workbench } from "./types";
+
+/**
+ * One unmet precondition. `by` lists what a dependency must write to meet it: an exact slot
+ * (`dialogue/owl`) or a kind (`case`, `dialogue`). Empty when no dependency can meet it.
+ */
+interface Need {
+  reason: string;
+  by: readonly string[];
+}
+
+type NeedsOf = (spec: OrderSpec, wb: Workbench, slot: Slot | null) => Need[];
+
+const CONTENT_KINDS = ["lore", "case", "board", "dialogue", "art", "blueprint", "tuning"] as const;
+
+/** The case file's cast (`{ id, role? }` entries; `role: "player"` is the playable character). */
+function castOf(wb: Workbench): { id: string; player: boolean }[] | null {
+  const cast = wb.slots.case?.value.cast;
+  if (!Array.isArray(cast)) return null;
+  const out: { id: string; player: boolean }[] = [];
+  for (const c of cast) {
+    const m = c as { id?: unknown; role?: unknown } | null;
+    if (typeof m?.id === "string") out.push({ id: m.id, player: m.role === "player" });
+  }
+  return out;
+}
+
+const need = (reason: string, ...by: string[]): Need => ({ reason, by });
+const has = (wb: Workbench, slot: string): boolean => wb.slots[slot] !== undefined;
+
+const NEEDS: Record<MakerBotType, NeedsOf> = {
+  archivist: () => [],
+  planner: (_s, wb) => {
+    const cards = wb.slots.lore?.value.cards;
+    return Array.isArray(cards) && cards.length > 0
+      ? []
+      : [need("the planner needs a lore slot with at least one card", "lore")];
+  },
+  scribe: (_s, wb, slot) => {
+    const c = wb.slots.case;
+    if (!c) return [need("the scribe needs a locked case file; there is none yet", "case")];
+    if (!c.locked) return [need("the scribe needs the case file locked; it isn't yet", "case")];
+    const slug = slot?.slice("dialogue/".length) ?? "";
+    const cast = castOf(wb) ?? [];
+    return cast.some((m) => m.id === slug)
+      ? []
+      : [need(`${slug} is not in the locked case file's cast`)];
+  },
+  artist: (_s, wb) => (has(wb, "case") ? [] : [need("the artist needs a case file", "case")]),
+  tinker: (_s, wb) => {
+    const out: Need[] = [];
+    if (!has(wb, "case")) out.push(need("the tinker needs a case file", "case"));
+    if (!has(wb, "board")) out.push(need("the tinker needs a board", "board"));
+    const cast = castOf(wb);
+    if (cast === null) {
+      out.push(need("the tinker needs dialogue for every non-player cast member", "dialogue"));
+    } else {
+      for (const m of cast) {
+        const d = `dialogue/${m.id}`;
+        if (!m.player && !has(wb, d)) out.push(need(`the tinker needs ${d}`, d));
+      }
+    }
+    return out;
+  },
+  tuner: (_s, wb) =>
+    has(wb, "blueprint") ? [] : [need("the tuner needs a blueprint", "blueprint")],
+  inspector: (_s, wb) =>
+    Object.keys(wb.slots).some((s) => (CONTENT_KINDS as readonly string[]).includes(slotKind(s)))
+      ? []
+      : [need("the inspector needs at least one content slot to inspect", ...CONTENT_KINDS)],
+  critic: (_s, wb) =>
+    has(wb, "blueprint") ? [] : [need("a critic needs a blueprint", "blueprint")],
+};
+
+/**
+ * Typed order preconditions on the current workbench; `null` when met, else the reason.
+ * - archivist: none (it reads the dataset).
+ * - planner: a `lore` slot whose `cards` list has ≥ 1 card.
+ * - scribe: a locked case file whose cast has the slug of its `dialogue/<slug>` slot.
+ * - artist: a case file.
+ * - tinker: case + board + `dialogue/<id>` for every non-player cast member (`role !== "player"`).
+ * - tuner: a blueprint.
+ * - inspector: at least one content slot (lore, case, board, dialogue, art, blueprint, tuning).
+ * - critic: a blueprint.
+ *
+ * In `validateTurn`, an unmet precondition is still met by dependencies: each missing slot must be
+ * written by an order in the transitive `dependsOn` closure that will still run (an accepted order of
+ * this turn, or an existing order that is not completed, failed, canceled or rejected). A completed
+ * dependency doesn't count (it already ran and left the slot missing). A scribe slug outside a locked
+ * cast can't be met by any dependency.
+ */
+export const PRECONDITIONS: Record<
+  MakerBotType,
+  (spec: OrderSpec, wb: Workbench, slot: Slot | null) => string | null
+> = Object.fromEntries(
+  Object.entries(NEEDS).map(([type, needs]) => [
+    type,
+    (spec: OrderSpec, wb: Workbench, slot: Slot | null) =>
+      needs(spec, wb, slot)
+        .map((n) => n.reason)
+        .join("; ") || null,
+  ]),
+) as Record<MakerBotType, (spec: OrderSpec, wb: Workbench, slot: Slot | null) => string | null>;
+
+export interface TurnValidation {
+  /** The turn with every rejected item removed (an emptied list is dropped). */
+  accepted: DirectorTurn;
+  rejections: Rejection[];
+  /** New orders, dependencies before dependents (ties in the Director's order). */
+  orders: OrderRecord[];
+  /** New bots, ids `<type>-<n>` (lowest n not yet taken, retired bots included). */
+  bots: BotRecord[];
+}
+
+const IN_FLIGHT: readonly OrderState[] = ["admitted", "running", "input-required"];
+/** Existing orders that will never complete. */
+const DEAD: readonly OrderState[] = ["failed", "canceled", "rejected"];
+
+const isMaker = (t: string): t is MakerBotType => Object.hasOwn(WRITE_SLOTS, t);
+const nameKey = (n: string) => n.trim().toLowerCase();
+
+/** Why an item is rejected: `at` is appended to the item's path (`""`, `.to`, `.refs[1]`). */
+interface Problem {
+  at: string;
+  reason: string;
+}
+const bad = (at: string, reason: string): Problem => ({ at, reason });
+
+interface Cand {
+  i: number;
+  spec: OrderSpec;
+  bot: BotRecord;
+  type: MakerBotType;
+  slot: Slot | null;
+}
+
+/**
+ * Validate a Director turn against the workbench at `now`. Deterministic. Rejections come grouped by
+ * field (ask, spawn, retire, orders, cancel, mute, waive), each in item order, one per item.
+ * `say`, `lookup`, `finish` and the assessment pass through (finish gates are checked elsewhere).
+ */
+export function validateTurn(
+  turn: DirectorTurn,
+  wb: Workbench,
+  idx: DatasetIndex,
+  now: number,
+): TurnValidation {
+  const rej: Record<string, Rejection[]> = {};
+  /** Keeps the items without a problem; records a rejection for each one with. In item order. */
+  const sift = <T>(
+    field: string,
+    items: readonly T[] | undefined,
+    check: (x: T) => Problem | null,
+  ): T[] =>
+    (items ?? []).filter((x, i) => {
+      const p = check(x);
+      if (p)
+        rej[field] = [...(rej[field] ?? []), { path: `${field}[${i}]${p.at}`, reason: p.reason }];
+      return p === null;
+    });
+
+  // cancel: known, non-terminal, once.
+  const canceled = new Set<OrderId>();
+  sift("cancel", turn.cancel, (id) => {
+    const o = wb.orders[id];
+    if (!o) return bad("", `there is no order ${id}`);
+    if (canceled.has(id)) return bad("", `order ${id} is already canceled in this turn`);
+    if (isTerminal(o.state)) return bad("", `order ${id} has already ended (${o.state})`);
+    canceled.add(id);
+    return null;
+  });
+
+  // retire: a live maker bot with no running order and no queued order left uncanceled.
+  const bots = new Map<BotId, BotRecord>(Object.entries(wb.bots));
+  const retired = sift("retire", turn.retire, (id) => {
+    const b = bots.get(id);
+    if (!b) return bad("", `there is no bot ${id}`);
+    if (!b.alive) return bad("", `bot ${id} is already retired`);
+    if (b.type === "director") return bad("", "the director can't be retired");
+    const mine = Object.values(wb.orders).filter((o) => o.botId === id);
+    const running = mine.find((o) => IN_FLIGHT.includes(o.state));
+    if (running) return bad("", `bot ${id} has a running order ${running.id}; wait for it to end`);
+    const queued = mine.find((o) => o.state === "queued" && !canceled.has(o.id));
+    if (queued) return bad("", `bot ${id} has a queued order ${queued.id}; cancel it first`);
+    bots.set(id, { ...b, alive: false });
+    return null;
+  });
+
+  // spawn: a maker type, a 1–32 character name unique among live bots, room under the crew cap.
+  const cap = CREW_CAPS[wb.config.crew].alive;
+  const newBots: BotRecord[] = [];
+  const spawned = sift("spawn", turn.spawn, (s) => {
+    const name = s.name.trim();
+    if (!isMaker(s.type)) return bad(".type", `${s.type} can't be spawned`);
+    if (name.length === 0 || name.length > 32) {
+      return bad(".name", "a bot name must be 1 to 32 characters");
+    }
+    const alive = [...bots.values()].filter((b) => b.alive && b.type !== "director");
+    if (alive.some((b) => nameKey(b.name) === nameKey(name))) {
+      return bad(".name", `a live bot is already named ${name}`);
+    }
+    if (alive.length >= cap) return bad("", `the ${wb.config.crew} crew allows ${cap} live bots`);
+    let n = 1;
+    while (bots.has(`${s.type}-${n}`)) n++;
+    const bot: BotRecord = {
+      id: `${s.type}-${n}`,
+      type: s.type,
+      name,
+      lead: s.lead ?? false,
+      variant: [...bots.values()].filter((b) => b.type === s.type).length,
+      alive: true,
+      ordersIssued: 0,
+    };
+    bots.set(bot.id, bot);
+    newBots.push(bot);
+    return null;
+  });
+
+  const { records, acceptedIdx, rejections: orderRej } = validateOrders(turn, wb, idx, now, bots);
+  if (orderRej.length > 0) rej.orders = orderRej;
+
+  // mute: the thread has messages; the bot(s) exist.
+  const muted = sift("mute", turn.mute, (m) => {
+    if (m.thread !== undefined && !wb.messages.some((x) => x.threadId === m.thread)) {
+      return bad(".thread", `there is no thread ${m.thread}`);
+    }
+    if (m.bot !== undefined && !bots.has(m.bot)) return bad(".bot", `there is no bot ${m.bot}`);
+    const j = m.pair?.findIndex((b) => !bots.has(b)) ?? -1;
+    return j === -1 ? null : bad(`.pair[${j}]`, `there is no bot ${m.pair?.[j]}`);
+  });
+
+  // ask: one question card per ask, ≤ MAX_QUESTION_CARDS per build.
+  let ask = turn.ask;
+  if (ask && wb.questionCards.used >= MAX_QUESTION_CARDS) {
+    rej.ask = [
+      { path: "ask", reason: `the build has used its ${MAX_QUESTION_CARDS} question cards` },
+    ];
+    ask = undefined;
+  }
+
+  // waive: a known finding that isn't about lore.
+  const waived = sift("waive", turn.waive, (w) => {
+    const f = wb.findings.find((x) => x.id === w.findingId);
+    if (!f) return bad("", `there is no finding ${w.findingId}`);
+    if (f.category === "lore")
+      return bad("", `finding ${f.id} is about lore; lore can't be waived`);
+    return null;
+  });
+
+  const accepted: DirectorTurn = { assessment: turn.assessment };
+  const put = <K extends keyof DirectorTurn>(k: K, v: DirectorTurn[K]) => {
+    if (v !== undefined && (!Array.isArray(v) || v.length > 0)) accepted[k] = v;
+  };
+  put("say", turn.say);
+  put("ask", ask);
+  put("spawn", spawned);
+  put("retire", retired);
+  put(
+    "orders",
+    turn.orders?.filter((_, i) => acceptedIdx.has(i)),
+  );
+  put("cancel", [...canceled]);
+  put("mute", muted);
+  put("lookup", turn.lookup);
+  put("waive", waived);
+  put("finish", turn.finish);
+
+  const fields = ["ask", "spawn", "retire", "orders", "cancel", "mute", "waive"];
+  const rejections = fields.flatMap((f) => rej[f] ?? []);
+  return { accepted, rejections, orders: records, bots: newBots };
+}
+
+/** Checks that need only the order itself: id, bot, refs, slot, known and live dependencies. */
+function checkOrder(
+  spec: OrderSpec,
+  wb: Workbench,
+  idx: DatasetIndex,
+  bots: ReadonlyMap<BotId, BotRecord>,
+  turnIds: ReadonlySet<OrderId>,
+): Problem | Omit<Cand, "i" | "spec"> {
+  if (wb.orders[spec.id]) return bad(".id", `order id ${spec.id} already exists`);
+  const bot = bots.get(spec.to);
+  if (!bot) return bad(".to", `there is no bot ${spec.to}`);
+  if (!bot.alive) return bad(".to", `bot ${spec.to} is retired`);
+  if (!isMaker(bot.type)) return bad(".to", `${bot.type} ${spec.to} takes no orders`);
+  const r = (spec.refs ?? []).findIndex((s) => !idx.bySlug.has(s));
+  if (r !== -1) return bad(`.refs[${r}]`, `unknown dataset slug ${spec.refs?.[r]}`);
+  const derived = deriveSlot(bot.type, spec, wb);
+  if ("error" in derived) return bad(spec.slot ? ".slot" : "", derived.error);
+  const slot = derived.slot;
+  // With no cast yet, a scribe's slug must at least be in the dataset.
+  const slug = slot?.slice("dialogue/".length) ?? "";
+  if (bot.type === "scribe" && castOf(wb) === null && !idx.bySlug.has(slug)) {
+    return bad(".slot", `${slug} is not a dataset slug`);
+  }
+  for (const [j, d] of (spec.dependsOn ?? []).entries()) {
+    const old = wb.orders[d];
+    if (old && DEAD.includes(old.state)) {
+      return bad(`.dependsOn[${j}]`, `order ${d} ended ${old.state}; it won't complete`);
+    }
+    if (!old && !turnIds.has(d)) return bad(`.dependsOn[${j}]`, `there is no order ${d}`);
+  }
+  return { bot, type: bot.type, slot };
+}
+
+/** The `orders` part of `validateTurn`: item checks, then cycles, then dependency order. */
+function validateOrders(
+  turn: DirectorTurn,
+  wb: Workbench,
+  idx: DatasetIndex,
+  now: number,
+  bots: ReadonlyMap<BotId, BotRecord>,
+): { records: OrderRecord[]; acceptedIdx: Set<number>; rejections: Rejection[] } {
+  const specs = turn.orders ?? [];
+  const byIdx = new Map<number, Rejection>();
+  const reject = (i: number, p: Problem) =>
+    byIdx.set(i, { path: `orders[${i}]${p.at}`, reason: p.reason });
+  const turnIds = new Set(specs.map((s) => s.id));
+  const cands = new Map<OrderId, Cand>();
+
+  // 1. Item checks. A repeated id is rejected even when its first use was.
+  for (const [i, spec] of specs.entries()) {
+    const c =
+      specs.findIndex((s) => s.id === spec.id) < i
+        ? bad(".id", `order id ${spec.id} is used earlier in this turn`)
+        : checkOrder(spec, wb, idx, bots, turnIds);
+    if ("reason" in c) reject(i, c);
+    else cands.set(spec.id, { i, spec, ...c });
+  }
+
+  // 2. Cycles among this turn's orders (existing orders can't depend on new ones).
+  for (const cycle of cyclesOf(cands)) {
+    const reason = `dependsOn forms a cycle: ${[...cycle, cycle[0]].join(" → ")}`;
+    for (const id of cycle) {
+      const c = cands.get(id);
+      if (c) reject(c.i, bad(".dependsOn", reason));
+    }
+  }
+
+  // 3. In dependency order (ties by position): cascade, order budget, lead style note, preconditions.
+  const accepted = new Map<OrderId, Cand>();
+  const records: OrderRecord[] = [];
+  const open = (c: Cand) => !accepted.has(c.spec.id) && !byIdx.has(c.i);
+  const ready = (c: Cand) =>
+    (c.spec.dependsOn ?? []).every((d) => {
+      const dep = cands.get(d);
+      return dep === undefined || !open(dep);
+    });
+  for (let next = [...cands.values()].filter(open); next.length > 0; ) {
+    // Cycles are gone, so some open order is always ready; `next[0]` only satisfies the type checker.
+    const c = next.find(ready) ?? (next[0] as Cand);
+    const p = decide(c, wb, accepted, records.length);
+    if (p) reject(c.i, p);
+    else {
+      accepted.set(c.spec.id, c);
+      records.push({
+        id: c.spec.id,
+        spec: c.spec,
+        botId: c.bot.id,
+        botType: c.type,
+        origin: "director",
+        slot: c.slot,
+        reads: resolveReads(c.type, wb),
+        state: "queued",
+        attempt: 0,
+        createdSeq: wb.seq + 1 + records.length,
+        queuedAt: now,
+        costUsd: 0,
+        prefixKey: c.type,
+      });
+    }
+    next = [...cands.values()].filter(open);
+  }
+
+  const rejections = [...byIdx.entries()].sort(([a], [b]) => a - b).map(([, r]) => r);
+  return { records, acceptedIdx: new Set([...accepted.values()].map((c) => c.i)), rejections };
+}
+
+/** The checks that need the turn's other decisions (`c`'s same-turn dependencies are decided); `null` accepts. */
+function decide(
+  c: Cand,
+  wb: Workbench,
+  accepted: ReadonlyMap<OrderId, Cand>,
+  acceptedCount: number,
+): Problem | null {
+  const deps = c.spec.dependsOn ?? [];
+  // Item checks made every dependency existing or same-turn; a same-turn one not accepted was rejected.
+  const j = deps.findIndex((d) => !wb.orders[d] && !accepted.has(d));
+  if (j !== -1) return bad(`.dependsOn[${j}]`, `depends on order ${deps[j]}, which was rejected`);
+  if (Object.keys(wb.orders).length + acceptedCount >= MAX_ORDERS) {
+    return bad("", `the build has used its ${MAX_ORDERS} orders`);
+  }
+  const first =
+    c.bot.ordersIssued === 0 &&
+    !Object.values(wb.orders).some((o) => o.botId === c.bot.id) &&
+    ![...accepted.values()].some((o) => o.bot.id === c.bot.id);
+  if (c.bot.lead && first && !c.spec.styleNote?.trim()) {
+    return bad(
+      ".styleNote",
+      `${c.bot.name} leads the ${c.type}s: its first order needs a styleNote`,
+    );
+  }
+  const producers = producersFor(c.spec, wb, accepted);
+  const unmet = NEEDS[c.type](c.spec, wb, c.slot).filter(
+    (n) => !producers.some((s) => n.by.includes(s) || n.by.includes(slotKind(s))),
+  );
+  if (unmet.length === 0) return null;
+  const via = unmet.some((n) => n.by.length > 0) ? " (or depend on an order that writes it)" : "";
+  return bad("", `${unmet.map((n) => n.reason).join("; ")}${via}`);
+}
+
+/** Slots written by orders in `spec`'s transitive `dependsOn` closure that will still run. */
+function producersFor(
+  spec: OrderSpec,
+  wb: Workbench,
+  accepted: ReadonlyMap<OrderId, Cand>,
+): Slot[] {
+  const out: Slot[] = [];
+  const seen = new Set<OrderId>();
+  const stack = [...(spec.dependsOn ?? [])];
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const same = accepted.get(id);
+    const old = wb.orders[id];
+    if (same) {
+      if (same.slot) out.push(same.slot);
+      stack.push(...(same.spec.dependsOn ?? []));
+    } else if (old) {
+      if (old.slot && old.state !== "completed" && !DEAD.includes(old.state)) out.push(old.slot);
+      stack.push(...(old.spec.dependsOn ?? []));
+    }
+  }
+  return out;
+}
+
+/** Cycles among the candidates' same-turn dependency edges (Tarjan), each in discovery order. */
+function cyclesOf(cands: ReadonlyMap<OrderId, Cand>): OrderId[][] {
+  const index = new Map<OrderId, number>();
+  const low = new Map<OrderId, number>();
+  const onStack = new Set<OrderId>();
+  const stack: OrderId[] = [];
+  const out: OrderId[][] = [];
+  const edges = (id: OrderId) => (cands.get(id)?.spec.dependsOn ?? []).filter((d) => cands.has(d));
+  const visit = (v: OrderId) => {
+    index.set(v, index.size);
+    low.set(v, index.get(v) ?? 0);
+    stack.push(v);
+    onStack.add(v);
+    for (const w of edges(v)) {
+      if (!index.has(w)) {
+        visit(w);
+        low.set(v, Math.min(low.get(v) ?? 0, low.get(w) ?? 0));
+      } else if (onStack.has(w)) {
+        low.set(v, Math.min(low.get(v) ?? 0, index.get(w) ?? 0));
+      }
+    }
+    if (low.get(v) !== index.get(v)) return;
+    const scc: OrderId[] = [];
+    for (let w = stack.pop(); w !== undefined; w = stack.pop()) {
+      onStack.delete(w);
+      scc.push(w);
+      if (w === v) break;
+    }
+    if (scc.length > 1 || edges(v).includes(v)) out.push(scc.reverse());
+  };
+  for (const id of cands.keys()) if (!index.has(id)) visit(id);
+  return out;
+}
