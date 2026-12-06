@@ -28,6 +28,16 @@
 //   FAKE_CLAUDE_AUTH_STATUS_HANG_MS  status sleeps this long first
 //   FAKE_CLAUDE_AUTH_DUMP_FILE   appends {argv, env} as one JSON line per auth call
 //   FAKE_CLAUDE_PID_FILE         (see above) also receives the pid of auth calls
+//
+// Usage probe (`-p --input-format stream-json ...`; signed in = the marker file above, else signed out):
+//   reads LF-framed stdin lines; a control_request `get_usage` is answered with ONE control_response line that
+//   echoes its request_id (an `initialize` request gets an empty success); exits 0 on stdin EOF
+//   FAKE_CLAUDE_USAGE_MODE     ok (default) | no-limits (rate_limits_available:false on a signed-in account, as with
+//                              an API-key override) | malformed (an unparseable line, then exit) |
+//                              bad-body (matching control_response whose body is not an object) | hang (no reply)
+//   FAKE_CLAUDE_USAGE_NOISE=1  extra lines first: non-JSON, other message types, a control_response for another id
+//   FAKE_CLAUDE_USAGE_DUMP_FILE  appends {argv, request} as one JSON line
+//   FAKE_CLAUDE_PID_FILE       (see above) also receives the pid
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
@@ -41,6 +51,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 const env = process.env;
@@ -160,6 +171,71 @@ async function fakeAuth(args) {
 }
 
 if (process.argv[2] === "auth") await fakeAuth(process.argv.slice(3));
+
+const USAGE_BODY = {
+  subscription_type: "max",
+  rate_limits_available: true,
+  rate_limits: {
+    five_hour: { utilization: 12.4, utilization_precise: 12.37, resets_at: "2026-12-07T10:00:00.000Z" },
+    seven_day: { utilization: 54, resets_at: "2026-12-10T00:00:00.000Z" },
+    model_scoped: [{ display_name: "Fable", utilization: 7, resets_at: "not-a-date" }],
+    spend: null,
+    extra_usage: null,
+  },
+  limits: [{ kind: "session", percent: 12, severity: "ok", is_active: true }],
+  codename_one: null,
+};
+
+async function fakeUsage() {
+  if (env.FAKE_CLAUDE_PID_FILE) appendFileSync(env.FAKE_CLAUDE_PID_FILE, `${process.pid}\n`);
+  const dir = env.CLAUDE_CONFIG_DIR;
+  const signedIn = Boolean(dir) && existsSync(join(dir, ".fake-signed-in"));
+  const mode = env.FAKE_CLAUDE_USAGE_MODE ?? "ok";
+  const send = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
+  const reply = (id, body) =>
+    send({ type: "control_response", response: { subtype: "success", request_id: id, response: body } });
+
+  let body = USAGE_BODY;
+  if (!signedIn) body = { subscription_type: null, rate_limits_available: false, rate_limits: null };
+  else if (mode === "no-limits") body = { ...USAGE_BODY, rate_limits_available: false, rate_limits: null };
+  else if (mode === "bad-body") body = "nope";
+
+  const lines = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
+  for await (const line of lines) {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (env.FAKE_CLAUDE_USAGE_DUMP_FILE) {
+      appendFileSync(
+        env.FAKE_CLAUDE_USAGE_DUMP_FILE,
+        `${JSON.stringify({ argv: process.argv.slice(2), request: msg })}\n`,
+      );
+    }
+    if (msg?.type !== "control_request") continue;
+    const id = msg.request_id;
+    if (msg.request?.subtype === "initialize") {
+      reply(id, {});
+    } else if (msg.request?.subtype === "get_usage") {
+      if (env.FAKE_CLAUDE_USAGE_NOISE === "1") {
+        process.stdout.write("this is not json\n");
+        send({ type: "system", subtype: "status", status: "ready" });
+        reply("someone-else", { subscription_type: "pro", rate_limits_available: false });
+      }
+      if (mode === "hang") continue;
+      if (mode === "malformed") {
+        process.stdout.write('{"type":"control_response","response":{"subtype":"succ\n');
+        await exitAfterFlush(0); // nothing usable will follow
+      }
+      reply(id, body);
+    }
+  }
+  await exitAfterFlush(0);
+}
+
+if (process.argv.includes("--input-format")) await fakeUsage();
 
 const stageOf = (argv) => {
   const i = argv.indexOf("--append-system-prompt");

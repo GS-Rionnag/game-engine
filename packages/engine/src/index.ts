@@ -3,3 +3,4 @@ export { buildClaudeArgs } from "./providers/claude/args";
 export { resolveClaudeExecutable } from "./providers/claude/resolve";
 export { toCliJsonSchema } from "./providers/claude/schema";
 export { parseClaudeStream } from "./providers/claude/stream";
+export type { ClaudeUsageResult } from "./providers/claude/usage";

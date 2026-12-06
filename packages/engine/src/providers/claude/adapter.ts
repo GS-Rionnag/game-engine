@@ -30,6 +30,7 @@ import { createLiveJson } from "./live-json";
 import { type ClaudeExecutable, resolveClaudeExecutable } from "./resolve";
 import { toCliJsonSchema } from "./schema";
 import { parseClaudeStream } from "./stream";
+import { type ClaudeUsageResult, readClaudeUsage, unavailableUsage } from "./usage";
 
 const isWin = process.platform === "win32";
 const STDERR_TAIL = 2000;
@@ -601,6 +602,7 @@ export class ClaudeProvider implements AgentProvider {
   readonly id = "claude" as const;
   readonly #executable: string | undefined;
   readonly #authLimits: AuthLimits;
+  readonly #usageTimeoutMs: number | undefined;
   /** Set only for an account-scoped provider; a plain `new ClaudeProvider()` keeps today's env. */
   readonly #account: { env: Record<string, string>; configDir: string | undefined } | undefined;
 
@@ -617,10 +619,13 @@ export class ClaudeProvider implements AgentProvider {
       configDir?: string;
       /** Test seam: shorter auth timeouts. */
       authLimits?: Partial<AuthLimits>;
+      /** Test seam: shorter usage-probe timeout (default 15 s). */
+      usageTimeoutMs?: number;
     } = {},
   ) {
     this.#executable = opts.executable;
     this.#authLimits = { ...DEFAULT_AUTH_LIMITS, ...opts.authLimits };
+    this.#usageTimeoutMs = opts.usageTimeoutMs;
     this.#account =
       opts.env === undefined && opts.configDir === undefined
         ? undefined
@@ -696,6 +701,22 @@ export class ClaudeProvider implements AgentProvider {
       ...(detected?.version !== undefined && { version: detected.version }),
       ...(detected?.path !== undefined && { path: detected.path }),
     };
+  }
+
+  /**
+   * This account's usage windows via the CLI's `get_usage` control request (no model call; the CLI keeps the
+   * tokens). Never throws: any failure is reported as `unavailable`.
+   */
+  async usage(): Promise<ClaudeUsageResult> {
+    try {
+      const rt = await this.#authRuntime();
+      if (!rt) return unavailableUsage("not-installed");
+      return await readClaudeUsage(rt, {
+        ...(this.#usageTimeoutMs !== undefined && { timeoutMs: this.#usageTimeoutMs }),
+      });
+    } catch {
+      return unavailableUsage("probe-failed");
+    }
   }
 
   /**
