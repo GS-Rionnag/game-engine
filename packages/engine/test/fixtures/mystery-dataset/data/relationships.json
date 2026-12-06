@@ -1,0 +1,54 @@
+[
+  { "fromSlug": "wren-ostle-character", "toSlug": "canal-district-location", "type": "lives_in", "metadata": { "description": "Rents a room above the guild's lamp loft." } },
+  { "fromSlug": "ansel-vell-character", "toSlug": "vell-house-landmark", "type": "lives_in", "metadata": { "description": "Keeps his rooms in the family house." } },
+  { "fromSlug": "dorrit-marsh-character", "toSlug": "vell-house-landmark", "type": "lives_in", "metadata": { "description": "Sleeps in the servants' wing." } },
+  { "fromSlug": "tobin-sallow-character", "toSlug": "saltwort-market-landmark", "type": "lives_in", "metadata": { "description": "Lives behind his pawn stall." } },
+  { "fromSlug": "nell-brack-character", "toSlug": "high-lamp-observatory-landmark", "type": "lives_in", "metadata": { "description": "Lives in the observatory's keeper cottage." } },
+  { "fromSlug": "ilse-crane-character", "toSlug": "hollin-heights-location", "type": "lives_in", "metadata": { "description": "Lodges at the warden post on the hill." } },
+
+  { "fromSlug": "vell-house-landmark", "toSlug": "canal-district-location", "type": "located_in", "metadata": { "description": "" } },
+  { "fromSlug": "high-lamp-observatory-landmark", "toSlug": "hollin-heights-location", "type": "located_in", "metadata": { "description": "" } },
+
+  { "fromSlug": "wren-ostle-character", "toSlug": "fair-lantern-object", "type": "owns", "metadata": { "description": "Carries it on every fair night." } },
+  { "fromSlug": "ansel-vell-character", "toSlug": "tidekey-object", "type": "owns", "metadata": { "description": "Registered keeper of the Tidekey." } },
+  { "fromSlug": "tobin-sallow-character", "toSlug": "brine-compass-object", "type": "owns", "metadata": { "description": "Bought at a salvage auction." } },
+  { "fromSlug": "dorrit-marsh-character", "toSlug": "pawn-ticket-object", "type": "owns", "metadata": { "description": "Holds the ticket for the house." } },
+
+  { "fromSlug": "tidekey-object", "toSlug": "vell-trading-house-faction", "type": "belongs_to", "metadata": { "description": "Heirloom of the house." } },
+  { "fromSlug": "fair-lantern-object", "toSlug": "lamplighters-guild-faction", "type": "belongs_to", "metadata": { "description": "Guild lantern." } },
+
+  { "fromSlug": "wren-ostle-character", "toSlug": "lamplighters-guild-faction", "type": "member_of", "metadata": { "description": "Apprentice lamplighter." } },
+  { "fromSlug": "ansel-vell-character", "toSlug": "vell-trading-house-faction", "type": "member_of", "metadata": { "description": "Heir of the house." } },
+  { "fromSlug": "dorrit-marsh-character", "toSlug": "vell-trading-house-faction", "type": "works_for", "metadata": { "description": "Housekeeper on the household payroll." } },
+
+  { "fromSlug": "wren-ostle-character", "toSlug": "lantern-fair-event", "type": "participates_in", "metadata": { "description": "Lights the fair lanterns." } },
+  { "fromSlug": "ansel-vell-character", "toSlug": "lantern-fair-event", "type": "participates_in", "metadata": { "description": "Presents the Tidekey at the gate." } },
+  { "fromSlug": "tobin-sallow-character", "toSlug": "lantern-fair-event", "type": "participates_in", "metadata": { "description": "Sells lanterns at his stall." } },
+  { "fromSlug": "dorrit-marsh-character", "toSlug": "vault-breach-event", "type": "participates_in", "metadata": { "description": "Holds the spare vault keys." } },
+  { "fromSlug": "ilse-crane-character", "toSlug": "vault-breach-event", "type": "participates_in", "metadata": { "description": "Was on patrol below the vault." } },
+  { "fromSlug": "ilse-crane-character", "toSlug": "clock-tower-chime-event", "type": "participates_in", "metadata": { "description": "Heard the chime from her boat." } },
+  { "fromSlug": "nell-brack-character", "toSlug": "observatory-signal-event", "type": "participates_in", "metadata": { "description": "Sent the signal." } },
+
+  { "fromSlug": "lantern-fair-event", "toSlug": "saltwort-market-landmark", "type": "occurs_at", "metadata": { "description": "" } },
+  { "fromSlug": "vault-breach-event", "toSlug": "vell-house-landmark", "type": "occurs_at", "metadata": { "description": "" } },
+  { "fromSlug": "clock-tower-chime-event", "toSlug": "drowned-clock-tower-landmark", "type": "occurs_at", "metadata": { "description": "" } },
+  { "fromSlug": "observatory-signal-event", "toSlug": "high-lamp-observatory-landmark", "type": "occurs_at", "metadata": { "description": "" } },
+
+  { "fromSlug": "ilse-crane-character", "toSlug": "vell-house-landmark", "type": "guards", "metadata": { "description": "Watches the vault wall by town order." } },
+  { "fromSlug": "ilse-crane-character", "toSlug": "drowned-clock-tower-landmark", "type": "guards", "metadata": { "description": "Keeps the tower stairs clear." } },
+
+  { "fromSlug": "wren-ostle-character", "toSlug": "ilse-crane-character", "type": "allied_with", "metadata": { "description": "Works the case together." } },
+  { "fromSlug": "wren-ostle-character", "toSlug": "ansel-vell-character", "type": "conflicts_with", "metadata": { "description": "Accuses him publicly at the fair." } },
+  { "fromSlug": "lamplighters-guild-faction", "toSlug": "vell-trading-house-faction", "type": "conflicts_with", "metadata": { "description": "Long feud over the canal rights." } },
+  { "fromSlug": "nell-brack-character", "toSlug": "ansel-vell-character", "type": "related_to", "metadata": { "description": "Cousins by marriage." } },
+
+  { "fromSlug": "wren-ostle-character", "toSlug": "nell-brack-character", "type": "knows", "metadata": { "description": "Trades signal codes with her." } },
+  { "fromSlug": "wren-ostle-character", "toSlug": "tobin-sallow-character", "type": "knows", "metadata": { "description": "Buys oil from him." } },
+  { "fromSlug": "wren-ostle-character", "toSlug": "dorrit-marsh-character", "type": "knows", "metadata": { "description": "Met at the Vell gate." } },
+  { "fromSlug": "wren-ostle-character", "toSlug": "ansel-vell-character", "type": "knows", "metadata": { "description": "Knows him by sight." } },
+  { "fromSlug": "tobin-sallow-character", "toSlug": "dorrit-marsh-character", "type": "knows", "metadata": { "description": "Old pawn customers." } },
+
+  { "fromSlug": "tidekey-missing-narrative", "toSlug": "ansel-vell-character", "type": "references_character", "metadata": { "description": "The suspected heir." } },
+  { "fromSlug": "tidekey-missing-narrative", "toSlug": "wren-ostle-character", "type": "references_character", "metadata": { "description": "The player's lamplighter." } },
+  { "fromSlug": "tidekey-missing-narrative", "toSlug": "vault-breach-event", "type": "references_event", "metadata": { "description": "The central crime." } }
+]

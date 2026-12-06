@@ -1,0 +1,13 @@
+{
+  "type": "narrative",
+  "name": "The Tidekey Goes Missing",
+  "slug": "tidekey-missing-narrative",
+  "data": {
+    "id": "tidekey-missing-narrative",
+    "narrativeOverview": {
+      "name": "The Tidekey Goes Missing",
+      "tone": "tense, with a lantern-lit fairground mood",
+      "summary": "On the night of the Lantern Fair the Vell family's silver Tidekey vanishes from its vault, and the apprentice lamplighter Wren Ostle must find who took it before the town's trust in its own lamps goes out."
+    }
+  }
+}

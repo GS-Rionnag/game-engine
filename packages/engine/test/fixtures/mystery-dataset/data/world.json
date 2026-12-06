@@ -1,0 +1,13 @@
+{
+  "type": "world",
+  "name": "Lanternwick",
+  "slug": "lanternwick-world",
+  "data": {
+    "id": "lanternwick-world",
+    "worldOverview": {
+      "name": "Lanternwick",
+      "description": "A canal town on a fog-bound estuary, where lamplighters float paper lanterns along the water each night and rich houses guard their heirlooms behind brass locks.",
+      "primaryTone": "moody, warm, and quietly suspicious"
+    }
+  }
+}

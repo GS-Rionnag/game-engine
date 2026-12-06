@@ -1,0 +1,146 @@
+[
+  {
+    "type": "character",
+    "name": "Wren Ostle",
+    "slug": "wren-ostle-character",
+    "data": {
+      "id": "wren-ostle-character",
+      "characterOverview": {
+        "name": "Wren Ostle",
+        "age": "19",
+        "timePeriod": "the present fair week",
+        "occupationRole": "Apprentice lamplighter; the player character",
+        "characterDescription": "A quick-footed apprentice who knows every canal shortcut and is determined to clear the guild's name when the Tidekey vanishes."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Friendly with the market folk, openly distrustful of the Vell house."
+      },
+      "visualIdentity": {
+        "signatureLook": "Oilskin coat, soot on the cuffs, and a brass lamp-hook on her belt."
+      },
+      "loreHighlights": {
+        "originStory": "Raised in the guild's lamp loft after her harbour-pilot father was lost in the fog."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Ansel Vell",
+    "slug": "ansel-vell-character",
+    "data": {
+      "id": "ansel-vell-character",
+      "characterOverview": {
+        "name": "Ansel Vell",
+        "age": "27",
+        "timePeriod": "the present fair week",
+        "occupationRole": "Heir of the Vell Trading House; suspect",
+        "characterDescription": "The polished heir who is the Tidekey's registered keeper and the first person the town wants to blame."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Charming in public, cold and defensive when his family's name is questioned."
+      },
+      "visualIdentity": {
+        "signatureLook": "Dove-grey waistcoat, a silver watch chain, and gloves he never removes."
+      },
+      "loreHighlights": {
+        "originStory": "Groomed from childhood to inherit the house and its council seat."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Dorrit Marsh",
+    "slug": "dorrit-marsh-character",
+    "data": {
+      "id": "dorrit-marsh-character",
+      "characterOverview": {
+        "name": "Dorrit Marsh",
+        "age": "52",
+        "timePeriod": "the present fair week",
+        "occupationRole": "Housekeeper to the Vell house; suspect",
+        "characterDescription": "The house's longtime housekeeper, who holds the vault's spare keys and has been seen arguing with Ansel."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Dry, watchful, and protective of the household staff."
+      },
+      "visualIdentity": {
+        "signatureLook": "Black shawl, a ring of iron keys at her waist, and reading spectacles on a cord."
+      },
+      "loreHighlights": {
+        "originStory": "Served three generations of Vells and knows every passage under the canal wall."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Tobin Sallow",
+    "slug": "tobin-sallow-character",
+    "data": {
+      "id": "tobin-sallow-character",
+      "characterOverview": {
+        "name": "Tobin Sallow",
+        "age": "44",
+        "timePeriod": "the present fair week",
+        "occupationRole": "Pawnbroker at Saltwort Market; suspect",
+        "characterDescription": "A pawnbroker who buys anything that glints, and who has lately taken in items he will not describe."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Jovial and talkative with customers, evasive when asked where his stock came from."
+      },
+      "visualIdentity": {
+        "signatureLook": "Patched green apron, a loupe on a ribbon, and a sailor's knit cap."
+      },
+      "loreHighlights": {
+        "originStory": "Once a canal smuggler who turned honest, or says he did."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Nell Brack",
+    "slug": "nell-brack-character",
+    "data": {
+      "id": "nell-brack-character",
+      "characterOverview": {
+        "name": "Nell Brack",
+        "age": "61",
+        "timePeriod": "the present fair week",
+        "occupationRole": "Keeper of the High Lamp Observatory; suspect",
+        "characterDescription": "The observatory's keeper, a cousin of the Vells who sends the signal lamp's warnings and knows who climbed the hill that night."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Blunt and sharp-eyed; trusts the stars more than people."
+      },
+      "visualIdentity": {
+        "signatureLook": "Long tweed coat, brass telescope case, and wind-burned cheeks."
+      },
+      "loreHighlights": {
+        "originStory": "Left the Vell household at nineteen to take the observatory post."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Ilse Crane",
+    "slug": "ilse-crane-character",
+    "data": {
+      "id": "ilse-crane-character",
+      "characterOverview": {
+        "name": "Ilse Crane",
+        "age": "35",
+        "timePeriod": "the present fair week",
+        "occupationRole": "Canal warden and Wren's ally",
+        "characterDescription": "A canal warden who guards the Vell house by town order and quietly trusts Wren to find the truth."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Steady and practical, slow to speak and hard to rattle."
+      },
+      "visualIdentity": {
+        "signatureLook": "Blue warden's cloak, a long boat-hook, and a whistle on a red cord."
+      },
+      "loreHighlights": {
+        "originStory": "Transferred from the river police after a fire in the Saltwort sheds."
+      }
+    }
+  }
+]

@@ -1,0 +1,28 @@
+[
+  {
+    "type": "faction",
+    "name": "Lamplighters' Guild",
+    "slug": "lamplighters-guild-faction",
+    "data": {
+      "id": "lamplighters-guild-faction",
+      "factionOverview": {
+        "name": "Lamplighters' Guild",
+        "origin": "Founded after the great fog of the town's first century to keep the canal lanterns burning.",
+        "summary": "A sober brotherhood of lamp-tenders who float the lanterns and keep the town's night-watch records."
+      }
+    }
+  },
+  {
+    "type": "faction",
+    "name": "Vell Trading House",
+    "slug": "vell-trading-house-faction",
+    "data": {
+      "id": "vell-trading-house-faction",
+      "factionOverview": {
+        "name": "Vell Trading House",
+        "origin": "A salt-and-silk merchant house that bought its way onto the town council two generations ago.",
+        "summary": "Wealthy, proud, and resentful of the guild's claim on the canals, the house keeps its treasures under brass locks."
+      }
+    }
+  }
+]

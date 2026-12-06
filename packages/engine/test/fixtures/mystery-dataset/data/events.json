@@ -1,0 +1,70 @@
+[
+  {
+    "type": "event",
+    "name": "Lantern Fair",
+    "slug": "lantern-fair-event",
+    "data": {
+      "id": "lantern-fair-event",
+      "eventOverview": {
+        "name": "Lantern Fair",
+        "summary": "The town's yearly festival, when lanterns are launched across the canals and the Tidekey is shown at the Vell house gate.",
+        "timeline": "Dusk on the first night of fair week.",
+        "classification": "Festival"
+      },
+      "causeAndEffect": {
+        "consequences": "Crowds and confusion at the market give the thief cover."
+      }
+    }
+  },
+  {
+    "type": "event",
+    "name": "Vault Breach",
+    "slug": "vault-breach-event",
+    "data": {
+      "id": "vault-breach-event",
+      "eventOverview": {
+        "name": "Vault Breach",
+        "summary": "The Tidekey is taken from the canal-wall vault while the fair lanterns are still burning.",
+        "timeline": "Shortly after midnight on the first night of the fair.",
+        "classification": "Theft"
+      },
+      "causeAndEffect": {
+        "consequences": "The Vell house accuses the guild, and the council demands a search of the canals."
+      }
+    }
+  },
+  {
+    "type": "event",
+    "name": "Clock Tower Chime",
+    "slug": "clock-tower-chime-event",
+    "data": {
+      "id": "clock-tower-chime-event",
+      "eventOverview": {
+        "name": "Clock Tower Chime",
+        "summary": "The drowned clock strikes midnight, a sound that Ilse Crane later links to the moment the vault door was opened.",
+        "timeline": "Midnight, during the vault breach.",
+        "classification": "Clue"
+      },
+      "causeAndEffect": {
+        "consequences": "Witnesses in the Canal District begin to doubt their own account of the night."
+      }
+    }
+  },
+  {
+    "type": "event",
+    "name": "Observatory Signal",
+    "slug": "observatory-signal-event",
+    "data": {
+      "id": "observatory-signal-event",
+      "eventOverview": {
+        "name": "Observatory Signal",
+        "summary": "The High Lamp flashes a warning code across the estuary that only guild members can read.",
+        "timeline": "Half an hour after the vault breach.",
+        "classification": "Clue"
+      },
+      "causeAndEffect": {
+        "consequences": "The code reveals that someone on the hill was watching the Vell house that night."
+      }
+    }
+  }
+]

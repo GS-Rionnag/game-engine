@@ -1,0 +1,54 @@
+[
+  {
+    "type": "landmark",
+    "name": "Drowned Clock Tower",
+    "slug": "drowned-clock-tower-landmark",
+    "data": {
+      "id": "drowned-clock-tower-landmark",
+      "landmarkOverview": {
+        "name": "Drowned Clock Tower",
+        "summary": "A leaning tower whose clock has stood at the hour of the last flood, its bell still rung at midnight.",
+        "locationParent": "canal-district-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "Vell House",
+    "slug": "vell-house-landmark",
+    "data": {
+      "id": "vell-house-landmark",
+      "landmarkOverview": {
+        "name": "Vell House",
+        "summary": "A tall salt-stone mansion on the Grand Reach, with a vault cut into the canal wall.",
+        "locationParent": "canal-district-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "Saltwort Market",
+    "slug": "saltwort-market-landmark",
+    "data": {
+      "id": "saltwort-market-landmark",
+      "landmarkOverview": {
+        "name": "Saltwort Market",
+        "summary": "A covered market of pawn stalls and fish sheds, strung with paper lanterns on fair nights.",
+        "locationParent": "canal-district-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "High Lamp Observatory",
+    "slug": "high-lamp-observatory-landmark",
+    "data": {
+      "id": "high-lamp-observatory-landmark",
+      "landmarkOverview": {
+        "name": "High Lamp Observatory",
+        "summary": "A domed glass observatory whose signal lamp flashes warnings across the estuary.",
+        "locationParent": "hollin-heights-location"
+      }
+    }
+  }
+]

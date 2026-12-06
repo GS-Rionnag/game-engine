@@ -1,0 +1,54 @@
+[
+  {
+    "type": "object",
+    "name": "Tidekey",
+    "slug": "tidekey-object",
+    "data": {
+      "id": "tidekey-object",
+      "objectOverview": {
+        "name": "Tidekey",
+        "origin": "Forged by the first Vell to open the canal-wall vault during a flood.",
+        "summary": "A silver key shaped like a wave; it has vanished from the Vell vault and is the heart of the mystery."
+      }
+    }
+  },
+  {
+    "type": "object",
+    "name": "Brine Compass",
+    "slug": "brine-compass-object",
+    "data": {
+      "id": "brine-compass-object",
+      "objectOverview": {
+        "name": "Brine Compass",
+        "origin": "A salvaged ship's compass that still points toward the drowned clock.",
+        "summary": "A brass compass whose needle wobbles whenever the Tidekey is near, making it a valuable oddity."
+      }
+    }
+  },
+  {
+    "type": "object",
+    "name": "Fair Lantern",
+    "slug": "fair-lantern-object",
+    "data": {
+      "id": "fair-lantern-object",
+      "objectOverview": {
+        "name": "Fair Lantern",
+        "origin": "Lit from the guild's first flame each year for the Lantern Fair.",
+        "summary": "A paper-and-brass lantern that Wren carries through the fair; it glows green when the guild's lamps are lit correctly."
+      }
+    }
+  },
+  {
+    "type": "object",
+    "name": "Pawn Ticket",
+    "slug": "pawn-ticket-object",
+    "data": {
+      "id": "pawn-ticket-object",
+      "objectOverview": {
+        "name": "Pawn Ticket",
+        "origin": "Issued by Saltwort Market for an item pledged the week before the theft.",
+        "summary": "A torn pawn ticket for a silver item, kept by Dorrit as proof of a pledge she made on the house's behalf."
+      }
+    }
+  }
+]

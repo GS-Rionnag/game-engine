@@ -1,0 +1,28 @@
+[
+  {
+    "type": "location",
+    "name": "Canal District",
+    "slug": "canal-district-location",
+    "data": {
+      "id": "canal-district-location",
+      "locationOverview": {
+        "name": "Canal District",
+        "summary": "The low heart of Lanternwick, where narrow canals wind between warehouses and merchant houses.",
+        "worldContext": "Lanterns are launched from its quays every night of the fair."
+      }
+    }
+  },
+  {
+    "type": "location",
+    "name": "Hollin Heights",
+    "slug": "hollin-heights-location",
+    "data": {
+      "id": "hollin-heights-location",
+      "locationOverview": {
+        "name": "Hollin Heights",
+        "summary": "A windy hill above the fog line, crowned with old signal towers and a single observatory.",
+        "worldContext": "Its keepers watch the estuary and warn the town of storms."
+      }
+    }
+  }
+]
