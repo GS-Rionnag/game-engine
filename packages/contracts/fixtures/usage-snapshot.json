@@ -1,0 +1,88 @@
+{
+  "generatedAt": 1796515200000,
+  "providers": [
+    {
+      "provider": "claude",
+      "accounts": [
+        {
+          "provider": "claude",
+          "accountId": "personal",
+          "label": "Personal",
+          "plan": "max",
+          "checkedAt": 1796515190000,
+          "windows": [
+            {
+              "id": "five_hour",
+              "kind": "session",
+              "label": "Session",
+              "usedPercent": 37,
+              "resetsAt": 1796526000000,
+              "windowMins": 300
+            },
+            {
+              "id": "seven_day",
+              "kind": "weekly",
+              "label": "Weekly",
+              "usedPercent": 62.5,
+              "resetsAt": 1796860800000,
+              "windowMins": 10080
+            },
+            {
+              "id": "seven_day_fable",
+              "kind": "weekly",
+              "label": "Weekly · Fable",
+              "usedPercent": 12,
+              "resetsAt": 1796860800000,
+              "windowMins": 10080,
+              "modelName": "Fable"
+            }
+          ]
+        },
+        {
+          "provider": "claude",
+          "accountId": "work",
+          "label": "Work",
+          "checkedAt": 1796515100000,
+          "windows": [],
+          "unavailable": {
+            "reason": "signed-out",
+            "message": "Sign in to see usage."
+          }
+        }
+      ]
+    },
+    {
+      "provider": "codex",
+      "accounts": [
+        {
+          "provider": "codex",
+          "accountId": "codex-default",
+          "label": "Codex",
+          "plan": "plus",
+          "checkedAt": 1796515000000,
+          "resetCredits": 2,
+          "stale": true,
+          "windows": [
+            {
+              "id": "codex_primary",
+              "kind": "session",
+              "label": "Session",
+              "usedPercent": 88,
+              "resetsAt": 1796524800000,
+              "windowMins": 300
+            },
+            {
+              "id": "codex_secondary",
+              "kind": "weekly",
+              "label": "Weekly",
+              "usedPercent": 100,
+              "resetsAt": 1796860800000,
+              "windowMins": 10080
+            }
+          ],
+          "unavailable": { "reason": "offline" }
+        }
+      ]
+    }
+  ]
+}
