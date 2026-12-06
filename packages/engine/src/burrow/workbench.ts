@@ -281,7 +281,10 @@ export function sliceFor(wb: Workbench, o: OrderRecord): WorkbenchSlice {
   return { version: wb.version, slots, refs: [...(o.spec.refs ?? [])] };
 }
 
-/** A fresh workbench for a new build: version 0, the prompt with no answers, nothing else. */
+/**
+ * A fresh workbench for a new build: version 0, the prompt with no answers, nothing else. The studio records
+ * (`files`, `questions`, `brief`, …) and `leases.held` start absent: the first action that needs one creates it.
+ */
 export function emptyWorkbench(buildId: string, prompt: string, config: BurrowConfig): Workbench {
   return {
     buildId,

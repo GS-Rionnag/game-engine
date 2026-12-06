@@ -354,6 +354,7 @@ function buildEnd(d: Draft, a: Extract<BurrowAction, { t: "build.finish" | "buil
 function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
   switch (a.t) {
     case "answers": {
+      if ("round" in a) return; // studio answers: ignored until B2 applies them
       const ids = new Set(a.answers.map((x) => x.questionId));
       d.wb.request = {
         ...d.wb.request,
