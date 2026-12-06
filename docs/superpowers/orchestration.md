@@ -81,6 +81,9 @@ REPORT (≤ 200 words): what changed (files), command output summary, anything y
 RULES: no new dependencies unless listed; no edits to contracts unless listed; don't commit
 ```
 
+Work-order rules (always apply): - Never open a visible app window or steal focus: the owner may be in a fullscreen game. Agents verify the app only with `npm run dev:hidden` (CDP on 9222) or `npm run e2e` (hidden). Never `taskkill` all electron.exe — kill only the process tree you started.
+
+
 ## 6. Loop per work order
 
 1. Orchestrator dispatches the worker (git worktree isolation when running in parallel).

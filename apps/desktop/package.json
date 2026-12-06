@@ -8,6 +8,7 @@
   "main": ".vite/build/main.cjs",
   "scripts": {
     "dev": "electron-forge start",
+    "dev:hidden": "node -e \"process.env.CE_HIDDEN='1';process.env.CE_DEV_DEBUG='1';process.exit(require('child_process').spawnSync('npm',['run','dev'],{stdio:'inherit',shell:true,env:process.env}).status??1)\"",
     "package": "electron-forge package",
     "make": "electron-forge make",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.renderer.json",

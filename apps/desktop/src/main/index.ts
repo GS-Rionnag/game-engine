@@ -17,6 +17,7 @@ import { PLAYER_FRAME_URL } from "../shared/player-protocol";
 import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { createGamesService } from "./games-service";
+import { hiddenWindowOptions, isHidden } from "./hidden-mode";
 import { createPassageService } from "./passage-service";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
 import { createSettingsStore } from "./settings-store";
@@ -344,9 +345,11 @@ app.on("web-contents-created", (_event, contents) => {
 async function createWindow(): Promise<void> {
   // The persisted theme (or the OS, in "system") picks the window colour before anything paints.
   const { theme } = await settings.get();
+  const hidden = isHidden(process.env);
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
+    ...(hidden ? hiddenWindowOptions(process.env) : {}),
     title: "Character Engine",
     show: false,
     backgroundColor: windowBackground(theme, nativeTheme.shouldUseDarkColors),
@@ -358,10 +361,12 @@ async function createWindow(): Promise<void> {
       webSecurity: true,
       webviewTag: false,
       devTools: !app.isPackaged,
+      // Hidden windows are occluded; keep timers and animations running for CDP/Playwright captures.
+      backgroundThrottling: !hidden,
     },
   });
   mainWindow = window;
-  window.once("ready-to-show", () => window.show());
+  if (!hidden) window.once("ready-to-show", () => window.show());
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = null;
   });
@@ -383,7 +388,7 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!mainWindow) return;
+    if (!mainWindow || isHidden(process.env)) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });

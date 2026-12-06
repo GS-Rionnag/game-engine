@@ -84,6 +84,9 @@ Node APIs; the player has no Node imports. No circular dependencies. Contracts a
 - Never pass `--bare` to the `claude` CLI; it disables the subscription login the app relies on.
 - Evidence before done: run the commands (`npm run check`, `npm run e2e`) and show their output or screenshots before
   claiming something works.
+- Never open a visible app window or steal focus: the owner may be in a fullscreen game. Agents verify the app only
+  with `npm run dev:hidden` (CDP on 9222) or `npm run e2e` (hidden). Never `taskkill` all electron.exe — kill only the
+  process tree you started.
 - Keep the Electron security posture: sandboxed renderer, strict per-URL CSP, validated IPC, no debugger switches in
   packaged builds.
 

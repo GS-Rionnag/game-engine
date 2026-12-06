@@ -42,10 +42,19 @@ async function launch(env: Record<string, string>): Promise<{ page: Page; gamesD
       ...process.env,
       CE_WORLDS_DIR: path.join(repoRoot, "worlds"),
       CE_GAMES_DIR: gamesDir,
+      CE_HIDDEN: "1",
+      CE_WINDOW_SIZE: "1280x800",
       ...env,
     } as Record<string, string>,
   });
-  return { page: await app.firstWindow(), gamesDir };
+  const page = await app.firstWindow();
+  // Hidden mode: the window must never be visible or focused at the OS level.
+  const state = await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0];
+    return { visible: w.isVisible(), focused: w.isFocused() };
+  });
+  expect(state).toEqual({ visible: false, focused: false });
+  return { page, gamesDir };
 }
 
 const happy = { CE_CLAUDE_PATH: fakeClaude, FAKE_CLAUDE_FIXTURE_DIR: stageFixtures };
@@ -211,8 +220,16 @@ function gameFrame(page: Page) {
 }
 
 async function resizeWindow(width: number, height: number) {
+  // A hidden (off-screen, unfocusable) window over-reports its frame, so setContentSize lands a
+  // few px large. Measure the result and correct for the difference.
   await app?.evaluate(
-    ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]?.setContentSize(w, h),
+    ({ BrowserWindow }, [w, h]) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (!win) return;
+      win.setContentSize(w, h);
+      const [cw, ch] = win.getContentSize();
+      if (cw !== w || ch !== h) win.setContentSize(w - (cw - w), h - (ch - h));
+    },
     [width, height] as [number, number],
   );
 }
