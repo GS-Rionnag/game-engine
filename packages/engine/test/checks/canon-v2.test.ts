@@ -320,14 +320,66 @@ describe("checkCanonV2 names", () => {
     expect(checkCanonV2(world, { blueprint: bp })).toEqual({ errors: [], warnings: [] });
   });
 
-  it("errors when a display name names a different entity than its slug", () => {
+  it("warns, never errors, when a display name names a different entity than its slug", () => {
     const bp = clean();
     must(bp.cast[0]).name = "Moth Warden";
-    expect(only(checkCanonV2(mini, { blueprint: bp }).errors)).toMatchObject({
+    const r = checkCanonV2(mini, { blueprint: bp });
+    expect(r.errors).toEqual([]);
+    expect(only(r.warnings)).toMatchObject({
+      severity: "warning",
       code: "name-mismatch",
       path: "cast[0].name",
       slugs: ["pip-character", "moth-warden-character"],
     });
+  });
+
+  it("accepts a short display name that is part of its own entity's name", () => {
+    // "Fern" is exactly another character's name, but it is also part of "Old Fern".
+    const world: DatasetWorld = {
+      ...mini,
+      characters: [
+        ...mini.characters,
+        { type: "character", name: "Fern", slug: "fern-character", data: {} },
+      ],
+    };
+    const bp = clean();
+    must(bp.cast[2]).name = "Fern";
+    must(bp.places[1]).name = "Bridge";
+    expect(checkCanonV2(world, { blueprint: bp })).toEqual({ errors: [], warnings: [] });
+  });
+
+  it("resolves a canonical name that is itself possessive", () => {
+    const world: DatasetWorld = {
+      ...mini,
+      landmarks: [
+        ...mini.landmarks,
+        { type: "landmark", name: "Warden's Lantern", slug: "wardens-lantern-landmark", data: {} },
+      ],
+    };
+    const bp = clean();
+    must(must(bp.dialogue[0]).nodes[1]).line = "Meet me at the Warden's Lantern tonight.";
+    expect(checkCanonV2(world, { blueprint: bp })).toEqual({ errors: [], warnings: [] });
+  });
+
+  it("does not call an ambiguous name that the dataset contains out-of-world", () => {
+    const world: DatasetWorld = {
+      ...mini,
+      characters: [
+        ...mini.characters,
+
+      ],
+      objects: [
+        ...mini.objects,
+
+      ],
+    };
+    const bp = clean();
+
+    const r = checkCanonV2(world, { blueprint: bp });
+    expect(r.errors).toEqual([]);
+    const issue = only(r.warnings);
+    expect(issue.code).toBe("unknown-name");
+
   });
 
   it("does not treat an all-capitalised title as evidence", () => {
@@ -378,15 +430,11 @@ describe("checkCanonV2 claims", () => {
       ["lives_in", "pip-character", "mossglen-valley-location", "fern-hollow-landmark"],
       ["located_in", "moss-key-object", "fern-hollow-landmark", "old-bridge-landmark"],
       ["occurs_at", "lantern-lighting-event", "old-bridge-landmark", "fern-hollow-landmark"],
-      ["belongs_to", "moss-key-object", "lantern-guild-faction", "pip-character"],
       ["part_of", "old-bridge-landmark", "mossglen-valley-location", "fern-hollow-landmark"],
     ])(
       "%s: match passes, another object contradicts, no dataset value is unsupported",
       (rel, subject, object, other) => {
-        const world = withRels(
-          ["moss-key-object", "located_in", "fern-hollow-landmark"],
-          ["moss-key-object", "belongs_to", "lantern-guild-faction"],
-        );
+        const world = withRels(["moss-key-object", "located_in", "fern-hollow-landmark"]);
         expectPass(world, claim(subject, rel, object));
         const err = claimReport(world, claim(subject, rel, other)).errors;
         expect(only(err)).toMatchObject({ code: "contradiction", slugs: [subject, other, object] });
@@ -406,6 +454,33 @@ describe("checkCanonV2 claims", () => {
     });
   });
 
+  describe("belongs_to", () => {
+    // Policy: a plain directed relation, not single-valued. Real data points belongs_to at factions,
+    // characters and places alike, so one subject can belong to several; another object is unsupported.
+    it("is not single-valued", () => {
+      expect(RELATION_POLICY.belongs_to).toEqual({});
+    });
+
+    it("accepts both objects of a subject that belongs to a faction and a character", () => {
+      const world = withRels(
+        ["moss-key-object", "belongs_to", "lantern-guild-faction"],
+        ["moss-key-object", "belongs_to", "old-fern-character"],
+      );
+      expectPass(world, claim("moss-key-object", "belongs_to", "lantern-guild-faction"));
+      expectPass(world, claim("moss-key-object", "belongs_to", "old-fern-character"));
+      expectWarning(world, claim("moss-key-object", "belongs_to", "pip-character"), "unsupported");
+    });
+
+    it("warns, never errors, when only another object type is stated", () => {
+      const world = withRels(["old-fern-character", "belongs_to", "lantern-guild-faction"]);
+      expectWarning(
+        world,
+        claim("old-fern-character", "belongs_to", "moth-warden-character"),
+        "unsupported",
+      );
+    });
+  });
+
   describe("owns", () => {
     it("passes the dataset owner, contradicts another owner, flags an unknown object", () => {
       expectPass(mini, claim("pip-character", "owns", "brass-lantern-object"));
@@ -419,6 +494,38 @@ describe("checkCanonV2 claims", () => {
 
     it("lets one owner own several objects", () => {
       expectWarning(mini, claim("pip-character", "owns", "moss-key-object"), "unsupported");
+    });
+
+    it("counts an object that belongs_to a character as owned by that character", () => {
+      const world = withRels(["moss-key-object", "belongs_to", "old-fern-character"]);
+      expectPass(world, claim("old-fern-character", "owns", "moss-key-object"));
+      const err = only(
+        claimReport(world, claim("moth-warden-character", "owns", "moss-key-object")).errors,
+      );
+      expect(err).toMatchObject({
+        code: "contradiction",
+        slugs: ["moth-warden-character", "moss-key-object", "old-fern-character"],
+      });
+      expect(err.message).toContain("moss-key-object belongs_to old-fern-character");
+    });
+
+    it("does not treat belonging to a faction as ownership", () => {
+      const world = withRels(["moss-key-object", "belongs_to", "lantern-guild-faction"]);
+      expectWarning(world, claim("old-fern-character", "owns", "moss-key-object"), "unsupported");
+      expectWarning(
+        world,
+        claim("lantern-guild-faction", "owns", "moss-key-object"),
+        "unsupported",
+      );
+    });
+
+    it("does not let a non-character contradict a character owner stated by belongs_to", () => {
+      const world = withRels(["moss-key-object", "belongs_to", "old-fern-character"]);
+      expectWarning(
+        world,
+        claim("lantern-guild-faction", "owns", "moss-key-object"),
+        "unsupported",
+      );
     });
 
     it("does not accept the reverse direction", () => {
@@ -535,5 +642,71 @@ describe("checkCanonV2 determinism", () => {
     const ids = [...a.errors, ...a.warnings].map((i) => i.issueId);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{12}$/);
+  });
+
+  const byCode = (issues: CanonV2Issue[], code: string) =>
+    must(issues.find((i) => i.code === code));
+
+  it("keeps an issue's id when a dialogue node is inserted before it", () => {
+    const bp = clean();
+    must(must(bp.dialogue[0]).nodes[1]).line = "I heard Zorblax Quint crossing the bridge.";
+    const before = byCode(checkCanonV2(mini, { blueprint: bp }).warnings, "unknown-name");
+    expect(before.path).toBe("dialogue[0].nodes[1].line");
+    must(bp.dialogue[0]).nodes.unshift({
+      id: "n0",
+      line: "Pip waits by the brook.",
+      kind: "flavour",
+      traits: [],
+      cites: [],
+    });
+    const after = byCode(checkCanonV2(mini, { blueprint: bp }).warnings, "unknown-name");
+    expect(after.path).toBe("dialogue[0].nodes[2].line");
+    expect(after.issueId).toBe(before.issueId);
+  });
+
+  it("keeps ref and name issue ids when a cast member or clue is inserted before them", () => {
+    const bp = clean();
+    must(bp.cast[2]).placeId = "pip-character";
+
+    const r1 = checkCanonV2(mini, { blueprint: bp });
+    bp.cast.unshift({ ...must(bp.cast[0]), characterId: "old-fern-character", name: "Old Fern" });
+    bp.mystery.clues.unshift({ ...must(bp.mystery.clues[0]), id: "c0", text: "Moss." });
+    const r2 = checkCanonV2(mini, { blueprint: bp });
+    const typeError = (r: typeof r1, path: string) =>
+      must(r.errors.find((i) => i.code === "wrong-type" && i.path === path));
+    expect(typeError(r2, "cast[3].placeId").issueId).toBe(typeError(r1, "cast[2].placeId").issueId);
+    const outOfWorld = (r: typeof r1) => byCode(r.errors, "out-of-world");
+    expect(outOfWorld(r2).path).toBe("mystery.clues[1].text");
+    expect(outOfWorld(r2).issueId).toBe(outOfWorld(r1).issueId);
+  });
+
+  it("keeps claim issue ids when claims are reordered", () => {
+    const claims = [
+      claim("pip-character", "lives_in", "fern-hollow-landmark"),
+      { ...claim("pip-character", "knows", "moth-warden-character"), lineId: "n2" },
+      claim("ghost-character", "knows", "pip-character"),
+    ];
+    const byKey = (r: ReturnType<typeof checkCanonV2>) =>
+      new Map([...r.errors, ...r.warnings].map((i) => [`${i.code}:${i.slugs.join(",")}`, i]));
+    const a = byKey(checkCanonV2(mini, { claims }));
+    const b = byKey(checkCanonV2(mini, { claims: [...claims].reverse() }));
+    expect(a.size).toBe(3);
+    expect(
+      must(b.get("contradiction:pip-character,fern-hollow-landmark,mossglen-valley-location")).path,
+    ).toBe("claims[2]");
+    for (const [k, issue] of a) expect(must(b.get(k)).issueId).toBe(issue.issueId);
+  });
+
+  it("gives claims that differ only by line different ids", () => {
+    const c = claim("pip-character", "knows", "moth-warden-character");
+    const r = checkCanonV2(mini, {
+      claims: [
+        { ...c, lineId: "n1" },
+        { ...c, lineId: "n2" },
+      ],
+    });
+    const ids = r.warnings.map((i) => i.issueId);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
   });
 });

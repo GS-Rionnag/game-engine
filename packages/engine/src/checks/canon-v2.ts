@@ -24,7 +24,12 @@ import {
  * omits is a plain directed relation; `references_*` types are mention links like `other`.
  * - `symmetric`: A–B matches B–A.
  * - `single`: one object per subject (a different object contradicts, unless one place contains the other).
+ *   `belongs_to` is deliberately not `single`: real data points it at factions, characters and places alike,
+ *   so one subject can belong to several, and comparing only against objects of the same type would still
+ *   misjudge a character in two factions. A different object is therefore `unsupported`, never an error.
  * - `oneOwner`: one subject per object (a different subject contradicts).
+ * - `ownedVia`: the inverse relation (object -> owning character) that also states ownership; it counts only
+ *   between an object and a character, and only another character can contradict it.
  * - `opposite`: the same pair under this relation (either direction) contradicts.
  * - `mention`: an association only ("X is mentioned with Y"), never support for another relation.
  */
@@ -32,6 +37,7 @@ export type RelationPolicy = {
   symmetric?: true;
   single?: true;
   oneOwner?: true;
+  ownedVia?: string;
   opposite?: string;
   mention?: true;
 };
@@ -44,9 +50,9 @@ export const RELATION_POLICY: Readonly<Record<string, RelationPolicy>> = {
   lives_in: { single: true },
   located_in: { single: true },
   occurs_at: { single: true },
-  belongs_to: { single: true },
+  belongs_to: {},
   part_of: { single: true },
-  owns: { oneOwner: true },
+  owns: { oneOwner: true, ownedVia: "belongs_to" },
   participates_in: {},
   caused: {},
   works_for: {},
@@ -87,7 +93,11 @@ type CanonV2Code =
   | "unsupported";
 
 export type CanonV2Issue = {
-  /** Stable hash of code, path, slugs (and the name, for name issues). */
+  /**
+   * Stable hash of the code and what the issue is about: a claim's triple and line, or a name/slug plus the
+   * id of the element it sits in (node tree, clue, cast member, place, object). Never array indexes, so
+   * edits elsewhere keep the Inspector's rulings attached. `path` is only the human-readable location.
+   */
   issueId: string;
   severity: "error" | "warning";
   code: CanonV2Code;
@@ -189,7 +199,7 @@ type Resolution = { entity: DatasetEntity } | { candidates: DatasetEntity[] } | 
 
 const isCommon = (w: string) => COMMON.has(w);
 
-function resolveWords(idx: DatasetIndex, words: string[]): Resolution {
+function exactName(idx: DatasetIndex, words: string[]): Resolution {
   if (words.length === 0) return undefined;
   const key = words.join(" ");
   for (const k of [key, key.replace(/es$/, ""), key.replace(/s$/, "")]) {
@@ -197,6 +207,13 @@ function resolveWords(idx: DatasetIndex, words: string[]): Resolution {
     if (exact)
       return exact.length === 1 ? { entity: exact[0] as DatasetEntity } : { candidates: exact };
   }
+  return undefined;
+}
+
+function resolveWords(idx: DatasetIndex, words: string[]): Resolution {
+  if (words.length === 0) return undefined;
+  const exact = exactName(idx, words);
+  if (exact) return exact;
   if (words.every(isCommon)) return undefined; // "the Old" is not a partial name
   const any = new Map<string, DatasetEntity>();
   const tails = new Map<string, DatasetEntity>();
@@ -214,7 +231,19 @@ function resolveWords(idx: DatasetIndex, words: string[]): Resolution {
   return undefined;
 }
 
-const resolveName = (idx: DatasetIndex, name: string) => resolveWords(idx, wordsOf(stem(name)));
+const nameWordsOf = (name: string) => wordsOf(stem(name));
+
+/** True when `words` appear, in order and unbroken, in one of the entity's name forms. */
+function partOfName(words: string[], e: DatasetEntity): boolean {
+  if (words.length === 0) return false;
+  return nameForms(e).some((form) => {
+    const name = nameKey(form).split(" ");
+    for (let i = 0; i + words.length <= name.length; i++) {
+      if (words.every((w, j) => name[i + j] === w)) return true;
+    }
+    return false;
+  });
+}
 
 /** Names in `text` the dataset cannot pin to one entity, with any candidates found. */
 function unresolvedNames(
@@ -226,7 +255,7 @@ function unresolvedNames(
     const raw = m[0].split(/[ -]|\s/).filter((w) => w.length > 0);
     const opener = sentenceInitial(text, m.index ?? 0);
     if (opener && raw.length === 1) continue; // Unverifiable: any sentence starts capitalised.
-    // Possessives end a name: "Pip's Brass Lantern" is two names.
+    // Possessives end a name ("Pip's Brass Lantern" is two names) unless the whole run is a dataset name.
     const words = raw.map((w) => wordsOf(w).join(""));
     const ends = raw.map((w) => /['’]s$/.test(w));
     const skippable = (i: number) =>
@@ -251,6 +280,25 @@ function unresolvedNames(
       let end = i;
       while (end < words.length - 1 && !ends[end]) end++;
       let matched = 0;
+      // A canonical name may itself be possessive ("Warden's Lantern"): exact names may cross a possessive.
+      for (let j = words.length - 1; j > end && matched === 0; j--) {
+        const r = exactName(idx, words.slice(i, j + 1));
+        if (!r) continue;
+        flush();
+        if ("candidates" in r) {
+          const name = raw
+            .slice(i, j + 1)
+            .join(" ")
+            .replace(/['’]s$/, "");
+          found.push({ name, candidates: r.candidates });
+        }
+        matched = j - i + 1;
+      }
+      if (matched > 0) {
+        i += matched;
+        if (ends[i - 1]) flush();
+        continue;
+      }
       for (let j = end; j >= i; j--) {
         const r = resolveWords(idx, words.slice(i, j + 1));
         if (r && "entity" in r) {
@@ -283,18 +331,19 @@ export function checkCanonV2(
   const idx = isIndex(source) ? source : indexDataset(source);
   const report: CanonV2Report = { errors: [], warnings: [] };
   const seen = new Set<string>();
+  const ids = new Set<string>();
+  /** `key` is the issue's stable identity (see `CanonV2Issue.issueId`); a repeated id is dropped. */
   const add = (
     severity: CanonV2Issue["severity"],
     code: CanonV2Code,
     path: string,
     message: string,
     slugs: string[],
-    extra = "",
+    key: string,
   ) => {
-    const issueId = createHash("sha256")
-      .update(`${code}\n${path}\n${slugs.join(",")}\n${extra}`)
-      .digest("hex")
-      .slice(0, 12);
+    const issueId = createHash("sha256").update(`${code}\n${key}`).digest("hex").slice(0, 12);
+    if (ids.has(issueId)) return;
+    ids.add(issueId);
     const issue = { issueId, severity, code, message, slugs, path };
     (severity === "error" ? report.errors : report.warnings).push(issue);
   };
@@ -320,28 +369,43 @@ export function checkCanonV2(
           path,
           `${what} "${slug}" is an old world-pack id; use the dataset slug instead`,
           [slug],
+          `${scope}|${slug}`,
         );
       }
       return undefined;
     }
     const entity = idx.bySlug.get(slug);
     if (!entity && once(`unknown|${scope}|${slug}`)) {
-      add("error", "unknown-slug", path, `${what} "${slug}" is not a slug in the dataset`, [slug]);
+      add(
+        "error",
+        "unknown-slug",
+        path,
+        `${what} "${slug}" is not a slug in the dataset`,
+        [slug],
+        `${scope}|${slug}`,
+      );
     }
     return entity;
   };
 
-  const ref = (slug: string, kind: RefKind, path: string): DatasetEntity | undefined => {
+  /** `anchor` names the field by stable element ids, e.g. `cast:pip-character.placeId`. */
+  const ref = (
+    slug: string,
+    kind: RefKind,
+    path: string,
+    anchor: string,
+  ): DatasetEntity | undefined => {
     const entity = entityOf(slug, path, kind === "any" ? "reference" : kind);
     const allowed: readonly string[] | undefined = REF_TYPES[kind];
     if (!entity || !allowed || allowed.includes(entity.type)) return entity;
-    if (once(`type|${path}|${slug}`)) {
+    if (once(`type|${anchor}|${slug}`)) {
       add(
         "error",
         "wrong-type",
         path,
         `"${slug}" is a ${entity.type}, but ${path} needs a ${allowed.join(" or ")}`,
         [slug],
+        `${anchor}|${slug}`,
       );
     }
     return undefined;
@@ -349,107 +413,139 @@ export function checkCanonV2(
 
   if (input.blueprint) checkBlueprint(input.blueprint);
   input.claims?.forEach((c, i) => {
-    checkClaim(c, `claims[${i}]`);
+    checkClaim(c, `claims[${i}]`, `claim|${c.subject}|${c.relation}|${c.object}|${c.lineId ?? ""}`);
   });
   return report;
 
   function checkBlueprint(bp: Blueprint) {
-    const provenance = (p: Provenance, path: string) => {
+    const provenance = (p: Provenance, path: string, anchor: string) => {
       const ids = p.kind === "canon" ? p.facts : p.buildsOn;
       const key = p.kind === "canon" ? "facts" : "buildsOn";
       ids.forEach((id, i) => {
-        ref(id, "any", `${path}.provenance.${key}[${i}]`);
+        ref(id, "any", `${path}.provenance.${key}[${i}]`, `${anchor}.provenance`);
       });
     };
 
     bp.cast.forEach((m, i) => {
       const path = `cast[${i}]`;
-      const who = ref(m.characterId, "character", `${path}.characterId`);
-      ref(m.placeId, "place", `${path}.placeId`);
-      displayName(m.name, who, `${path}.name`);
-      provenance(m.provenance, path);
+      const anchor = `cast:${m.characterId}`;
+      const who = ref(m.characterId, "character", `${path}.characterId`, `${anchor}.characterId`);
+      ref(m.placeId, "place", `${path}.placeId`, `${anchor}.placeId`);
+      displayName(m.name, who, `${path}.name`, `${anchor}.name`);
+      provenance(m.provenance, path, anchor);
     });
     bp.places.forEach((p, i) => {
       const path = `places[${i}]`;
-      const where = ref(p.placeId, "place", `${path}.placeId`);
-      displayName(p.name, where, `${path}.name`);
+      const anchor = `place:${p.placeId}`;
+      const where = ref(p.placeId, "place", `${path}.placeId`, `${anchor}.placeId`);
+      displayName(p.name, where, `${path}.name`, `${anchor}.name`);
       p.exits.forEach((e, j) => {
-        ref(e.to, "place", `${path}.exits[${j}].to`);
+        ref(e.to, "place", `${path}.exits[${j}].to`, `${anchor}.exits`);
       });
-      provenance(p.provenance, path);
+      provenance(p.provenance, path, anchor);
     });
     bp.objects.forEach((o, i) => {
       const path = `objects[${i}]`;
-      const what = ref(o.objectId, "object", `${path}.objectId`);
-      ref(o.placeId, "place", `${path}.placeId`);
-      displayName(o.name, what, `${path}.name`);
-      provenance(o.provenance, path);
+      const anchor = `object:${o.objectId}`;
+      const what = ref(o.objectId, "object", `${path}.objectId`, `${anchor}.objectId`);
+      ref(o.placeId, "place", `${path}.placeId`, `${anchor}.placeId`);
+      displayName(o.name, what, `${path}.name`, `${anchor}.name`);
+      provenance(o.provenance, path, anchor);
     });
 
     scan(bp.meta.title, "meta.title", "meta.title", true);
     scan(bp.meta.logline, "meta.logline", "meta.logline");
     bp.dialogue.forEach((g, gi) => {
       const root = `dialogue[${gi}]`;
-      ref(g.characterId, "character", `${root}.characterId`);
+      // Names are reported once per dialogue tree, so the tree (not the node) anchors name issues.
+      const anchor = `dialogue:${g.characterId}`;
+      ref(g.characterId, "character", `${root}.characterId`, `${anchor}.characterId`);
       g.nodes.forEach((n, ni) => {
         const path = `${root}.nodes[${ni}]`;
         n.cites.forEach((id, k) => {
-          ref(id, "any", `${path}.cites[${k}]`);
+          ref(id, "any", `${path}.cites[${k}]`, `${anchor}.node:${n.id}.cites`);
         });
-        scan(n.line, `${path}.line`, root);
+        scan(n.line, `${path}.line`, anchor);
         n.choices?.forEach((c, k) => {
-          scan(c.text, `${path}.choices[${k}].text`, root);
+          scan(c.text, `${path}.choices[${k}].text`, anchor);
         });
       });
     });
 
     if (bp.gameType === "mystery") {
-      ref(bp.mystery.culprit, "character", "mystery.culprit");
+      ref(bp.mystery.culprit, "character", "mystery.culprit", "mystery.culprit");
       scan(bp.mystery.motive, "mystery.motive", "mystery.motive");
       bp.mystery.clues.forEach((c, i) => {
         const path = `mystery.clues[${i}]`;
-        scan(c.text, `${path}.text`, path);
+        const anchor = `clue:${c.id}`;
+        scan(c.text, `${path}.text`, anchor);
         if (c.foundAt.objectId !== undefined) {
-          ref(c.foundAt.objectId, "object", `${path}.foundAt.objectId`);
+          ref(
+            c.foundAt.objectId,
+            "object",
+            `${path}.foundAt.objectId`,
+            `${anchor}.foundAt.objectId`,
+          );
         }
         if (c.foundAt.characterId !== undefined) {
-          ref(c.foundAt.characterId, "character", `${path}.foundAt.characterId`);
+          ref(
+            c.foundAt.characterId,
+            "character",
+            `${path}.foundAt.characterId`,
+            `${anchor}.foundAt.characterId`,
+          );
         }
-        ref(c.implies, "any", `${path}.implies`);
-        provenance(c.provenance, path);
+        ref(c.implies, "any", `${path}.implies`, `${anchor}.implies`);
+        provenance(c.provenance, path, anchor);
       });
     } else {
       scan(bp.explore.goal, "explore.goal", "explore.goal");
       bp.explore.collectibles.forEach((id, i) => {
-        ref(id, "any", `explore.collectibles[${i}]`);
+        ref(id, "any", `explore.collectibles[${i}]`, "explore.collectibles");
       });
       bp.explore.hazards.forEach((h, i) => {
         const path = `explore.hazards[${i}]`;
-        ref(h.ruleId, "any", `${path}.ruleId`);
-        if (h.characterId !== undefined) ref(h.characterId, "character", `${path}.characterId`);
+        const anchor = `hazard:${h.ruleId}`;
+        ref(h.ruleId, "any", `${path}.ruleId`, `${anchor}.ruleId`);
+        if (h.characterId !== undefined) {
+          ref(h.characterId, "character", `${path}.characterId`, `${anchor}.characterId`);
+        }
       });
     }
   }
 
-  /** A display name must name the entity its slug points at; unknown names fall back to the scan. */
-  function displayName(name: string | undefined, target: DatasetEntity | undefined, path: string) {
+  /**
+   * A display name should name the entity its slug points at. Any unbroken part of one of the target's
+   * name forms is accepted (a short name may equal another entity's name); anything else that names
+   * another entity is only a warning, since the slug, not the label, is what the game uses. Unknown names
+   * fall back to the scan.
+   */
+  function displayName(
+    name: string | undefined,
+    target: DatasetEntity | undefined,
+    path: string,
+    anchor: string,
+  ) {
     if (name === undefined || name.trim() === "") return;
-    const r = resolveName(idx, name);
-    if (!r) return scan(name, path, path);
+    const words = nameWordsOf(name);
+    if (target && partOfName(words, target)) return;
+    const r = resolveWords(idx, words);
+    if (!r) return scan(name, path, anchor);
     if (!target) return;
     const named = "entity" in r ? [r.entity] : r.candidates;
     if (named.some((e) => e.slug === target.slug)) return;
     const first = named[0] as DatasetEntity;
     add(
-      "error",
+      "warning",
       "name-mismatch",
       path,
-      `"${name}" is the name of ${first.slug}, not of ${target.slug}`,
+      `"${name}" looks like the name of ${first.slug}, not of ${target.slug}`,
       [target.slug, first.slug],
-      name,
+      `${anchor}|${plain(name)}`,
     );
   }
 
+  /** `root` is the stable anchor that names are reported once under (and keyed by). */
   function scan(text: string, path: string, root: string, title = false) {
     const report1 = (
       code: "out-of-world" | "unknown-name",
@@ -458,15 +554,18 @@ export function checkCanonV2(
       slugs: string[],
     ) => {
       if (!once(`${code}|${plain(name)}|${root}`)) return;
-      add(code === "out-of-world" ? "error" : "warning", code, path, message, slugs, name);
+      const key = `${root}|${plain(name)}`;
+      add(code === "out-of-world" ? "error" : "warning", code, path, message, slugs, key);
     };
     const covered: string[] = [];
     for (const name of OUT_OF_WORLD) {
       if (!new RegExp(String.raw`\b${name}\b`).test(text)) continue;
       if (covered.some((c) => c.includes(plain(name)))) continue; // part of a longer name
+      const r = resolveWords(idx, nameWordsOf(name));
+      // In the dataset but ambiguous: not out-of-world; the name scan below reports the ambiguity.
+      if (r && "candidates" in r) continue;
       covered.push(plain(name));
-      const r = resolveName(idx, name);
-      if (r && "entity" in r) continue;
+      if (r) continue;
       report1(
         "out-of-world",
         name,
@@ -490,11 +589,11 @@ export function checkCanonV2(
     }
   }
 
-  function checkClaim(c: CanonClaim, path: string) {
+  function checkClaim(c: CanonClaim, path: string, key: string) {
     const at = c.lineId === undefined ? "" : ` (line ${c.lineId})`;
     const said = `${c.subject} ${c.relation} ${c.object}`;
-    const subject = entityOf(c.subject, path, "claim subject", path);
-    const object = entityOf(c.object, path, "claim object", path);
+    const subject = entityOf(c.subject, path, "claim subject", key);
+    const object = entityOf(c.object, path, "claim object", key);
     if (!subject || !object) return;
     const policy = policyOf(c.relation);
     if (!policy && !idx.relationTypes.has(c.relation)) {
@@ -504,6 +603,7 @@ export function checkCanonV2(
         path,
         `claim "${said}"${at} uses the relation "${c.relation}", which the dataset never uses`,
         [c.subject, c.object],
+        key,
       );
       return;
     }
@@ -529,6 +629,7 @@ export function checkCanonV2(
         path,
         `claim "${said}"${at} contradicts the dataset: ${message}`,
         [c.subject, c.object, ...others],
+        key,
       );
 
     if (policy?.opposite) {
@@ -546,12 +647,28 @@ export function checkCanonV2(
       }
     }
     if (policy?.oneOwner) {
-      const owners = (idx.in.get(c.object) ?? [])
-        .filter((r) => r.type === c.relation && r.fromSlug !== c.subject)
-        .map((r) => r.fromSlug);
-      if (owners.length > 0) {
-        const sorted = [...new Set(owners)].sort();
-        return contradict(`it says ${sorted.join(", ")} ${c.relation} ${c.object}`, sorted);
+      // Character owners stated the other way round ("O belongs_to C"), for an object only.
+      const via = policy.ownedVia;
+      const viaOwners =
+        via !== undefined && object.type === "object"
+          ? outOf(c.object, via)
+              .map((r) => r.toSlug)
+              .filter((s) => idx.bySlug.get(s)?.type === "character")
+          : [];
+      if (viaOwners.includes(c.subject)) return;
+      const stated = new Map<string, string>();
+      for (const r of idx.in.get(c.object) ?? []) {
+        if (r.type === c.relation && r.fromSlug !== c.subject) {
+          stated.set(r.fromSlug, `${r.fromSlug} ${r.type} ${r.toSlug}`);
+        }
+      }
+      if (subject.type === "character") {
+        for (const owner of viaOwners) stated.set(owner, `${c.object} ${via} ${owner}`);
+      }
+      if (stated.size > 0) {
+        const sorted = [...stated.keys()].sort();
+        const says = [...new Set(stated.values())].sort().join("; ");
+        return contradict(`it says ${says}`, sorted);
       }
     }
 
@@ -571,6 +688,7 @@ export function checkCanonV2(
       path,
       `claim "${said}"${at} is not stated in the dataset${note}`,
       [c.subject, c.object],
+      key,
     );
   }
 
