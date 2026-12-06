@@ -17,6 +17,7 @@ app-toolset skills (`skills-lock.json` at the repo root) into `studio-kit/`. See
 | `skills/phaser/<28 skills>` | the `package/skills/` folder of the `phaser@4.2.1` npm tarball (MIT) | Phaser 4.2.1 |
 | `skills/pixijs/` | `pixijs/pixijs-skills@93784384269b1d8677fb2ae166c81d750cba4281`, the `pixijs` skill only (MIT) | pixi.js 8.23.0 |
 | `skills/three/` | `docs/llms-full.txt` of `mrdoob/three.js` at tag `r187` (commit `7e89746a687bb88271253698fa108b1dd59825d0`; MIT), split into a router `SKILL.md` + 23 `references/` files | three 0.187.0 (r187) |
+| `skills/three-core/<12 skills>` | `CloudAI-X/threejs-skills@0e181866f095b5f06d005133876e926515390d95`, the 12 non-React-Three-Fiber topic skills (MIT) | three 0.187.0 (written for r186) |
 | `licenses/` | upstream licence texts | |
 | `skills-lock.json` | provenance, sha256 of every vendored file, strip notes | |
 
@@ -35,6 +36,22 @@ the bundled `three` module" and the two HTML examples were reduced to module cod
 became `three/examples/jsm/…`; in-document `#anchor` links were re-pointed to the split files; the
 YouTube/X/GitHub links and the doc-page URLs were removed (the index keeps names only); the third-party
 packages in "TSL Extensions" and the CDN-loading physics addons are marked unavailable.
+
+The `three-core` skills fill the gap the `three` skill leaves: the official `llms-full.txt` is mostly TSL
+reference with no core-class docs, so `three-core` covers the core library (scene and renderer setup,
+geometry, materials, lighting, textures, loaders, animation, interaction, performance, post-processing,
+shaders and the glTF asset pipeline). Each is a single `SKILL.md`, byte-faithful except for annotated edits;
+`skills/three/SKILL.md` stays the router for r187 changes. The upstream text targets three.js r186 and is
+**not** corrected for r187: every `SKILL.md` carries a studio preamble saying so, and the lock's
+`notes.three-core` lists the r186 to r187 API flags we found. The preamble also says: no network, imports from
+the bundled `three` and `three/examples/jsm/…` (upstream's `three/addons/…` was rewritten, the same files),
+`data:`/`blob:` assets, `import.meta.url` defined by the build, KTX2/Basis unusable, Draco only with
+template-supplied decoder files, and that the template's fixed-timestep loop owns simulation
+(`setAnimationLoop` / `requestAnimationFrame` examples are render-only). `threejs-asset-pipeline` lost its
+`npx @gltf-transform/cli`, Node SDK and `gltfjsx` sections (asset optimisation is done by the engine's tools)
+and now documents loader wiring only; PointerLockControls is marked unavailable (the game frame is sandboxed
+without `allow-pointer-lock`). The upstream `threejs-react-three-fiber` skill is held (React Three Fiber is
+not a studio engine).
 
 `README.md` itself is not covered by the lock (the lock covers only vendored skill and licence files).
 
