@@ -213,7 +213,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | WO10.4a Settings shell (review: REJECT — section list mixed nav/tab keyboard patterns) | fix sent back to the implementer (option A: nav list, every section tabbable, arrows extra) |
 | S3b · Phase N contracts design doc (Opus) · WO10.4a-fix | running |
 | X-6 contracts (review: reject — lost default-in-options refine → fixed → accept) | done 6f4893a — check 1916; e2e 5/5 |
-| X-7 WorldPack retirement | running |
+| X-7 WorldPack retirement (review: reject — FactId regex lost its escaped dot → fixed → accept) | done (see git log) — check 1873; e2e 5/5. **Phase X complete** |
 | Phase N contracts design (Opus) | review: ACCEPT WITH CHANGES (Opus xhigh) → rev. 2 queued for a writer slot |
 | Phase X deletion inventory (read-only, Sonnet) | running |
 | 0b host wiring, rest: 0b-2a (after X-1; supersede rule added from the 0b-1 review) engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
