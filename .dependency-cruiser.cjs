@@ -43,6 +43,31 @@ module.exports = {
       },
     },
     {
+      name: "game-kit-imports-nothing-else",
+      comment:
+        "@ce/game-kit ships into the sandboxed player and the kit builder: its src, templates and adapters import no " +
+        "other package and no apps. Only @ce/contracts, and only as types: depcruise cannot see `import type` on the " +
+        "unresolved @ce/* specifiers, so test/contract-imports.test.ts enforces that. Tests may import more. " +
+        "Workspace imports stay unresolved here, hence the `^@ce/` alternatives next to the packages/ paths.",
+      severity: "error",
+      from: { path: "^packages/game-kit/(src|templates|adapters)/" },
+      to: {
+        path: "^packages/(?!game-kit/|contracts/)|^apps/|^node_modules/electron/|^@ce/(?!contracts$)",
+      },
+    },
+    {
+      name: "game-kit-unused-by-product-code",
+      comment:
+        "Nothing in packages/ or apps/ imports @ce/game-kit yet except its own tests. WO12.T7 lets the engine " +
+        "import it and edits this rule to say so.",
+      severity: "error",
+      from: {
+        path: "^(packages|apps)/",
+        pathNot: ["^packages/game-kit/", "(^|/)test/", "\\.test\\.tsx?$"],
+      },
+      to: { path: "^(packages/game-kit/|@ce/game-kit$)" },
+    },
+    {
       name: "no-circular",
       severity: "error",
       from: {},

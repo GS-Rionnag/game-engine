@@ -11,6 +11,11 @@
       "project": ["src/**/*.ts", "test/**/*.ts"],
       "ignoreDependencies": ["tsx"]
     },
+    "packages/game-kit": {
+      "entry": ["test/**/*.test.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"],
+      "ignore": ["templates/**", "adapters/**"]
+    },
     "apps/desktop": {
       "entry": ["vite.{main,preload,renderer}.config.ts", "src/**/*.stories.tsx"],
       "project": ["*.ts", "src/**/*.{ts,tsx}"],

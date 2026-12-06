@@ -1,0 +1,14 @@
+{
+  "name": "@ce/game-kit",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/kit-spec.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@ce/contracts": "*"
+  }
+}
