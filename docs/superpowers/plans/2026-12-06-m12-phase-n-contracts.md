@@ -461,3 +461,11 @@ finding the user may waive after one fix attempt.
   (`BotReport`'s `unknown` index signature admits non-JSON values); B6 stores a fuzz win as a `FindingRecord` (persona
   `"fuzz"`, category `bug`) and keeps the last PASSED route somewhere — `wb.proof` holds only the latest, so a failed
   recheck would lose it; a user waiver of a fuzz win needs a host action (Phase R).
+- **C1/C3 reviews → Phase U / B2 / D3:** the phase rail isn't mounted yet and picks the studio rail from orders (a
+  studio-only role or a Director questions/brief plan line); when Phase U mounts it, pass `studio` from C1's studio state
+  (`config.studio` or the first `questions.asked`) so the rail is right from the first event, keeping the order guess as
+  a fallback; the Director plan lines are keyed on `slot`, which D3 removes — give them a `plan` field before D3. The
+  critics' corner speech bubbles overlap Polaroid captions (pre-existing, seat/slot layout) — Phase U's composition fix.
+  `brief.approved` carries only edited field NAMES, so "approve with edits" shows edited text only if the engine first
+  emits a user-authored `brief.proposed` (as the C1 fixture does), which flashes needs-you briefly — B2 confirms the
+  event order (or emits the edited record with the approval); nothing clears a superseded proposal except a newer one.
