@@ -41,7 +41,7 @@ import type { CanonV2Report } from "../../src/checks/canon-v2";
 
 const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
 const MINI_DATASET = here("../../../world/test/fixtures/mini-dataset");
-const BLUEPRINT_FIXTURE = here("../../../player/test/fixtures/two-room-mystery.json");
+const BLUEPRINT_FIXTURE = here("two-room-mystery.json");
 
 export const JOURNAL_FILE = "journal.jsonl";
 export const LEDGER_FILE = "runs.jsonl";

@@ -1,6 +1,5 @@
 import type { DirectorTurn, FindingRecord } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
-import raw from "../../../player/test/fixtures/two-room-mystery.json";
 import {
   type BurrowAction,
   type DatasetIndex,
@@ -20,6 +19,7 @@ import {
   type Workbench,
 } from "../../src/burrow";
 import type { CanonV2Report } from "../../src/checks/canon-v2";
+import raw from "../fixtures/two-room-mystery.json";
 import { FakeClock, makeBot, makeOrder, makeWb, ScriptedDirector } from "./helpers";
 
 const V = 5;

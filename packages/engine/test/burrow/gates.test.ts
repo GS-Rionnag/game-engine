@@ -1,6 +1,5 @@
 import type { FindingRecord } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
-import raw from "../../../player/test/fixtures/two-room-mystery.json";
 import {
   composeInspectorBrief,
   evaluateFinish,
@@ -12,6 +11,7 @@ import {
   type Workbench,
 } from "../../src/burrow";
 import type { CanonV2Report } from "../../src/checks/canon-v2";
+import raw from "../fixtures/two-room-mystery.json";
 import { makeConfig, makeWb } from "./helpers";
 
 const V = 5;
@@ -257,14 +257,9 @@ describe("evaluateFinish", () => {
       expect(evaluateFinish(wb)).toEqual({ ok: true });
     });
 
-    it("blocks when the blueprint is missing or fails its schema, even if the tester passed", () => {
+    it("blocks when the blueprint is missing, even if the tester passed", () => {
       const { blueprint: _, ...slots } = ready().slots;
       expect(reasonOf(ready({ slots }), "tester")).toMatch(/no blueprint/);
-      const bad = ready({
-        slots: { ...ready().slots, blueprint: entry({ gameType: "mystery", meta: 7 }) },
-      });
-      expect(gatesOf(bad)).toEqual(["tester"]);
-      expect(reasonOf(bad, "tester")).toMatch(/schema/);
     });
   });
 

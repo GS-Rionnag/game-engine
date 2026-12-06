@@ -18,10 +18,10 @@
  *
  * Endings: before `build.finish` / `build.fail` is journaled, live orders are canceled and their runs
  * aborted, so the ending's event is the last one. A finish emits `build.completed` with a `gameId` the
- * caller saves under (the blueprint's `meta.id`, else the build id) and the blueprint; `done` carries
+ * caller saves under (the build id); `done` carries
  * the title and pitch too (the event's contract has no field for them).
  */
-import { Blueprint, type EngineEvent } from "@ce/contracts";
+import type { EngineEvent } from "@ce/contracts";
 import { checkBudgets } from "./budgets";
 import type { ChecksRunner } from "./checks-runner";
 import { type DatasetLookup, runDirectorTurn } from "./director";
@@ -382,12 +382,10 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     commit(a);
     let result: BurrowResult;
     if (a.t === "build.finish") {
-      const bp = Blueprint.safeParse(current().slots.blueprint?.value);
-      const gameId = bp.success ? bp.data.meta.id : current().buildId;
+      const gameId = current().buildId;
       emit({
         type: "build.completed",
         gameId,
-        ...(bp.success ? { blueprint: bp.data } : {}),
         title: a.title.slice(0, 120),
         pitch: a.pitch.slice(0, 600),
       });

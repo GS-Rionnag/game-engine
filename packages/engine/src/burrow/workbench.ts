@@ -32,7 +32,7 @@ import type {
  * | dialogue  | nodes                     | voice                                                   |
  * | art       | —                         | prompt, style, palette, asset                           |
  * | blueprint | —                         | gameType, meta, cast, places, objects, dialogue, logic, |
- * |           |                           | art, mystery, explore (the Blueprint's top-level keys)  |
+ * |           |                           | art, mystery, explore (the game's top-level keys)       |
  * | tuning    | —                         | difficulty, hints, params                               |
  * | report    | —                         | verdict, summary, issues, suspicions                    |
  *

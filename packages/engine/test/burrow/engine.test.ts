@@ -9,7 +9,6 @@ import {
 } from "@ce/contracts";
 import { bySlug, loadDataset, search } from "@ce/world";
 import { beforeAll, describe, expect, it } from "vitest";
-import raw from "../../../player/test/fixtures/two-room-mystery.json";
 import {
   type BotExecutor,
   type BotRunOutcome,
@@ -27,6 +26,7 @@ import {
 } from "../../src/burrow";
 import { indexDataset } from "../../src/checks";
 import type { CanonV2Report } from "../../src/checks/canon-v2";
+import raw from "../fixtures/two-room-mystery.json";
 import {
   FakeClock,
   makeConfig,
@@ -311,7 +311,7 @@ describe("createBurrowEngine", () => {
     expect(h.dropped).toEqual([]);
     expect(result).toEqual({
       status: "finished",
-
+      gameId: "b-1",
       title: "The Moth Warden",
       pitch: "Who dimmed the lantern on the old bridge?",
     });
@@ -352,7 +352,7 @@ describe("createBurrowEngine", () => {
     expect(h.events.every((e) => e.buildId === "b-1")).toBe(true);
     expect(h.events.at(-1)).toMatchObject({
       type: "build.completed",
-
+      gameId: "b-1",
       title: "The Moth Warden",
       pitch: "Who dimmed the lantern on the old bridge?",
     });

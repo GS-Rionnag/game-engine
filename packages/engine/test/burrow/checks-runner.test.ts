@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url";
-import type { Blueprint, DatasetWorld, PlaytestResult } from "@ce/contracts";
+import type { DatasetWorld, PlaytestResult } from "@ce/contracts";
 import { loadDataset } from "@ce/world";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  type Assembled,
   type BurrowAction,
   type ChecksRunnerDeps,
   composeInspectorBrief,
@@ -116,7 +117,7 @@ const CONTRADICTION = {
 };
 
 const EMPTY: CanonV2Report = { errors: [], warnings: [] };
-const STUB_BP = { gameType: "mystery" } as unknown as Blueprint;
+const STUB_BP: Assembled = { gameType: "mystery" };
 
 // ── afterWrite: canon and bounces ───────────────────────────────────────────────────────────────
 
@@ -395,7 +396,7 @@ describe("afterWrite: blueprint assembly checks", () => {
       slots: { blueprint: entry({ gameType: "mystery" }, 9, "o-tink") },
     });
 
-  it("runs the tester on the assembled blueprint: gate.result tester at the current version", async () => {
+  it("runs the injected tester on the assembled value: gate.result tester at the current version", async () => {
     const canon = vi.fn(() => EMPTY);
     const tester = vi.fn(() => ({ ok: false, reasons: ["no unique solution"] }));
     const actions = await runner({ canon, tester, assemble: () => STUB_BP }).afterWrite(
@@ -404,7 +405,7 @@ describe("afterWrite: blueprint assembly checks", () => {
       "o-tink",
     );
     expect(tester).toHaveBeenCalledWith(STUB_BP);
-    expect(canon).toHaveBeenCalledWith(expect.anything(), { blueprint: STUB_BP, claims: [] });
+    expect(canon).toHaveBeenCalledWith(expect.anything(), { claims: [] });
     expect(of(actions, "gate.result")).toEqual([
       {
         t: "gate.result",
@@ -456,11 +457,21 @@ describe("afterWrite: blueprint assembly checks", () => {
     ]);
   });
 
-  it("by default the blueprint slot must parse as a Blueprint", async () => {
-    const actions = await runner({ canon: () => EMPTY }).afterWrite(bpWb(), "blueprint", "o-tink");
-    const [gate] = of(actions, "gate.result");
-    expect(gate).toMatchObject({ gate: "tester", atVersion: 9, passed: false });
-    expect((gate?.detail as { reasons: string[] } | undefined)?.reasons[0]).toContain("schema");
+  it("with no tester injected nothing runs: no gate.result, not even a playtest", async () => {
+    const playtest = vi.fn(async () => ({ passed: true, failures: [] }) as PlaytestResult);
+    const actions = await runner({ canon: () => EMPTY, playtest }).afterWrite(
+      bpWb(),
+      "blueprint",
+      "o-tink",
+    );
+    expect(of(actions, "gate.result")).toEqual([]);
+    expect(playtest).not.toHaveBeenCalled();
+  });
+
+  it("by default the assembled value is the blueprint slot's value", async () => {
+    const tester = vi.fn(() => ({ ok: true, reasons: [] }));
+    await runner({ canon: () => EMPTY, tester }).afterWrite(bpWb(), "blueprint", "o-tink");
+    expect(tester).toHaveBeenCalledWith({ gameType: "mystery" });
   });
 });
 

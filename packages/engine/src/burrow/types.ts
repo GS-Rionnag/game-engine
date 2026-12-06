@@ -26,7 +26,9 @@ import type {
   WaitReason,
 } from "@ce/contracts";
 import type { CanonV2Report } from "../checks/canon-v2";
-import type { TestResult } from "../checks/tester";
+
+/** A tester's verdict as the workbench records it (the tester itself is injected, not imported). */
+export type TestResult = { ok: boolean; reasons: string[] };
 
 /**
  * An engine event before the emitter stamps `buildId`, `seq` and `at` onto it. Same shape as

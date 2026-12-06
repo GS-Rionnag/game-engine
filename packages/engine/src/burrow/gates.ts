@@ -8,7 +8,7 @@
  *                 ruled. Canon errors have no waiver.
  * - inspector:    a passing `inspector` GateRecord at `wb.version` (decision 3: the Inspector's own
  *                 `report` write doesn't bump the version, so it can't invalidate its own pass).
- * - tester:       the `blueprint` slot parses as a `Blueprint`, and the tester won at `wb.version`
+ * - tester:       a `blueprint` slot exists, and the tester won at `wb.version`
  *                 (the `tester` GateRecord at the version, else `wb.tester` at the version).
  * - completeness: from the case and dialogue slots: at least one non-player cast member, every
  *                 non-player cast member (`role !== "player"`) has a `dialogue/<id>` slot with ≥ 1
@@ -24,10 +24,9 @@
  * `droppedReason: "fixed at v<N>"` in the engine's findings store (decision 6). A waiver is a
  * `wb.waivers` entry; a waiver on a `lore` finding is ignored (only the content fix clears it).
  */
-import { Blueprint, type FindingRecord, type PlaytestResult } from "@ce/contracts";
-import type { TestResult } from "../checks/tester";
+import type { FindingRecord, PlaytestResult } from "@ce/contracts";
 import { slotKind } from "./constants";
-import type { GateId, Workbench } from "./types";
+import type { GateId, TestResult, Workbench } from "./types";
 
 /**
  * Completeness minimum: clues in the case file. Three is the smallest set that lets a deduction
@@ -132,14 +131,7 @@ function inspectorMiss(wb: Workbench): string | null {
 }
 
 function testerMiss(wb: Workbench): string | null {
-  const bp = wb.slots.blueprint;
-  if (!bp) return "there is no blueprint yet";
-  const parsed = Blueprint.safeParse(bp.value);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const where = issue && issue.path.length > 0 ? ` at ${issue.path.join(".")}` : "";
-    return `the blueprint doesn't match the schema${where}${issue ? `: ${issue.message}` : ""}`;
-  }
+  if (!wb.slots.blueprint) return "there is no blueprint yet";
   return notPassedAt(wb, "tester", outcomeOf(wb, "tester"));
 }
 

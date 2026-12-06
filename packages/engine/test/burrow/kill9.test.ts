@@ -41,8 +41,14 @@ import {
 const ENGINE_DIR = fileURLToPath(new URL("../..", import.meta.url));
 const RUNNER = fileURLToPath(new URL("../fixtures/burrow-runner.ts", import.meta.url));
 const probe = osProcessProbe();
-/** The ledger's own window for a spawn-time match (`SPAWN_TOLERANCE_MS` in pid-ledger.ts). */
-const SPAWN_TOLERANCE_MS = 2000;
+/**
+ * The ledger's own asymmetric window for a spawn-time match (`SPAWN_BEFORE_MS` / `SPAWN_AFTER_MS` in
+ * pid-ledger.ts): the OS start time lies in `[spawnedAt − 2000, spawnedAt + 50]`.
+ */
+const SPAWN_BEFORE_MS = 2000;
+const SPAWN_AFTER_MS = 50;
+const startedNearSpawn = (started: number, spawnedAt: number): boolean =>
+  started >= spawnedAt - SPAWN_BEFORE_MS && started <= spawnedAt + SPAWN_AFTER_MS;
 
 let runner: ChildProcess | undefined;
 let dir: string | undefined;
@@ -55,7 +61,7 @@ const exited = (c: ChildProcess): Promise<void> =>
 /** Still the process the runner spawned: it exists and started within the spawn tolerance. */
 async function alive(s: Pick<SpawnRecord, "pid" | "spawnedAt">): Promise<boolean> {
   const started = await probe.startTimeOf(s.pid);
-  return started !== undefined && Math.abs(started - s.spawnedAt) <= SPAWN_TOLERANCE_MS;
+  return started !== undefined && startedNearSpawn(started, s.spawnedAt);
 }
 
 /** Still the process a ledger entry names (its OS start time when known, else its spawn time). */
@@ -63,7 +69,7 @@ async function sameProcess(e: PidEntry): Promise<boolean> {
   const started = await probe.startTimeOf(e.pid);
   if (started === undefined) return false;
   if (e.startedAt !== undefined) return Math.abs(started - e.startedAt) <= 1000;
-  return e.spawnedAt !== undefined && Math.abs(started - e.spawnedAt) <= SPAWN_TOLERANCE_MS;
+  return e.spawnedAt !== undefined && startedNearSpawn(started, e.spawnedAt);
 }
 
 afterEach(async () => {
@@ -191,7 +197,7 @@ describe("kill -9 mid-build", () => {
     const result = await engine.done;
     await journal.close();
 
-
+    expect(result).toMatchObject({ status: "finished", gameId: "b-kill9" });
 
     // The journal is whole and folds to the live state.
     const after = await readJournal(journalPath);

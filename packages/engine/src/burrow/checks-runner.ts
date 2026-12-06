@@ -7,9 +7,8 @@
  * `afterWrite(wb, slot, byOrder)` (the write is already reduced into `wb`):
  * - `report` writes change no content (decision 3): nothing.
  * - Canon v2 over the workbench's claims (every `{ id, claims: CanonClaim[] }` item of every content
- *   slot but the blueprint, as `composeInspectorBrief` reads them) plus the assembled blueprint, when a
- *   `blueprint` slot exists → `canon.result` at `wb.version`.
- * - Errors owned by the written slot (a claim's issue belongs to the slot holding the claim; a blueprint
+ *   slot but the blueprint, as `composeInspectorBrief` reads them) → `canon.result` at `wb.version`.
+ * - Errors owned by the written slot (a claim's issue belongs to the slot holding the claim; any other
  *   issue to `blueprint`) bounce to the authoring bot: a `message` of kind `bounce` with the issues
  *   verbatim, plus an engine-origin order to that bot on the same slot. The limit is
  *   `MAX_BOUNCES_PER_SLOT`, counting the engine's earlier bounces on the slot (bounce messages whose
@@ -17,9 +16,10 @@
  *   is retired or unknown, the engine escalates instead: a `bounce` message to the Director, no order.
  * - A `case` write → `validateCase` (below). Valid, 0 canon errors owned by `case`, not yet locked →
  *   `slot.lock` case. Problems bounce like canon errors (in the same message).
- * - A `blueprint` write → the cheap deterministic checks: assemble (default: the slot must parse as a
- *   `Blueprint`), the tester → `gate.result` tester at `wb.version`; when it passes and a playtest is
- *   injected, `gate.result` playtest too. Tester failures don't bounce: the Director routes them.
+ * - A `blueprint` write → the cheap deterministic checks: assemble (default: the slot's value), the
+ *   injected tester → `gate.result` tester at `wb.version`; when it passes and a playtest is injected,
+ *   `gate.result` playtest too. With no tester injected nothing runs. Tester failures don't bounce: the
+ *   Director routes them.
  *
  * `onFinishRefused(wb, missing?, hint?)`: runs `missingChecks` until nothing new can run, reducing each
  * result locally so a fresh canon can unlock the Inspector order and a tester pass the playtest. Runs →
@@ -30,15 +30,14 @@
  * With no live bot of the type the engine hires one (`bot.spawn`). With `missing` given, only checks for
  * those gates are scheduled.
  */
-import {
-  Blueprint,
-  type BotId,
-  type CanonClaim,
-  type DatasetWorld,
-  type MakerBotType,
-  type OrderId,
-  type PlaytestResult,
-  type Slot,
+import type {
+  BotId,
+  CanonClaim,
+  DatasetWorld,
+  MakerBotType,
+  OrderId,
+  PlaytestResult,
+  Slot,
 } from "@ce/contracts";
 import {
   type DatasetIndex as CanonIndex,
@@ -47,7 +46,6 @@ import {
   checkCanonV2,
   indexDataset,
 } from "../checks/canon-v2";
-import { type TestResult, testBlueprint } from "../checks/tester";
 import { MAX_BOUNCES_PER_SLOT, slotKind } from "./constants";
 import {
   composeInspectorBrief,
@@ -59,7 +57,18 @@ import {
 import { isTerminal } from "./order-machine";
 import { resolveReads } from "./slots";
 import { reduce } from "./state";
-import type { BotRecord, BurrowAction, Clock, DatasetIndex, OrderRecord, Workbench } from "./types";
+import type {
+  BotRecord,
+  BurrowAction,
+  Clock,
+  DatasetIndex,
+  OrderRecord,
+  TestResult,
+  Workbench,
+} from "./types";
+
+/** What `assemble` produces and the injected tester and playtest consume; opaque to the runner. */
+export type Assembled = Record<string, unknown>;
 
 export interface ChecksRunnerDeps {
   /** The build's dataset, or its canon v2 index (indexed once here otherwise). */
@@ -67,11 +76,12 @@ export interface ChecksRunnerDeps {
   /** Stamps `queuedAt` on engine orders. */
   clock: Pick<Clock, "now">;
   canon?: typeof checkCanonV2;
-  tester?: (bp: Blueprint) => TestResult;
-  /** The blueprint to check; default: the `blueprint` slot parsed as a `Blueprint`. */
-  assemble?: (wb: Workbench) => Blueprint | { error: string };
+  /** The deterministic tester; without it the tester gate is never run here. */
+  tester?: (built: Assembled) => TestResult;
+  /** The thing to check; default: the `blueprint` slot's value. */
+  assemble?: (wb: Workbench) => Assembled | { error: string };
   /** The deterministic playtest; without it the playtest gate is never run here. */
-  playtest?: (bp: Blueprint) => Promise<PlaytestResult>;
+  playtest?: (built: Assembled) => Promise<PlaytestResult>;
 }
 
 export interface ChecksRunner {
@@ -124,7 +134,7 @@ function clueRefs(clue: Record<string, unknown>): string[] {
  * 5. a deduction path: at least one clue `implies` the culprit;
  * 6. a `playerCharacter`, when set, that is in the merged cast with role `player` (a re-plan can leave an earlier role
  *    in place: `applyPatch` skips an appended cast member whose id already exists).
- * The tester's solver needs a whole Blueprint, so the full solve runs after assembly, not here.
+ * The tester's solver needs the whole assembled game, so the full solve runs after assembly, not here.
  */
 export function validateCase(value: Record<string, unknown>, idx: DatasetIndex): string[] {
   const problems: string[] = [];
@@ -385,20 +395,13 @@ function bounce(
 
 // ── The runner ──────────────────────────────────────────────────────────────────────────────────
 
-const isAssembled = (r: Blueprint | { error: string }): r is Blueprint =>
-  !("error" in r && typeof (r as { error?: unknown }).error === "string");
+const isAssemblyError = (r: Assembled | { error: string }): r is { error: string } =>
+  "error" in r && typeof r.error === "string";
 
-/** The default assembler: the `blueprint` slot, parsed as a `Blueprint`. */
-function parseBlueprintSlot(wb: Workbench): Blueprint | { error: string } {
+/** The default assembler: the `blueprint` slot's value. */
+function blueprintSlotValue(wb: Workbench): Assembled | { error: string } {
   const slot = wb.slots.blueprint;
-  if (!slot) return { error: "there is no blueprint yet" };
-  const parsed = Blueprint.safeParse(slot.value);
-  if (parsed.success) return parsed.data;
-  const issue = parsed.error.issues[0];
-  const where = issue && issue.path.length > 0 ? ` at ${issue.path.join(".")}` : "";
-  return {
-    error: `the blueprint doesn't match the schema${where}${issue ? `: ${issue.message}` : ""}`,
-  };
+  return slot ? slot.value : { error: "there is no blueprint yet" };
 }
 
 const reduceAll = (wb: Workbench, actions: readonly BurrowAction[]): Workbench =>
@@ -411,31 +414,25 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
       ? (ds as CanonIndex)
       : indexDataset(ds as DatasetWorld);
   const canon = deps.canon ?? checkCanonV2;
-  const tester = deps.tester ?? testBlueprint;
-  const assemble = deps.assemble ?? parseBlueprintSlot;
+  const { tester } = deps;
+  const assemble = deps.assemble ?? blueprintSlotValue;
 
-  /** Canon over the claims and the assembled blueprint (when a blueprint slot exists). */
-  function runCanon(
-    wb: Workbench,
-    built?: Blueprint | { error: string },
-  ): { report: CanonV2Report; claims: ClaimSource[] } {
+  /** Canon over the claims of the content slots. */
+  function runCanon(wb: Workbench): { report: CanonV2Report; claims: ClaimSource[] } {
     const claims = collectClaims(wb);
-    const bp = wb.slots.blueprint ? (built ?? assemble(wb)) : undefined;
-    const report = canon(idx, {
-      ...(bp && isAssembled(bp) ? { blueprint: bp } : {}),
-      claims: claims.map((c) => c.claim),
-    });
+    const report = canon(idx, { claims: claims.map((c) => c.claim) });
     return { report, claims };
   }
 
-  /** Tester (+ playtest when it passes and one is injected) on the assembled blueprint. */
+  /** Tester (+ playtest when it passes and one is injected) on the assembled game; nothing without a tester. */
   async function runTester(
     wb: Workbench,
-    built: Blueprint | { error: string },
+    built: Assembled | { error: string },
     withPlaytest: boolean,
   ): Promise<BurrowAction[]> {
+    if (!tester) return [];
     const v = wb.version;
-    if (!isAssembled(built)) {
+    if (isAssemblyError(built)) {
       const detail: TestResult = { ok: false, reasons: [built.error] };
       return [{ t: "gate.result", gate: "tester", atVersion: v, passed: false, detail }];
     }
@@ -447,9 +444,9 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     return out;
   }
 
-  async function runPlaytest(wb: Workbench, bp: Blueprint): Promise<BurrowAction[]> {
+  async function runPlaytest(wb: Workbench, built: Assembled): Promise<BurrowAction[]> {
     if (!deps.playtest) return [];
-    const result = await deps.playtest(bp);
+    const result = await deps.playtest(built);
     return [
       {
         t: "gate.result",
@@ -466,8 +463,7 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     const kind = slotKind(slot);
     if (kind === "report") return [];
     const now = deps.clock.now();
-    const built = wb.slots.blueprint ? assemble(wb) : undefined;
-    const { report, claims } = runCanon(wb, built);
+    const { report, claims } = runCanon(wb);
     const out: BurrowAction[] = [{ t: "canon.result", atVersion: wb.version, report }];
 
     const owned = report.errors.filter((e) => ownerOf(e, claims) === slot);
@@ -497,7 +493,7 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     if (sections.length > 0) out.push(...bounce(wb, slot, byOrder, sections.join("\n"), now));
 
     if (kind === "blueprint") {
-      out.push(...(await runTester(wb, built ?? assemble(wb), true)));
+      out.push(...(await runTester(wb, assemble(wb), true)));
     }
     return out;
   }
@@ -510,7 +506,7 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     if (check === "tester") return runTester(wb, assemble(wb), false);
     if (check === "playtest") {
       const built = assemble(wb);
-      return isAssembled(built) ? runPlaytest(wb, built) : [];
+      return isAssemblyError(built) ? [] : runPlaytest(wb, built);
     }
     return [];
   }
