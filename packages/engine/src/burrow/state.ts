@@ -21,7 +21,7 @@
  *   without noop) add one to `failuresBySlot[slot]`; `canceled` and `interrupted` don't.
  * - **Leases.** `order.admit` acquires (throws `LeaseHeld` if another order holds the slot) and
  *   re-resolves the order's read set; every terminal state releases; `input-required` keeps it
- *   (decision 10); a retry (`running → admitted`) keeps it.
+ *   (decision 10); a retry (`running → admitted`) keeps it. Studio builds lease path globs instead (below).
  * - **Stale (decision 4).** A content write marks live orders that read the slot at an older version
  *   `stale` (`order.stale` once); a completion whose inputs moved is still applied and flagged.
  *
@@ -39,6 +39,10 @@
  *   `tester.report` store their record and emit its event (`tester.report` has none: `proof.result` carries the run).
  *   `gate.result` / `canon.result` store `key`.
  * - **Host-only.** `budget.raise` is refused unless the record's origin is "host".
+ * - **Glob leases (WO12.B3a).** `order.admit` resolves the order's write globs with `checkWrites` (its `writes`, else
+ *   its spec's, else its module's paths; a refusal throws `IllegalAction` with the reason code) and leases them
+ *   (`PathLeaseHeld` when one overlaps another order's glob, folded); the order keeps them as `writes`. `order.start`
+ *   requires them held. Every terminal state releases them; a rerun, a retry and `input-required` keep them.
  * - **Roles without write roots** (director, archivist, inspector, tester, critic) complete with a report or a noop.
  *
  * Question rounds and the brief (WO12.B2, Phase N §2.2–§2.3; the checks live in the pure `brief-gate.ts`):
@@ -98,6 +102,12 @@ import {
   MAX_WRITES,
 } from "./files";
 import { checkCompletion, dupGuard, transition } from "./order-machine";
+import {
+  acquire as acquireGlobs,
+  checkWrites,
+  heldBy,
+  release as releaseGlobs,
+} from "./paths-leases";
 import { acquire, releaseAll, resolveReads } from "./slots";
 import type {
   BotRecord,
@@ -107,6 +117,7 @@ import type {
   FileWrite,
   JournalOrigin,
   JournalRecord,
+  LeaseTable,
   OrderRecord,
   Workbench,
 } from "./types";
@@ -185,7 +196,7 @@ function end(
     ...(d.at !== undefined ? { endedAt: d.at } : {}),
   };
   putOrder(d, next);
-  d.wb.leases = releaseAll(d.wb.leases, o.id);
+  d.wb.leases = releaseLeases(d.wb.leases, o.id);
   if (counts && (to === "failed" || to === "rejected")) {
     bounce(d, o.slot);
     if (d.wb.config.studio) bounceWork(d, o);
@@ -196,6 +207,12 @@ function end(
   else if (to === "canceled") d.events.push({ type: "order.canceled", orderId: o.id });
   else if (to === "interrupted") d.events.push({ type: "order.interrupted", orderId: o.id });
   return next;
+}
+
+/** The table without any slot or glob `id` holds (a mystery table keeps having no `held` list). */
+function releaseLeases(l: LeaseTable, id: OrderId): LeaseTable {
+  const slots = releaseAll(l, id);
+  return l.held === undefined ? slots : releaseGlobs({ ...slots, held: l.held }, id);
 }
 
 function markStale(d: Draft, id: OrderId): void {
@@ -331,6 +348,13 @@ function startOrder(d: Draft, a: Extract<BurrowAction, { t: "order.start" }>): v
   }
   if (o.slot !== null && d.wb.leases.writers[o.slot] !== o.id) {
     throw new IllegalAction(a.t, `order ${o.id} doesn't hold the lease on ${o.slot}`);
+  }
+  if (d.wb.config.studio) {
+    const held = heldBy(d.wb.leases, o.id);
+    const missing = (o.writes ?? []).find((g) => !held.includes(g));
+    if (missing !== undefined) {
+      throw new IllegalAction(a.t, `order ${o.id} doesn't hold the lease on ${missing}`);
+    }
   }
   const { waitReason: _w, stale: _s, ...rest } = transition(o, "running");
   putOrder(d, {
@@ -488,8 +512,12 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
         throw new IllegalAction(a.t, `order ${o.id} is attached to ${o.attachedTo}`);
       }
       const { waitReason: _w, ...rest } = transition(o, "admitted");
-      d.wb.leases = acquire(d.wb.leases, o.slot, o.id);
-      putOrder(d, { ...rest, reads: resolveReads(o.botType, d.wb) });
+      if (d.wb.config.studio) {
+        admitStudio(d, rest, a.t);
+      } else {
+        d.wb.leases = acquire(d.wb.leases, o.slot, o.id);
+        putOrder(d, { ...rest, reads: resolveReads(o.botType, d.wb) });
+      }
       d.events.push({ type: "order.admitted", orderId: o.id });
       return;
     }
@@ -655,6 +683,33 @@ function rerun(d: Draft, o: OrderRecord, stalePaths: readonly string[]): void {
     type: "order.rerun",
     orderId: o.id,
     stalePaths: stalePaths.slice(0, MAX_STALE_PATHS),
+  });
+}
+
+/**
+ * Studio admission: resolve the order's write globs (§2.1) and lease them with its slot, if it has one. The slot read
+ * set is not re-resolved (studio roles have none; their read set is recorded at commit).
+ */
+function admitStudio(d: Draft, o: OrderRecord, t: BurrowAction["t"]): void {
+  const module = o.module ?? o.spec.module;
+  const writes = o.writes ?? o.spec.writes;
+  const w = checkWrites(
+    o.botType,
+    { ...(writes !== undefined ? { writes } : {}), ...(module !== undefined ? { module } : {}) },
+    d.wb,
+  );
+  if (!w.ok) throw new IllegalAction(t, `order ${o.id}: ${w.code}: ${w.message}`);
+  const prev = d.wb.leases;
+  const slots = acquire(prev, o.slot, o.id); // keeps only `writers`
+  d.wb.leases = acquireGlobs(
+    prev.held === undefined ? slots : { ...slots, held: prev.held },
+    o.id,
+    w.globs,
+  );
+  putOrder(d, {
+    ...o,
+    ...(w.globs.length > 0 ? { writes: w.globs } : {}),
+    ...(w.module !== undefined ? { module: w.module } : {}),
   });
 }
 

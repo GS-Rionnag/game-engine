@@ -269,7 +269,10 @@ describe("read-set staleness and order.rerun", () => {
   });
 
   it(`fails and escalates on the stale commit after ${MAX_RERUNS} reruns`, () => {
-    let wb = studio();
+    // The order holds its glob lease (taken at admission, WO12.B3a): a re-start checks it.
+    let wb = studio([coder()], {
+      leases: { writers: {}, held: [{ glob: "src/game/**" as PathGlob, order: "o-code" }] },
+    });
     const start: BurrowAction = {
       t: "order.start",
       orderId: "o-code",
