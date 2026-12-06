@@ -26,7 +26,7 @@ interface HostRunOptions {
   onEvent: (event: EngineEvent) => void;
 }
 
-/** What the host needs from a running build (the engine's BuildHandle satisfies it). */
+/** What the host needs from a running build (the engine run handle satisfies it). */
 export interface HostBuild {
   submitAnswers(answers: SubmitAnswersRequest["answers"]): void;
   /** Settles when the build ends; rejects if it failed. */

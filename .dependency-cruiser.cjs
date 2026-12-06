@@ -18,13 +18,6 @@ module.exports = {
       to: NODE_CORE,
     },
     {
-      name: "player-no-node",
-      comment: "Player code runs in a sandboxed iframe and must not import Node built-ins.",
-      severity: "error",
-      from: { path: "^packages/player" },
-      to: NODE_CORE,
-    },
-    {
       name: "world-only-contracts",
       comment: "@ce/world is Node-only data tooling: it may import only @ce/contracts.",
       severity: "error",
@@ -35,7 +28,7 @@ module.exports = {
       name: "burrow-pure-layer",
       comment:
         "The pure burrow modules (types, constants, state machines, reducers, planners) import no Node core module, " +
-        "no I/O adapter, no engine shell and nothing from ../pipeline. Listed by name, so the rule also covers " +
+        "no I/O adapter, no engine shell. Listed by name, so the rule also covers " +
         "modules that don't exist yet. See docs/superpowers/work-orders/2026-12-06-m11-b2-split.md.",
       severity: "error",
       from: {
@@ -46,7 +39,6 @@ module.exports = {
         path: [
           `^(node:.*|${require("node:module").builtinModules.join("|")})$`,
           "^packages/engine/src/burrow/(engine|index|journal|watchdog|pid-ledger|memo|resources|director|checks-runner|resume)\\.ts$",
-          "^packages/engine/src/pipeline/",
         ],
       },
     },

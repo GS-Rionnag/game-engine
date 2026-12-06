@@ -1,6 +1,6 @@
 /* The dataset drawer's model (Burrow spec §5, §6 "Dataset drawer"). Pure: no React, no DOM.
-   Grouping, order and gists mirror the engine's world view (packages/engine/src/stages/world-view.ts); the renderer
-   may not import the engine, so the rules are restated here and kept in step by test/drawer-model.test.ts. */
+   Grouping, order and gists follow the dataset spec; the renderer
+   may not import the engine, so the rules live here, covered by test/drawer-model.test.ts. */
 import type { DatasetEntity, DatasetEntityType, DatasetWorld } from "@ce/contracts";
 import { type FlightPath, type Point, pointAt } from "../../components/motion/flight-path";
 import { THREAD } from "../../lib/live-build/threads";
@@ -56,7 +56,7 @@ const TYPE_LABEL: Record<DatasetEntityType, string> = {
   narrative: "Story",
 };
 
-/** Overview section and the field holding its summary text, per entity type (as world-view.ts). */
+/** Overview section and the field holding its summary text, per entity type. */
 const OVERVIEW: Record<DatasetEntityType, [string, string]> = {
   character: ["characterOverview", "characterDescription"],
   event: ["eventOverview", "summary"],
@@ -136,7 +136,7 @@ function read(e: DatasetEntity, section: string, field: string): string {
   return s && typeof s === "object" ? str((s as Record<string, unknown>)[field]) : "";
 }
 
-/** First sentence, cut on a word boundary with "…" past 160 chars (world-view.ts `gistOf`). */
+/** First sentence, cut on a word boundary with "…" past 160 chars. */
 export function gistOf(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   const end = flat.search(/[.!?](?=\s|$)/);

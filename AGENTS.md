@@ -64,7 +64,6 @@ Still planned (not installed): react-doctor (pinned, without its remote playbook
 - `npm run storybook` / `npm run build-storybook` — Storybook dev server (port 6006) / static build to `apps/desktop/storybook-static`.
 - `npm run test-storybook` — story interaction tests in headless Chromium (not part of `check` yet).
 - `npm run e2e` — packages the desktop app and runs Playwright against it with the fake Claude CLI.
-- `npm run engine -w @ce/engine -- make --prompt "..."` — run the Director stage headless; events print as JSON lines.
 - `CE_CLAUDE_PATH` points the engine at a specific `claude` (or a `.mjs` fake, see `packages/engine/test/fixtures`).
 
 ## Packages and dependency rules
@@ -72,12 +71,11 @@ Still planned (not installed): react-doctor (pinned, without its remote playbook
 | Package | Role | May import |
 |---|---|---|
 | `@ce/contracts` | zod schemas: world pack, blueprint, events, provider, IPC | nothing internal |
-| `@ce/engine` | provider adapters, pipeline, stages (Node only) | contracts |
-| `@ce/player` | PixiJS game runtime that plays a blueprint (browser) | contracts |
-| `@ce/desktop` | Electron main, preload, React renderer, sandboxed player frame | contracts, engine (main/host only), player |
+| `@ce/engine` | provider adapters, burrow orchestration (Node only) | contracts |
+| `@ce/desktop` | Electron main, preload, React renderer, sandboxed player frame | contracts, engine (main/host only) |
 
 Rules (enforced by dependency-cruiser): the engine never imports Electron; the renderer never imports
-Node APIs; the player has no Node imports. No circular dependencies. Contracts are frozen; change them deliberately and update fixtures.
+Node APIs; no circular dependencies. Contracts are frozen; change them deliberately and update fixtures.
 
 ## Working rules
 
