@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  applyMotion,
   applyTheme,
   createIpcThemeStore,
   createLocalStorageThemeStore,
+  parseMotionPref,
   parseThemeMode,
   readThemeTokens,
+  resolveReducedMotion,
   resolveTheme,
   THEME_TOKEN_NAMES,
 } from "../src/renderer/theme/themes";
@@ -128,7 +131,7 @@ describe("createIpcThemeStore", () => {
     const saved: string[] = [];
     const store = createIpcThemeStore(local(), {
       getSettings: async () => ({ theme: "system" }),
-      setSettings: async (s) => void saved.push(s.theme),
+      setSettings: async (s) => void saved.push(s.theme ?? ""),
     });
     expect(store.load()).toBe("system");
     store.save("dark");
@@ -158,5 +161,47 @@ describe("createIpcThemeStore", () => {
     expect(await store.hydrate()).toBe("dark");
     expect(() => store.save("light")).not.toThrow();
     await Promise.resolve();
+  });
+});
+
+describe("motion preference", () => {
+  it("resolves: explicit choices win, system follows the OS", () => {
+    expect(resolveReducedMotion("reduced", false)).toBe(true);
+    expect(resolveReducedMotion("full", true)).toBe(false);
+    expect(resolveReducedMotion("system", true)).toBe(true);
+    expect(resolveReducedMotion("system", false)).toBe(false);
+  });
+  it("parses unknown values as system", () => {
+    expect(parseMotionPref("full")).toBe("full");
+    expect(parseMotionPref("reduced")).toBe("reduced");
+    for (const bad of [null, undefined, "", "none", 1]) expect(parseMotionPref(bad)).toBe("system");
+  });
+  it("writes data-motion as reduced or full", () => {
+    const root = { dataset: {} as { motion?: string } };
+    applyMotion(root, true);
+    expect(root.dataset.motion).toBe("reduced");
+    applyMotion(root, false);
+    expect(root.dataset.motion).toBe("full");
+  });
+  it("the ipc store saves motion alone and hydrates it, caching locally", async () => {
+    const calls: unknown[] = [];
+    const cache = createLocalStorageThemeStore({ getItem: () => null, setItem: () => undefined });
+    const store = createIpcThemeStore(cache, {
+      getSettings: async () => ({ theme: "dark", motion: "full" }),
+      setSettings: async (s) => void calls.push(s),
+    });
+    store.saveMotion("reduced");
+    expect(calls).toEqual([{ motion: "reduced" }]);
+    expect(await store.hydrateMotion()).toBe("full");
+  });
+  it("the local store round-trips motion and defaults to system", () => {
+    const map = new Map<string, string>();
+    const store = createLocalStorageThemeStore({
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => void map.set(k, v),
+    });
+    expect(store.loadMotion()).toBe("system");
+    store.saveMotion("reduced");
+    expect(store.loadMotion()).toBe("reduced");
   });
 });

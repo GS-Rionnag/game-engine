@@ -90,5 +90,12 @@ export const GetPassageResponse = z.object({
 });
 export type GetPassageResponse = z.infer<typeof GetPassageResponse>;
 
-export const Settings = z.object({ theme: z.enum(["system", "light", "dark"]) });
+export const MotionPreference = z.enum(["system", "full", "reduced"]);
+export type MotionPreference = z.infer<typeof MotionPreference>;
+
+export const Settings = z.object({
+  theme: z.enum(["system", "light", "dark"]),
+  /** Additive: files written before this setting existed read as "system". */
+  motion: MotionPreference.default("system"),
+});
 export type Settings = z.infer<typeof Settings>;

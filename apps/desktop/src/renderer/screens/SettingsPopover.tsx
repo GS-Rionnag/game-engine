@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../components/Button";
+import { MotionToggle } from "../theme/MotionToggle";
 import { ThemeToggle } from "../theme/ThemeToggle";
 
 function GearIcon() {
@@ -22,6 +23,18 @@ export function SettingsPopover() {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+  const panel = useRef<HTMLElement>(null);
+  const wasOpen = useRef(false);
+
+  // Focus moves into the panel on open (first control) and back to the trigger on close, however it closed.
+  useEffect(() => {
+    if (open) {
+      panel.current?.querySelector<HTMLElement>("input:checked, input, button")?.focus();
+    } else if (wasOpen.current) {
+      trigger.current?.focus();
+    }
+    wasOpen.current = open;
+  }, [open]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -29,10 +42,7 @@ export function SettingsPopover() {
         e.preventDefault();
         setOpen((o) => !o);
       } else if (e.key === "Escape") {
-        setOpen((o) => {
-          if (o) trigger.current?.focus();
-          return false;
-        });
+        setOpen(false);
       }
     };
     const onPointer = (e: PointerEvent) => {
@@ -63,14 +73,17 @@ export function SettingsPopover() {
       </Button>
       {open && (
         <section
+          ref={panel}
           id={panelId}
           aria-label="Settings"
           data-testid="settings-panel"
-          className="absolute top-full right-0 z-40 mt-2 w-64 origin-top-right rounded-lg border border-line-soft bg-surface-raised p-4 shadow-2"
+          className="absolute top-full right-0 z-40 mt-2 w-72 origin-top-right rounded-lg border border-line-soft bg-surface-raised p-4 shadow-2"
         >
           <h2 className="m-0 mb-2.5 font-text text-read font-medium text-text">Appearance</h2>
           <ThemeToggle />
           <p className="m-0 mt-2.5 text-ui-sm text-muted">System follows your operating system.</p>
+          <h2 className="m-0 mt-4 mb-2.5 font-text text-read font-medium text-text">Motion</h2>
+          <MotionToggle />
         </section>
       )}
     </div>

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { easeOutStrong, lerpPoint, MOVE_MS, tweenStep } from "../src/view/motion";
+import {
+  easeOutStrong,
+  lerpPoint,
+  MOVE_MS,
+  prefersReducedMotion,
+  setReducedMotionOverride,
+  tweenStep,
+} from "../src/view/motion";
 
 describe("easeOutStrong", () => {
   it("runs from 0 to 1 and is front-loaded", () => {
@@ -33,5 +40,16 @@ describe("tweenStep", () => {
 describe("lerpPoint", () => {
   it("interpolates both axes", () => {
     expect(lerpPoint({ x: 0, y: 10 }, { x: 10, y: 20 }, 0.5)).toEqual({ x: 5, y: 15 });
+  });
+});
+
+describe("reduced-motion override", () => {
+  it("the host setting wins over the OS query, and undefined clears it", () => {
+    setReducedMotionOverride(true);
+    expect(prefersReducedMotion()).toBe(true);
+    setReducedMotionOverride(false);
+    expect(prefersReducedMotion()).toBe(false);
+    setReducedMotionOverride(undefined);
+    expect(prefersReducedMotion()).toBe(false); // no matchMedia in node
   });
 });

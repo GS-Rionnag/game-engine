@@ -19,6 +19,8 @@ export interface FactView extends SelectedFact {
   state: QuoteState;
   /** Keys of the placed elements that rest on this fact. */
   usedBy: string[];
+  /** Keys of the pencilled (drafted, not yet inked) elements that rest on it. */
+  pencilledBy: string[];
   /** The open canon issue's words, when the fact is at issue. */
   issue?: string;
 }
@@ -45,8 +47,15 @@ export interface ThreadSpec {
   footnote: number;
   dashed: boolean;
   issue: boolean;
-  /** Seq of the patch that tied it (draw order). */
+  /** Seq of the step that drew it (draw order): the draft or sketch for a pencil thread, else the patch. */
   seq: number;
+  /**
+   * Drawn in pencil: the Designer's plan (or its sketch) rests on the fact, the Builder has not inked the piece yet.
+   * When it does, the same thread is inked over (same id).
+   */
+  pencil: boolean;
+  /** Ends at the Designer's sketch of the element (the board's sketch tray), not at a piece on the plan. */
+  sketch: boolean;
 }
 
 export interface LiveView {
@@ -114,9 +123,31 @@ export function viewAt(model: LiveModel, cursor = Number.POSITIVE_INFINITY): Liv
   const threads: ThreadSpec[] = [];
   let tied = 0;
   let loose = 0;
+  const shownKeys = new Set(elements.map((e) => e.key));
+  // Before its plan lands, the Designer's sketch of a place, person or thing is tied in pencil to its quote.
+  const notes = model.notes.filter((n) => n.seq <= cursor);
+  for (const n of notes) {
+    if (n.stage !== "designer") continue;
+    const kind = n.kind === "place" ? "room" : n.kind;
+    if (kind !== "room" && kind !== "cast" && kind !== "object") continue;
+    const key = `${kind}:${n.factId}`;
+    const footnote = footnoteOf.get(n.factId);
+    if (shownKeys.has(key) || footnote === undefined) continue;
+    threads.push({
+      id: `${key}~${n.factId}`,
+      elementKey: key,
+      factId: n.factId,
+      footnote,
+      dashed: false,
+      issue: false,
+      seq: n.seq,
+      pencil: true,
+      sketch: true,
+    });
+  }
   for (const e of elements) {
-    if (e.phase !== "placed") continue;
-    if (PIECES.has(e.kind)) {
+    const pencil = e.phase === "draft";
+    if (!pencil && PIECES.has(e.kind)) {
       if (e.restsOn.length > 0) tied++;
       else loose++;
     }
@@ -128,22 +159,25 @@ export function viewAt(model: LiveModel, cursor = Number.POSITIVE_INFINITY): Liv
         elementKey: e.key,
         factId,
         footnote,
-        dashed: e.invented,
-        issue: e.issue !== null,
-        seq: e.placedSeq ?? 0,
+        dashed: !pencil && e.invented,
+        issue: !pencil && e.issue !== null,
+        seq: (pencil ? e.draftSeq : e.placedSeq) ?? 0,
+        pencil,
+        sketch: false,
       });
     }
   }
 
   const factViews: FactView[] = facts.map((f) => {
-    const usedBy = threads.filter((t) => t.factId === f.factId).map((t) => t.elementKey);
+    const mine = threads.filter((t) => t.factId === f.factId);
+    const usedBy = mine.filter((t) => !t.pencil).map((t) => t.elementKey);
+    const pencilledBy = mine.filter((t) => t.pencil && !t.sketch).map((t) => t.elementKey);
     const issue = open.find((i) => i.factIds.includes(f.factId));
     const state: QuoteState = issue ? "issue" : usedBy.length > 0 ? "tied" : "untied";
-    return { ...f, usedBy, state, issue: issue?.message };
+    return { ...f, usedBy, pencilledBy, state, issue: issue?.message };
   });
 
   const picked = new Set(facts.map((f) => f.factId));
-  const notes = model.notes.filter((n) => n.seq <= cursor);
   return {
     cursor,
     facts: factViews,
@@ -170,7 +204,6 @@ export function bookSignature(view: LiveView): string {
       .join("|"),
     view.focus?.factIds.filter((id) => shown.has(id)).join(",") ?? "",
     view.considered.map((n) => n.factId).join(","),
-    view.threads.at(-1)?.id ?? "",
   ].join("#");
 }
 

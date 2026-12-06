@@ -29,5 +29,6 @@ export interface CeApi {
   /** A source passage with surrounding text, clamped to its chapter (for quote cards). */
   getPassage(request: GetPassageRequest): Promise<GetPassageResponse>;
   getSettings(): Promise<Settings>;
-  setSettings(settings: Settings): Promise<Settings>;
+  /** Partial: only the given fields change (theme and motion are saved independently). */
+  setSettings(settings: Partial<Settings>): Promise<Settings>;
 }

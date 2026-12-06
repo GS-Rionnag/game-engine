@@ -119,9 +119,10 @@ export interface LiveModel {
   issues: IssueEntry[];
   checks: CheckEntry[];
   /**
-   * Seqs of the events that are a paced visual step, ascending (DESIGN.md 4.2 presentation queue): picks, the
-   * Designer's plan and each board piece. Verdicts (checks, canon issues) and dialogue ride along with the cursor,
-   * so a stage's burst of pieces is paced rather than flushed by the verdicts that follow it.
+   * Seqs of the events that are a paced visual step, ascending (DESIGN.md 4.2 presentation queue): picks, each
+   * piece of the Designer's plan (fractional steps just before its event, see `draftFromDesigner`) and each board
+   * piece. Verdicts (checks, canon issues) and dialogue ride along with the cursor, so a stage's burst of pieces is
+   * paced rather than flushed by the verdicts that follow it.
    */
   steps: number[];
   lastSeq: number;
@@ -202,14 +203,26 @@ const withStep = (steps: number[], seq: number) =>
     ? [...steps, seq].sort((a, b) => a - b)
     : [...steps, seq];
 
-/** The Designer's plan, drafted in pencil on the board until the Builder inks each piece. */
+/**
+ * The Designer's plan, drafted in pencil on the board until the Builder inks each piece. The plan arrives in one
+ * event, but it is drawn one piece at a time (rooms, objects, cast, clues), each with its pencil threads: every
+ * piece gets its own step between the previous event and this one (`seq - 1 < step <= seq`), so presentation can
+ * pace them like the Builder's patches while the model still holds the whole plan at `seq`.
+ */
 function draftFromDesigner(model: LiveModel, output: unknown, seq: number): LiveModel {
   const parsed = DesignerOutput.safeParse(output);
   if (!parsed.success) return model;
   const plan = parsed.data;
+  const count =
+    plan.rooms.length + plan.objects.length + plan.cast.length + plan.mystery.clues.length;
   let m = model;
+  let steps = model.steps;
+  let i = 0;
   const put = (key: string, patch: Partial<BoardElement> & Pick<BoardElement, "kind" | "id">) => {
-    m = { ...m, elements: upsert(m, key, { ...patch, draftSeq: seq }) };
+    i++;
+    const step = i === count ? seq : seq - 1 + i / count;
+    steps = withStep(steps, step);
+    m = { ...m, elements: upsert(m, key, { ...patch, draftSeq: step }) };
   };
   for (const r of plan.rooms)
     put(elementKey("room", r.placeId), {
@@ -250,7 +263,7 @@ function draftFromDesigner(model: LiveModel, output: unknown, seq: number): Live
       provenance: clue.provenance,
     });
   }
-  return { ...m, steps: withStep(m.steps, seq) };
+  return { ...m, steps: count === 0 ? withStep(steps, seq) : steps };
 }
 
 /** One `blueprint.patched`: the piece is inked (or removed). Fields come from `element` and the patched `value`. */

@@ -1,32 +1,54 @@
 import type { Blueprint } from "@ce/contracts";
-import { useEffect, useRef, useState } from "react";
-import { PLAYER_FRAME_URL } from "../shared/player-protocol";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { type FactQuote, PLAYER_FRAME_URL } from "../shared/player-protocol";
+import { factQuotes } from "./lib/fact-quotes";
 import { connectPlayerFrame, type PlayerFrameConnection } from "./player-frame-client";
 import { useOptionalTheme } from "./theme/ThemeProvider";
+import { useMotionReduced } from "./theme/use-motion-reduced";
 
 export type PlayerState = "connecting" | "ready" | "loaded" | "error";
 
-/** Hosts the sandboxed ce-player frame: handshake, load the blueprint, unload on unmount. */
+/** The book lines behind the blueprint's cited facts; empty when the world is unavailable. */
+async function loadQuotes(bp: Blueprint): Promise<Record<string, FactQuote>> {
+  try {
+    return factQuotes(bp, await window.ce.getWorld(bp.meta.worldId));
+  } catch {
+    return {};
+  }
+}
+
+/** Asks the app's Settings popover to open, the same way Ctrl+, pressed in the app would. */
+function openSettings() {
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
+}
+
+/**
+ * Hosts the sandboxed ce-player frame: handshake, load the blueprint (with the book lines its
+ * dialogue cites), unload on unmount. It fills its parent: the game scales inside the frame.
+ */
 export function PlayerFrame({
   blueprint,
   onState,
-  onClueGained,
 }: {
   blueprint: Blueprint;
   onState?: (state: PlayerState) => void;
-  /** The player picked up a clue; `text` is its notice. */
-  onClueGained?: (clue: { clueId: string; text: string }) => void;
 }) {
   const connection = useRef<PlayerFrameConnection | null>(null);
   const blueprintRef = useRef(blueprint);
   blueprintRef.current = blueprint;
   const onStateRef = useRef(onState);
   onStateRef.current = onState;
-  const onClueRef = useRef(onClueGained);
-  onClueRef.current = onClueGained;
+  // Fetched once per blueprint, while the frame loads; `load` waits for it.
+  const quotes = useMemo(() => loadQuotes(blueprint), [blueprint]);
+  const quotesRef = useRef(quotes);
+  quotesRef.current = quotes;
   const theme = useOptionalTheme();
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  // The app's effective motion setting (Settings > Motion; "System" follows the OS).
+  const reducedMotion = useMotionReduced();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<PlayerState>("connecting");
 
@@ -43,13 +65,18 @@ export function PlayerFrame({
   function postTheme() {
     const t = themeRef.current;
     if (!t) return;
-    connection.current?.post({ kind: "theme", tokens: t.getTokens(), mode: t.resolved });
+    connection.current?.post({
+      kind: "theme",
+      tokens: t.getTokens(),
+      mode: t.resolved,
+      reducedMotion: reducedMotionRef.current,
+    });
   }
 
-  // Every theme change (including the OS flipping in "system" mode) reaches the running game.
+  // Every theme or motion change (including the OS flipping in "system" mode) reaches the running game.
   const resolved = theme?.resolved;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `resolved` is the trigger; postTheme reads refs.
-  useEffect(postTheme, [resolved]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `resolved` and `reducedMotion` are the triggers; postTheme reads refs.
+  useEffect(postTheme, [resolved, reducedMotion]);
 
   function report(next: PlayerState) {
     setState(next);
@@ -60,13 +87,16 @@ export function PlayerFrame({
     connection.current?.close();
     setError(null);
     report("connecting");
-    connection.current = connectPlayerFrame(event.currentTarget, (message) => {
+    const current: PlayerFrameConnection = connectPlayerFrame(event.currentTarget, (message) => {
       switch (message.kind) {
         case "ready":
           report("ready");
           // Before `load`, so the first frame is already themed.
           postTheme();
-          connection.current?.post({ kind: "load", blueprint: blueprintRef.current });
+          void quotesRef.current.then((found) => {
+            if (connection.current !== current) return;
+            current.post({ kind: "load", blueprint: blueprintRef.current, quotes: found });
+          });
           return;
         case "loaded":
           report("loaded");
@@ -75,24 +105,27 @@ export function PlayerFrame({
           setError(message.message);
           report("error");
           return;
-        case "clue-gained":
-          onClueRef.current?.({ clueId: message.clueId, text: message.text });
+        case "open-settings":
+          openSettings();
           return;
+        // The game shows its own "Added to notebook" toast; the shell adds none.
+        case "clue-gained":
         case "state":
           return;
       }
     });
+    connection.current = current;
   }
 
   return (
-    <div data-testid="player-wrapper" data-state={state}>
+    <div data-testid="player-wrapper" data-state={state} className="flex h-full min-h-0 flex-col">
       <iframe
         title="Game preview"
         data-testid="player-frame"
         sandbox="allow-scripts"
         allow=""
         src={PLAYER_FRAME_URL}
-        className="block aspect-[4/3] w-full rounded-lg border border-line-soft bg-board-well"
+        className="block min-h-0 w-full flex-1 rounded-lg border border-line-soft bg-board-well"
         onLoad={onFrameLoad}
       />
       {error && (

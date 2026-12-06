@@ -33,6 +33,13 @@ describe("ParentToFrame", () => {
     }
   });
 
+  it("accepts a theme message with or without reducedMotion, rejects a non-boolean", () => {
+    const base = { kind: "theme", tokens: {}, mode: "dark" };
+    expect(ParentToFrame.safeParse(base).success).toBe(true);
+    expect(ParentToFrame.safeParse({ ...base, reducedMotion: true }).success).toBe(true);
+    expect(ParentToFrame.safeParse({ ...base, reducedMotion: "yes" }).success).toBe(false);
+  });
+
   it.each([{ kind: "unload" }, { kind: "state" }])("accepts %o", (value) => {
     expect(ParentToFrame.safeParse(value).success).toBe(true);
   });
@@ -98,5 +105,32 @@ describe("theme and clue-gained messages", () => {
     expect(
       FrameToParent.safeParse({ kind: "clue-gained", clueId: "c1", text: "t", x: 1 }).success,
     ).toBe(false);
+  });
+});
+
+describe("quotes and open-settings messages", () => {
+  const quotes = {
+
+      quote: "I wish you wouldn't squeeze so.",
+      chapter: 11,
+
+    },
+
+  };
+  const load = (q: unknown) =>
+    ParentToFrame.safeParse({ kind: "load", blueprint: tinyBlueprint, quotes: q });
+  it("accepts a load carrying a quotes map (optional chapterTitle)", () => {
+    expect(load(quotes).success).toBe(true);
+  });
+  it.each([
+    ["a quote with no chapter", { "char.a": { quote: "x" } }],
+    ["a non-integer chapter", { "char.a": { quote: "x", chapter: 1.5 } }],
+    ["an extra key", { "char.a": { quote: "x", chapter: 1, html: "<b>" } }],
+  ])("rejects quotes with %s", (_name, bad) => {
+    expect(load(bad).success).toBe(false);
+  });
+  it("accepts open-settings frame->parent and rejects extra keys", () => {
+    expect(FrameToParent.safeParse({ kind: "open-settings" }).success).toBe(true);
+    expect(FrameToParent.safeParse({ kind: "open-settings", x: 1 }).success).toBe(false);
   });
 });

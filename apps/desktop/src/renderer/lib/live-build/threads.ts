@@ -31,6 +31,9 @@ export const THREAD = {
   /** A quote scrolled out of view attaches here: inside the top edge, and above the bottom fade. */
   edgeTop: 6,
   edgeBottom: 30,
+  /** Those quotes attach along the edge in book order, this far apart at most, within this band. */
+  edgeStep: 7,
+  edgeBand: 56,
   /** How far the curve eases out of the edge and into the element (the mockup's 90 / 120 px). */
   easeOut: 90,
   easeIn: 120,
@@ -65,6 +68,34 @@ export function threadStart(
   return { x, y, leadX: leadX < x - 4 ? leadX : null, edge: null };
 }
 
+/**
+ * Quotes scrolled out of view attach along the book pane's edge in book order (`order`: the quote's top), not all
+ * at one point: above the pane, the furthest quote attaches at the very top and nearer ones just below it; below the
+ * pane, the nearest attaches highest. Returns each quote's start y by `key`.
+ */
+export function edgeSlots(
+  quotes: readonly { key: string; edge: "top" | "bottom"; order: number }[],
+  pane: { top: number; bottom: number },
+): Map<string, number> {
+  const out = new Map<string, number>();
+  const band = Math.min(THREAD.edgeBand, Math.max(0, (pane.bottom - pane.top) * 0.2));
+  for (const edge of ["top", "bottom"] as const) {
+    const seen = new Map<string, number>();
+    for (const q of quotes) if (q.edge === edge && !seen.has(q.key)) seen.set(q.key, q.order);
+    const sorted = [...seen.entries()].sort((a, b) => a[1] - b[1]);
+    const n = sorted.length;
+    const step = n > 1 ? Math.min(THREAD.edgeStep, band / (n - 1)) : 0;
+    sorted.forEach(([key], i) => {
+      const y =
+        edge === "top"
+          ? pane.top + THREAD.edgeTop + i * step
+          : pane.bottom - THREAD.edgeBottom - (n - 1 - i) * step;
+      out.set(key, Math.round(y * 10) / 10);
+    });
+  }
+  return out;
+}
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
@@ -88,22 +119,28 @@ export function drawDuration(from: Point, to: Point): number {
   return Math.round(Math.min(900, Math.max(500, d * 0.9)));
 }
 
-/** Knot offsets from the element's anchor, in screen px, by element kind (the key's prefix). */
+/**
+ * Knot offsets from the element's anchor, in screen px, by element kind (the key's prefix): on the rim of a 38 px
+ * token or a 30 px object, up-left; on a clue's ring; beside the speech mark above a speaker.
+ */
 const KNOT_AT: Record<string, Point> = {
   room: { x: 0, y: 14 },
-  cast: { x: -12, y: -12 },
-  object: { x: -12, y: -12 },
-  clue: { x: -15, y: -15 },
-  dialogue: { x: -16, y: -20 },
+  cast: { x: -15, y: -15 },
+  object: { x: -15, y: -15 },
+  clue: { x: -20, y: -20 },
+  dialogue: { x: -14, y: -33 },
 };
 const KNOT_STEP = 16;
 /** Knots fan out this far at most; further ones stack on the last (a room can rest on many facts). */
 const KNOT_FAN = 3;
 
-/** Where a thread's knot sits: beside the piece (up-left, as in the mockup), one knot width left per extra fact. */
-export function knotPoint(anchor: Point, elementKey: string, index: number): Point {
+/**
+ * Where a thread's knot sits: beside the piece (up-left, as in the mockup), one knot width left per extra fact.
+ * `exact`: the anchor is already where the knot goes (a sketch's left edge).
+ */
+export function knotPoint(anchor: Point, elementKey: string, index: number, exact = false): Point {
   const kind = elementKey.slice(0, elementKey.indexOf(":"));
-  const off = KNOT_AT[kind] ?? { x: -12, y: -12 };
+  const off = exact ? { x: 0, y: 0 } : (KNOT_AT[kind] ?? { x: -15, y: -15 });
   return { x: anchor.x + off.x - Math.min(index, KNOT_FAN) * KNOT_STEP, y: anchor.y + off.y };
 }
 

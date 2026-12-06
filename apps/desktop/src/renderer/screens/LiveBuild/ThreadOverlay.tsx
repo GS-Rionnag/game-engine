@@ -1,6 +1,6 @@
 import { type CSSProperties, memo, useEffect, useId, useLayoutEffect, useRef } from "react";
-import { useMotionReduced } from "../../components/Toast/use-motion-reduced";
 import type { ThreadSpec } from "../../lib/live-build/view";
+import { useMotionReduced } from "../../theme/use-motion-reduced";
 import { useAnchorRegistry } from "./anchors";
 import { ThreadController } from "./thread-controller";
 
@@ -88,7 +88,12 @@ export const ThreadOverlay = memo(function ThreadOverlay({
       data-thread-overlay
       data-testid="thread-overlay"
       className="lb-threads pointer-events-none absolute inset-0 z-[5] size-full overflow-hidden"
-      style={{ "--lb-thread-fade": `url(#${fadeId})` } as CSSProperties}
+      style={
+        {
+          "--lb-thread-fade": `url(#${fadeId})`,
+          "--lb-pencil-fade": `url(#${fadeId}p)`,
+        } as CSSProperties
+      }
     >
       <defs>
         {/* A thread from a quote scrolled out of view fades in from the pane edge. */}
@@ -96,10 +101,15 @@ export const ThreadOverlay = memo(function ThreadOverlay({
           <stop offset={0} className="lb-thread-fade-stop" stopOpacity={0} />
           <stop offset={0.45} className="lb-thread-fade-stop" stopOpacity={1} />
         </linearGradient>
+        <linearGradient id={`${fadeId}p`} x1={0} x2={1} y1={0} y2={0}>
+          <stop offset={0} className="lb-pencil-fade-stop" stopOpacity={0} />
+          <stop offset={0.45} className="lb-pencil-fade-stop" stopOpacity={1} />
+        </linearGradient>
       </defs>
       {threads.map((t) => {
         const issue = t.issue ? (issues.get(t.elementKey) ?? "warning") : null;
-        const look = issue ?? (t.dashed ? "invented" : "tied");
+        // Pencil: the Designer's plan rests on the quote; the Builder inks it (same thread, new look).
+        const look = issue ?? (t.pencil ? "pencil" : t.dashed ? "invented" : "tied");
         return (
           <g
             key={t.id}
@@ -110,7 +120,11 @@ export const ThreadOverlay = memo(function ThreadOverlay({
             data-look={look}
             data-off=""
           >
-            <path className="lb-thread-path" pathLength={look === "tied" ? 1 : undefined} />
+            <path className="lb-thread-under" />
+            <path
+              className="lb-thread-path"
+              pathLength={look === "tied" || look === "pencil" ? 1 : undefined}
+            />
             <circle className="lb-thread-dot" r={2.6} />
             <g className="lb-knot">
               <g className="lb-knot-land">

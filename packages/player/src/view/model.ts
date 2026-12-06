@@ -116,31 +116,55 @@ export function interactHint(state: GameState): string | null {
 export interface EndingView {
   won: boolean;
   title: string;
-  /** Who it was and why, in a sentence or two. */
+  /** On a win, or once a loss is revealed: who it was and why. Never names them before that. */
   detail: string;
+  /** Present on a win, or on a loss only after the player asked to see the answer. */
   culprit?: Suspect;
   /** Whom the player accused, on a loss. */
   accused?: { name: string; initial: string };
   clueCount: number;
+  /** On a loss: how many of the case's clues were not found (a count, never which). */
+  missedClues?: number;
+  /** A wrong accusation that can be taken back: keep investigating or reveal the answer. */
+  canResume: boolean;
+  /** The player opted in to seeing the answer after losing. */
+  revealed: boolean;
 }
 
-/** The win/lose screen. `accusedId` is whom the player last accused (the core doesn't keep it). */
-export function endingView(state: GameState, accusedId?: string): EndingView | null {
+/**
+ * The win/lose screen. `accusedId` is whom the player last accused (the core doesn't keep it).
+ * A loss says only that the accusation was wrong until `revealed` is set.
+ */
+export function endingView(
+  state: GameState,
+  accusedId?: string,
+  revealed = false,
+): EndingView | null {
   if (state.outcome === "playing") return null;
   const bp = state.blueprint;
   const won = state.outcome === "won";
+  const showAnswer = won || revealed;
   const view: EndingView = {
     won,
     title: won ? "Case closed." : "That's not who did it.",
     detail: "",
     clueCount: state.clues.length,
+    canResume: !won && !revealed && bp.gameType === "mystery",
+    revealed: !won && revealed,
   };
   if (bp.gameType === "mystery") {
     const id = bp.mystery.culprit;
     const name = nameIn(bp, id);
-    view.culprit = { characterId: id, name, initial: castInitialOf(state, id) };
-    view.detail =
-      `${won ? "" : "It was "}${name}${won ? " did it." : "."} ${bp.mystery.motive}`.trim();
+    if (showAnswer) {
+      view.culprit = { characterId: id, name, initial: castInitialOf(state, id) };
+      view.detail =
+        `${won ? "" : "It was "}${name}${won ? " did it." : "."} ${bp.mystery.motive}`.trim();
+    } else {
+      view.detail = "That accusation didn't hold up. The case is still open.";
+    }
+    if (!won) {
+      view.missedClues = bp.mystery.clues.filter((c) => !state.clues.includes(c.id)).length;
+    }
   } else if (!won) {
     view.detail = "Not this time.";
   }

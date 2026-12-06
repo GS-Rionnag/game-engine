@@ -9,15 +9,15 @@ const tmp = () => mkdtemp(path.join(os.tmpdir(), "ce-settings-"));
 describe("settings store", () => {
   it("defaults to the system theme when no file exists", async () => {
     const store = createSettingsStore(path.join(await tmp(), "settings.json"));
-    expect(await store.get()).toEqual({ theme: "system" });
+    expect(await store.get()).toEqual({ theme: "system", motion: "system" });
   });
   it("persists, validates, and leaves no temp files", async () => {
     const dir = await tmp();
     const file = path.join(dir, "settings.json");
     const store = createSettingsStore(file);
-    expect(await store.set({ theme: "dark" })).toEqual({ theme: "dark" });
-    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ theme: "dark" });
-    expect(await createSettingsStore(file).get()).toEqual({ theme: "dark" });
+    expect(await store.set({ theme: "dark" })).toEqual({ theme: "dark", motion: "system" });
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ theme: "dark", motion: "system" });
+    expect(await createSettingsStore(file).get()).toEqual({ theme: "dark", motion: "system" });
     expect(await readdir(dir)).toEqual(["settings.json"]);
   });
   it("rejects invalid settings without changing the stored value", async () => {
@@ -25,12 +25,21 @@ describe("settings store", () => {
     await store.set({ theme: "light" });
     await expect(store.set({ theme: "purple" })).rejects.toThrow();
     await expect(store.set(null)).rejects.toThrow();
-    expect(await store.get()).toEqual({ theme: "light" });
+    expect(await store.get()).toEqual({ theme: "light", motion: "system" });
+  });
+  it("updates one field and keeps the other; an old file without motion reads as system", async () => {
+    const file = path.join(await tmp(), "settings.json");
+    await writeFile(file, JSON.stringify({ theme: "dark" }));
+    const store = createSettingsStore(file);
+    expect(await store.get()).toEqual({ theme: "dark", motion: "system" });
+    expect(await store.set({ motion: "full" })).toEqual({ theme: "dark", motion: "full" });
+    expect(await store.set({ theme: "light" })).toEqual({ theme: "light", motion: "full" });
+    await expect(store.set({ motion: "slow" })).rejects.toThrow();
   });
   it("falls back to defaults for a corrupt file", async () => {
     const file = path.join(await tmp(), "settings.json");
     await writeFile(file, "{not json");
-    expect(await createSettingsStore(file).get()).toEqual({ theme: "system" });
+    expect(await createSettingsStore(file).get()).toEqual({ theme: "system", motion: "system" });
   });
   it("notifies subscribers on change", async () => {
     const store = createSettingsStore(path.join(await tmp(), "settings.json"));
@@ -42,6 +51,6 @@ describe("settings store", () => {
   it("serialises overlapping writes so the last call wins", async () => {
     const store = createSettingsStore(path.join(await tmp(), "settings.json"));
     await Promise.all([store.set({ theme: "dark" }), store.set({ theme: "light" })]);
-    expect(await store.get()).toEqual({ theme: "light" });
+    expect(await store.get()).toEqual({ theme: "light", motion: "system" });
   });
 });

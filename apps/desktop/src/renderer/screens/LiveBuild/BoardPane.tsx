@@ -1,29 +1,55 @@
 import { AnimatePresence, motion } from "motion/react";
-import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { TAMSIN_CREW } from "../../components/CrewCard";
-import { useMotionReduced } from "../../components/Toast/use-motion-reduced";
 import {
-  type BoardLayout,
+  memo,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { TAMSIN_CREW } from "../../components/CrewCard";
+import {
   boardLabel,
   castInitials,
-  fitViewBox,
+  fitPlan,
   type LabelItem,
   layoutBoard,
   type PlacedLabel,
   type Point,
   placeLabels,
+  type Rect,
+  roomLoad,
+  type SpreadItem,
+  spreadPieces,
 } from "../../lib/live-build/layout";
-import type { FocusNote } from "../../lib/live-build/model";
+import type { BoardElement, FocusNote } from "../../lib/live-build/model";
+import type { ThreadHover } from "../../lib/live-build/threads";
 import type { ElementView, LiveView } from "../../lib/live-build/view";
-import { useAnchorRegistry } from "./anchors";
+import { useMotionReduced } from "../../theme/use-motion-reduced";
+import { type AnchorRegistry, useAnchorRegistry } from "./anchors";
 import { nameOf, type WorldNames } from "./book-source";
 
-/** Plan units per tile. */
-const T = 32;
 const SPRING_DEFAULT = { type: "spring", visualDuration: 0.35, bounce: 0 } as const;
+
+/** Piece sizes on screen, in px (the mockup's 40 px tokens, a little smaller to seat a busy court). */
+const TOKEN_R = 19;
+const OBJECT_HALF = 15;
+const CLUE_R = 26;
+/** Board names: 11.5 px Schibsted Grotesk 500 (DESIGN.md 2: never under 11 px). */
+const LABEL_FONT = 11.5;
+const ROOM_LABEL_FONT = 11.5;
+/** Clear of the pane's own controls: "Show all threads" above, the checks and tally below. */
+const MARGIN = { top: 48, bottom: 52, side: 26 } as const;
 
 interface BoardPaneProps {
   view: LiveView;
+  /**
+   * Every element the build has planned so far, shown or not yet (the model, not the presentation): the plan is laid
+   * out once from these, so pieces landing one by one never make the rooms or their neighbours move.
+   */
+  plan: readonly BoardElement[];
   names: WorldNames;
   /** Stage whose hand is on the board (designer, writer, builder); null hides the hand. */
   handStage: "designer" | "writer" | "builder" | null;
@@ -45,7 +71,7 @@ interface BoardPaneProps {
  */
 type Motion = "still" | "xfade" | "play";
 
-/** Board labels are 9.5 px Schibsted Grotesk 500; measured once per string. */
+/** Board names are measured once per string, in the board's label font. */
 function useLabelMeasure(): (text: string) => number {
   return useMemo(() => {
     const cache = new Map<string, number>();
@@ -53,14 +79,14 @@ function useLabelMeasure(): (text: string) => number {
     try {
       ctx = document.createElement("canvas").getContext("2d");
       const family = getComputedStyle(document.documentElement).getPropertyValue("--font-ui");
-      if (ctx) ctx.font = `500 9.5px ${family.trim() || "sans-serif"}`;
+      if (ctx) ctx.font = `500 ${LABEL_FONT}px ${family.trim() || "sans-serif"}`;
     } catch {
       ctx = null;
     }
     return (text: string) => {
       let w = cache.get(text);
       if (w === undefined) {
-        w = ctx ? ctx.measureText(text).width : text.length * 5.3;
+        w = ctx ? ctx.measureText(text).width : text.length * 6.4;
         cache.set(text, w);
       }
       return w;
@@ -68,7 +94,17 @@ function useLabelMeasure(): (text: string) => number {
   }, []);
 }
 
-const label = (e: ElementView, names: WorldNames) => e.name ?? nameOf(names, e.id);
+const label = (e: BoardElement, names: WorldNames) => e.name ?? nameOf(names, e.id);
+
+/** The hover the panes share (a quote or a piece pointed at or focused). */
+function useThreadHover(registry: AnchorRegistry | null): ThreadHover {
+  return useSyncExternalStore(
+    registry ? registry.subscribeHover : noopSubscribe,
+    registry ? registry.hover : nullHover,
+  );
+}
+const noopSubscribe = () => () => {};
+const nullHover = () => null;
 
 function Lattice() {
   return (
@@ -86,102 +122,136 @@ function Lattice() {
   );
 }
 
-function Room({
-  e,
-  layout,
-  names,
-  k,
-  motion,
-}: {
-  e: ElementView;
-  layout: BoardLayout;
-  names: WorldNames;
-  /** Screen-constant size factor (1 / plan scale, clamped). */
-  k: number;
-  motion: Motion;
-}) {
-  const r = layout.rooms.get(e.key);
-  if (!r) return null;
-  const [x, y, w, h] = [r.x * T, r.y * T, r.w * T, r.h * T];
-  const anchor = layout.points.get(e.key);
-  const doors = layout.doors.filter((d) => d.roomKey === e.key);
-  const common = {
-    "data-board-anchor": e.key,
-    "data-anchor-x": anchor ? anchor.x * T : undefined,
-    "data-anchor-y": anchor ? anchor.y * T : undefined,
-    "data-kind": "room",
-    "data-motion": motion,
-  };
-  if (e.phase === "draft")
-    return (
-      <g {...common} data-phase="draft" className="lb-fade">
-        <rect x={x} y={y} width={w} height={h} rx={12} className="lb-pencil" />
-        <text
-          x={x + 10 * k}
-          y={y + 18 * k}
-          className="lb-room-label"
-          style={{ fontSize: 10.5 * k }}
-        >
-          {label(e, names)}
-        </text>
-      </g>
-    );
-  return (
-    <g {...common} data-phase="placed">
-      <rect className="lb-pop" x={x} y={y} width={w} height={h} rx={12} fill="url(#lb-tile)" />
-      <rect className="lb-wall lb-draw" x={x} y={y} width={w} height={h} rx={12} pathLength={1} />
-      {doors.map((d) => {
-        const horizontal = d.side === "north" || d.side === "south";
-        const half = T * 0.45;
-        return (
-          <line
-            key={`${d.side}${d.x}${d.y}`}
-            className="lb-door lb-fade"
-            x1={d.x * T - (horizontal ? half : 0)}
-            y1={d.y * T - (horizontal ? 0 : half)}
-            x2={d.x * T + (horizontal ? half : 0)}
-            y2={d.y * T + (horizontal ? 0 : half)}
-          />
-        );
-      })}
-      <text
-        x={x + 10 * k}
-        y={y + 18 * k}
-        className="lb-room-label lb-fade"
-        style={{ fontSize: 10.5 * k }}
-      >
-        {label(e, names)}
-      </text>
-    </g>
-  );
+/** The plan in pane pixels: rooms, piece centres (spread apart), doors and corridors. */
+interface PanePlan {
+  rooms: Map<string, Rect>;
+  points: Map<string, Point>;
+  doors: { x: number; y: number; roomKey: string; horizontal: boolean }[];
+  /** Door to door, with the rooms it joins (drawn once both rooms are on the board). */
+  corridors: { id: string; a: Point; b: Point; rooms: [string, string] }[];
 }
 
-function IssueMarks({ e, motion }: { e: ElementView; motion: (id: string) => Motion }) {
-  if (e.issue)
+interface RoomProps {
+  elKey: string;
+  phase: ElementView["phase"];
+  text: string;
+  r: Rect;
+  anchor: Point | undefined;
+  doors: PanePlan["doors"];
+  motion: Motion;
+}
+
+const Room = memo(
+  function Room({ elKey, phase, text, r, anchor, doors, motion }: RoomProps) {
+    const common = {
+      "data-board-anchor": elKey,
+      "data-anchor-x": anchor?.x,
+      "data-anchor-y": anchor?.y,
+      "data-kind": "room",
+      "data-motion": motion,
+    };
+    const name = (
+      <text
+        x={r.x + 12}
+        y={r.y + 18}
+        className={`lb-room-label${phase === "placed" ? " lb-fade" : ""}`}
+        style={{ fontSize: ROOM_LABEL_FONT }}
+      >
+        {text}
+      </text>
+    );
+    if (phase === "draft")
+      return (
+        <g {...common} data-phase="draft" className="lb-fade">
+          <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={12} className="lb-pencil" />
+          {name}
+        </g>
+      );
     return (
-      <g data-issue={e.issue.id} data-motion={motion(`issue:${e.key}:${e.issue.id}`)}>
-        <circle r={20} className="lb-issue-ring lb-fade" />
-        <g transform="translate(13 -13)" className="lb-pop">
-          <circle r={6.5} fill="var(--ce-warning)" />
+      <g {...common} data-phase="placed">
+        <rect
+          className="lb-pop"
+          x={r.x}
+          y={r.y}
+          width={r.w}
+          height={r.h}
+          rx={12}
+          fill="url(#lb-tile)"
+        />
+        <rect
+          className="lb-wall lb-draw"
+          x={r.x}
+          y={r.y}
+          width={r.w}
+          height={r.h}
+          rx={12}
+          pathLength={1}
+        />
+        {doors.map((d) => (
+          <line
+            key={`${d.x},${d.y}`}
+            className="lb-door lb-fade"
+            x1={d.x - (d.horizontal ? 13 : 0)}
+            y1={d.y - (d.horizontal ? 0 : 13)}
+            x2={d.x + (d.horizontal ? 13 : 0)}
+            y2={d.y + (d.horizontal ? 0 : 13)}
+          />
+        ))}
+        {name}
+      </g>
+    );
+  },
+  (a, b) =>
+    a.elKey === b.elKey &&
+    a.phase === b.phase &&
+    a.text === b.text &&
+    a.motion === b.motion &&
+    a.r.x === b.r.x &&
+    a.r.y === b.r.y &&
+    a.r.w === b.r.w &&
+    a.r.h === b.r.h &&
+    a.doors.length === b.doors.length &&
+    a.doors.every((d, i) => d.x === b.doors[i]?.x && d.y === b.doors[i]?.y),
+);
+
+function IssueMarks({
+  issueId,
+  resolved,
+  motion,
+  r,
+}: {
+  issueId: string | null;
+  resolved: boolean;
+  motion: Motion | null;
+  /** The piece's radius: the badge sits on its rim, up-right. */
+  r: number;
+}) {
+  const at = `translate(${Math.round(r * 0.78)} ${-Math.round(r * 0.78)})`;
+  if (issueId)
+    return (
+      <g data-issue={issueId} data-motion={motion ?? undefined}>
+        <circle r={r + 5} className="lb-issue-ring lb-fade" />
+        <g transform={at} className="lb-pop">
+          <circle r={7} fill="var(--ce-warning)" />
           <path
-            d="M0 -3.2V0.6M0 2.6v.1"
+            d="M0 -3.4V0.6M0 2.8v.1"
             stroke="var(--ce-surface)"
-            strokeWidth={1.6}
+            strokeWidth={1.7}
             strokeLinecap="round"
           />
         </g>
       </g>
     );
-  if (e.resolved)
+  if (resolved)
     return (
-      <g data-motion={motion(`resolved:${e.key}`)}>
-        <g transform="translate(13 -13)" className="lb-pop" data-resolved>
-          <circle r={6.5} fill="var(--ce-success)" />
+      <g data-motion={motion ?? undefined}>
+        <g transform={at} className="lb-pop" data-resolved>
+          <circle r={7} fill="var(--ce-success)" />
           <path
-            d="M-2.6 0.2 -0.8 2 2.8 -1.8"
+            d="M-2.8 0.2 -0.9 2.1 3 -2"
             fill="none"
             stroke="var(--ce-surface)"
-            strokeWidth={1.5}
+            strokeWidth={1.6}
             strokeLinecap="round"
           />
         </g>
@@ -190,7 +260,7 @@ function IssueMarks({ e, motion }: { e: ElementView; motion: (id: string) => Mot
   return null;
 }
 
-/** A piece's name, where label placement put it; the full name is its tooltip when it had to be shortened. */
+/** A cast member's name, where label placement put it; the full name is its tooltip when it had to be shortened. */
 function PieceLabel({ l, className }: { l: PlacedLabel | undefined; className: string }) {
   if (!l) return null;
   return (
@@ -207,56 +277,78 @@ function PieceLabel({ l, className }: { l: PlacedLabel | undefined; className: s
   );
 }
 
-function Piece({
-  e,
-  p,
+interface PieceProps {
+  elKey: string;
+  kind: ElementView["kind"];
+  phase: ElementView["phase"];
+  player: boolean;
+  x: number;
+  y: number;
+  initials: string;
+  /** Its name (objects and clues show it on hover, cast members always). */
+  name: string;
+  labelAt: PlacedLabel | undefined;
+  motion: Motion;
+  issueId: string | null;
+  resolved: boolean;
+  issueMotion: Motion | null;
+}
+
+/**
+ * One piece on the plan, in pane pixels. Memoized on what it draws, so a placement renders only the new piece (and
+ * whatever the spread had to move), not the whole board.
+ */
+const Piece = memo(function Piece({
+  elKey,
+  kind,
+  phase,
+  player,
+  x,
+  y,
   initials,
-  k,
+  name,
   labelAt,
   motion,
-}: {
-  e: ElementView;
-  p: Point;
-  initials: string;
-  k: number;
-  labelAt: PlacedLabel | undefined;
-  motion: (id: string) => Motion;
-}) {
+  issueId,
+  resolved,
+  issueMotion,
+}: PieceProps) {
   const common = {
-    "data-board-anchor": e.key,
-    "data-anchor-x": p.x * T,
-    "data-anchor-y": p.y * T,
-    "data-kind": e.kind,
-    "data-phase": e.phase,
-    "data-motion": motion(`${e.key}:${e.phase}`),
-    transform: `translate(${p.x * T} ${p.y * T}) scale(${k})`,
+    "data-board-anchor": elKey,
+    "data-anchor-x": x,
+    "data-anchor-y": y,
+    "data-kind": kind,
+    "data-phase": phase,
+    "data-motion": motion,
+    transform: `translate(${x} ${y})`,
   };
-  const draft = e.phase === "draft";
-  switch (e.kind) {
+  const draft = phase === "draft";
+  const marks = (r: number) => (
+    <IssueMarks issueId={issueId} resolved={resolved} motion={issueMotion} r={r} />
+  );
+  const H = OBJECT_HALF;
+  switch (kind) {
     case "object":
       return (
         <g {...common}>
+          <title>{name}</title>
           {draft ? (
-            <g className="lb-fade">
-              <rect x={-10} y={-10} width={20} height={20} rx={5} className="lb-pencil" />
-              <PieceLabel l={labelAt} className="lb-pencil-label" />
-            </g>
+            <rect x={-H} y={-H} width={H * 2} height={H * 2} rx={7} className="lb-pencil lb-fade" />
           ) : (
             <g className="lb-pop">
               <rect
-                x={-10}
-                y={-10}
-                width={20}
-                height={20}
-                rx={5}
+                x={-H}
+                y={-H}
+                width={H * 2}
+                height={H * 2}
+                rx={7}
                 className="lb-furn"
                 filter="url(#lb-shadow)"
               />
-              <path d="M0 -4.5 L3.4 0 L0 4.5 L-3.4 0Z" className="lb-furn-mark" />
-              <PieceLabel l={labelAt} className="lb-label" />
+              <path d="M0 -6.5 L4.8 0 L0 6.5 L-4.8 0Z" className="lb-furn-mark" />
             </g>
           )}
-          <IssueMarks e={e} motion={motion} />
+          {marks(H + 3)}
         </g>
       );
     case "cast":
@@ -264,12 +356,8 @@ function Piece({
         <g {...common}>
           {draft ? (
             <g className="lb-fade">
-              <circle r={14} className="lb-pencil" />
-              <text
-                y={5}
-                className="lb-pencil-label"
-                style={{ fontSize: 14, fontFamily: "var(--font-text)" }}
-              >
+              <circle r={TOKEN_R} className="lb-pencil" />
+              <text y={6} className="lb-initials lb-initials-pencil">
                 {initials}
               </text>
               <PieceLabel l={labelAt} className="lb-pencil-label" />
@@ -277,39 +365,49 @@ function Piece({
           ) : (
             <g className="lb-pop">
               <circle
-                r={14}
+                r={TOKEN_R}
                 className="lb-token"
-                data-player={e.role === "player"}
+                data-player={player}
                 filter="url(#lb-shadow)"
               />
-              <text y={5} className="lb-initials" data-player={e.role === "player"}>
+              <text y={6} className="lb-initials" data-player={player}>
                 {initials}
               </text>
               <PieceLabel l={labelAt} className="lb-label" />
             </g>
           )}
-          <IssueMarks e={e} motion={motion} />
+          {marks(TOKEN_R)}
         </g>
       );
     case "clue":
       return (
         <g {...common}>
-          <circle r={21} className={draft ? "lb-pencil lb-fade" : "lb-clue-ring lb-pop"} />
+          <circle r={CLUE_R} className={draft ? "lb-pencil lb-fade" : "lb-clue-ring lb-pop"} />
           {draft ? null : (
-            <path d="M15 -20.5 L18.5 -16 L15 -11.5 L11.5 -16Z" className="lb-furn-mark lb-pop" />
+            <path
+              d="M18.4 -24 L22.4 -18.4 L18.4 -12.8 L14.4 -18.4Z"
+              className="lb-furn-mark lb-pop"
+            />
           )}
         </g>
       );
     case "dialogue":
+      // A speech mark above the speaker.
       return (
         <g {...common}>
-          <g transform="translate(-24 -26)" className="lb-pop">
-            <rect width={17} height={12} rx={5} className="lb-token" style={{ strokeWidth: 1.1 }} />
-            <path d="M5 11.5 L4 15.5 L9 11.5" className="lb-token" style={{ strokeWidth: 1.1 }} />
+          <g transform={`translate(-9 ${-TOKEN_R - 18})`} className="lb-pop">
+            <rect
+              width={18}
+              height={12.5}
+              rx={5}
+              className="lb-token"
+              style={{ strokeWidth: 1.2 }}
+            />
+            <path d="M5 12 L4.5 16 L9.5 12" className="lb-token" style={{ strokeWidth: 1.2 }} />
             <path
-              d="M4.5 6h8"
+              d="M5 6.25h8"
               stroke="var(--lb-token-ring)"
-              strokeWidth={1.1}
+              strokeWidth={1.2}
               strokeLinecap="round"
             />
           </g>
@@ -318,6 +416,16 @@ function Piece({
     default:
       return null;
   }
+});
+
+/** A piece's name, raised while its piece or its quote is pointed at (objects and clues carry no standing label). */
+function NameTag({ x, y, text, width }: { x: number; y: number; text: string; width: number }) {
+  return (
+    <g transform={`translate(${x} ${y})`} className="lb-tag" data-name-tag={text}>
+      <rect x={-width / 2 - 8} y={-11.5} width={width + 16} height={23} rx={7} />
+      <text y={4}>{text}</text>
+    </g>
+  );
 }
 
 /** Short words for a check result; the full sentence is its tooltip. */
@@ -338,7 +446,7 @@ function checkLabel(check: string | undefined, details: string): string {
   }
 }
 
-/** The Designer's sketches before its plan lands: ghost pieces gathered on the desk. */
+/** The Designer's sketches before its plan lands: ghost pieces gathered on the desk, each tied in pencil. */
 function SketchTray({ sketches, names }: { sketches: FocusNote[]; names: WorldNames }) {
   const kinds = ["place", "cast", "object"] as const;
   return (
@@ -360,13 +468,14 @@ function SketchTray({ sketches, names }: { sketches: FocusNote[]; names: WorldNa
               <p className="m-0 mb-2 text-ui-sm font-medium text-muted">
                 {kind === "place" ? "Rooms" : kind === "cast" ? "Cast" : "Objects"}
               </p>
-              <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+              <ul className="m-0 flex list-none flex-wrap gap-x-3 gap-y-2 p-0">
                 {items.map((s) => {
                   const n = nameOf(names, s.factId);
                   return (
                     <li
                       key={s.factId}
                       data-sketch={s.factId}
+                      data-sketch-key={`${kind === "place" ? "room" : kind}:${s.factId}`}
                       className="lb-pop inline-flex h-8 items-center gap-2 rounded-sm border border-dashed border-line bg-surface/60 pr-2.5 pl-1.5 text-ui-sm text-text"
                     >
                       <span
@@ -403,8 +512,9 @@ function Hand({ stage, at }: { stage: "designer" | "writer" | "builder"; at: Poi
       aria-hidden
       data-testid="board-hand"
       className="pointer-events-none absolute top-0 left-0 z-[7] flex items-start gap-1.5"
-      initial={{ opacity: 0, scale: 0.96, x: at.x - 6, y: at.y - 8 }}
-      animate={{ opacity: 1, scale: 1, x: at.x - 6, y: at.y - 8 }}
+      // Up-right of the piece: clear of its name below, its knots up-left and a speech mark above.
+      initial={{ opacity: 0, scale: 0.96, x: at.x + 16, y: at.y - 34 }}
+      animate={{ opacity: 1, scale: 1, x: at.x + 16, y: at.y - 34 }}
       exit={{ opacity: 0, transition: { duration: 0.15 } }}
       transition={{ ...SPRING_DEFAULT, opacity: { duration: 0.18 } }}
     >
@@ -430,55 +540,145 @@ function Hand({ stage, at }: { stage: "designer" | "writer" | "builder"; at: Poi
   );
 }
 
-/** Each piece's label, placed clear of its neighbours (cast first: names matter most), in label units. */
-function boardLabels(
-  elements: readonly ElementView[],
-  layout: BoardLayout,
+/**
+ * The plan in pane pixels: rooms fitted to the pane (stretched a little to fill it), pieces at their tiles and then
+ * spread so no two footprints (piece and name) touch. Clues and speech marks sit on their host.
+ */
+function panePlan(
+  plan: readonly BoardElement[],
+  size: { width: number; height: number },
   names: WorldNames,
-  k: number,
+  measure: (text: string) => number,
+): PanePlan {
+  const layout = layoutBoard(plan, { load: roomLoad(plan) });
+  const box = {
+    x: MARGIN.side,
+    y: MARGIN.top,
+    width: Math.max(1, size.width - MARGIN.side * 2),
+    height: Math.max(1, size.height - MARGIN.top - MARGIN.bottom),
+  };
+  const fit = fitPlan(layout.bounds, box, { maxStretch: 1.8, maxTile: 56 });
+  const px = (p: Point) => ({ x: fit.ox + p.x * fit.sx, y: fit.oy + p.y * fit.sy });
+  const rooms = new Map<string, Rect>();
+  for (const [key, r] of layout.rooms) {
+    const a = px(r);
+    rooms.set(key, { x: a.x, y: a.y, w: r.w * fit.sx, h: r.h * fit.sy });
+  }
+  const roomOf = new Map(
+    plan.filter((e) => e.kind === "room").map((e) => [e.placeId ?? e.id, e.key]),
+  );
+  const hostsClue = new Set(plan.filter((e) => e.kind === "clue").map((e) => e.hostKey));
+  const talks = new Set(plan.filter((e) => e.kind === "dialogue").map((e) => e.hostKey));
+  const items: SpreadItem[] = [];
+  for (const e of plan) {
+    if (e.kind !== "cast" && e.kind !== "object") continue;
+    const p = layout.points.get(e.key);
+    if (!p) continue;
+    const q = px(p);
+    const roomKey = e.placeId ? roomOf.get(e.placeId) : undefined;
+    const ring = hostsClue.has(e.key) ? CLUE_R + 1 : 0;
+    const half = e.kind === "cast" ? TOKEN_R : OBJECT_HALF;
+    const name = e.kind === "cast" ? measure(boardLabel(label(e, names), "cast")) / 2 + 2 : 0;
+    const side = Math.max(half, ring, name);
+    items.push({
+      key: e.key,
+      ...q,
+      left: side,
+      right: side,
+      top: Math.max(half + (talks.has(e.key) ? 18 : 0), ring),
+      bottom: e.kind === "cast" ? Math.max(TOKEN_R + 18, ring) : Math.max(half, ring),
+      room: roomKey ? rooms.get(roomKey) : undefined,
+    });
+  }
+  const spread = spreadPieces(items, { gap: 8, nameBand: 26, pad: 8 });
+  const points = new Map<string, Point>();
+  for (const [key, p] of layout.points) points.set(key, spread.get(key) ?? px(p));
+  for (const e of plan)
+    if ((e.kind === "clue" || e.kind === "dialogue") && e.hostKey) {
+      const host = points.get(e.hostKey);
+      if (host) points.set(e.key, host);
+    }
+  return {
+    rooms,
+    points,
+    doors: layout.doors.map((d) => ({
+      ...px(d),
+      roomKey: d.roomKey,
+      horizontal: d.side === "north" || d.side === "south",
+    })),
+    corridors: layout.corridors.map(([a, b], i) => {
+      const at = (p: Point) => layout.doors.find((d) => d.x === p.x && d.y === p.y)?.roomKey ?? "";
+      return { id: `c${i}`, a: px(a), b: px(b), rooms: [at(a), at(b)] };
+    }),
+  };
+}
+
+/** Each cast member's name, placed clear of its neighbours (pane px). Objects and clues carry no standing label. */
+function castLabels(
+  elements: readonly ElementView[],
+  geo: PanePlan,
+  names: WorldNames,
   measure: (text: string) => number,
 ): Map<string, PlacedLabel> {
-  const u = T / k;
   const roomOf = new Map(
     elements.filter((e) => e.kind === "room").map((e) => [e.placeId ?? e.id, e.key]),
   );
-  const talkers = new Set(elements.filter((e) => e.kind === "dialogue").map((e) => e.hostKey));
   const obstacles = elements.flatMap((e) => {
-    const r = e.kind === "room" ? layout.rooms.get(e.key) : undefined;
+    const r = e.kind === "room" ? geo.rooms.get(e.key) : undefined;
     if (!r) return [];
     // The room's name, top-left inside its wall.
-    const x0 = r.x * u + 10;
-    const y0 = r.y * u + 8;
-    return [{ x0, x1: x0 + measure(label(e, names)) * 1.12, y0, y1: y0 + 13 }];
+    const x0 = r.x + 12;
+    const y0 = r.y + 7;
+    return [{ x0, x1: x0 + measure(label(e, names)), y0, y1: y0 + 15 }];
   });
+  const pieces = elements.filter((e) => e.kind === "object");
   const items: LabelItem[] = [];
-  for (const kind of ["cast", "object"] as const)
-    for (const e of elements) {
-      if (e.kind !== kind) continue;
-      const p = layout.points.get(e.key);
-      if (!p) continue;
-      const roomKey = e.placeId ? roomOf.get(e.placeId) : undefined;
-      const r = roomKey ? layout.rooms.get(roomKey) : undefined;
-      items.push({
-        key: e.key,
-        x: p.x * u,
-        y: p.y * u,
-        half: kind === "cast" ? 14 : 10,
-        text: boardLabel(label(e, names), kind),
-        room: r && { x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u },
-        marks: [
-          // Knots sit up-left of a piece, the issue badge up-right, a speaker's bubble above-left.
-          { x0: -20, x1: -4, y0: -20, y1: -4 },
-          { x0: 6, x1: 20, y0: -20, y1: -6 },
-          ...(talkers.has(e.key) ? [{ x0: -24, x1: -7, y0: -26, y1: -11 }] : []),
-        ],
-      });
-    }
-  return placeLabels(items, { measure, obstacles });
+  for (const e of elements) {
+    if (e.kind !== "cast") continue;
+    const p = geo.points.get(e.key);
+    if (!p) continue;
+    const roomKey = e.placeId ? roomOf.get(e.placeId) : undefined;
+    items.push({
+      key: e.key,
+      x: p.x,
+      y: p.y,
+      half: TOKEN_R,
+      text: boardLabel(label(e, names), "cast"),
+      room: roomKey ? geo.rooms.get(roomKey) : undefined,
+      // Knots sit up-left of a piece, the issue badge up-right.
+      marks: [
+        { x0: -24, x1: -6, y0: -24, y1: -6 },
+        { x0: 8, x1: 22, y0: -22, y1: -8 },
+      ],
+    });
+  }
+  // Objects are obstacles for names (as pieces of their own size).
+  const objectBoxes = pieces.flatMap((e) => {
+    const p = geo.points.get(e.key);
+    return p
+      ? [
+          {
+            x0: p.x - OBJECT_HALF,
+            x1: p.x + OBJECT_HALF,
+            y0: p.y - OBJECT_HALF,
+            y1: p.y + OBJECT_HALF,
+          },
+        ]
+      : [];
+  });
+  return placeLabels(items, { measure, obstacles: [...obstacles, ...objectBoxes] });
+}
+
+/** Elements whose name is raised for the current hover: the pointed-at piece, or every piece a hovered quote ties. */
+function hoveredKeys(hover: ThreadHover, elements: readonly ElementView[]): Set<string> {
+  if (!hover) return new Set();
+  if ("elementKey" in hover) return new Set([hover.elementKey]);
+  return new Set(elements.filter((e) => e.restsOn.includes(hover.factId)).map((e) => e.key));
 }
 
 export const BoardPane = memo(function BoardPane({
   view,
+  plan,
   names,
   handStage,
   activated,
@@ -506,6 +706,7 @@ export const BoardPane = memo(function BoardPane({
   for (const e of view.elements) motionOf(`${e.key}:${e.phase}`);
   for (const c of view.checks) motionOf(`check:${c.seq}`);
   const registry = useAnchorRegistry();
+  const hover = useThreadHover(registry);
   const paneRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -521,43 +722,34 @@ export const BoardPane = memo(function BoardPane({
     return () => ro.disconnect();
   }, [registry]);
 
-  // Layout only depends on where things are, not on their phase or issues.
-  const shapeKey = view.elements
-    .map(
-      (e) =>
-        `${e.key}@${e.placeId}${e.tile?.x},${e.tile?.y}${e.size?.w}x${e.size?.h}${e.exits?.length}`,
-    )
-    .join("|");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on shapeKey, the layout's real inputs
-  const layout = useMemo(() => layoutBoard(view.elements), [shapeKey]);
-  const vb = {
-    x: layout.bounds.x * T,
-    y: layout.bounds.y * T,
-    w: layout.bounds.w * T,
-    h: layout.bounds.h * T,
-  };
-  // Leave room for the tally and the checks list around the plan.
-  const inner = { width: Math.max(1, size.width - 48), height: Math.max(1, size.height - 72) };
-  const fitted = fitViewBox(inner, vb);
-  const fit = { scale: fitted.scale, ox: fitted.ox + 24, oy: fitted.oy + 28 };
-  // Pieces and labels keep a readable on-screen size however small the plan is drawn.
-  const k = Math.min(1.7, Math.max(1, 1 / fit.scale));
-  const toPane = (p: Point) => ({
-    x: fit.ox + p.x * T * fit.scale,
-    y: fit.oy + p.y * T * fit.scale,
-  });
+  // The whole plan, laid out once per plan and pane size (not per placement).
+  const fontsKey = names.facts.size;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: names only change the measured widths (fontsKey)
+  const geo = useMemo(
+    () => panePlan(plan, size, names, measure),
+    [plan, size.width, size.height, fontsKey, measure],
+  );
+  const visible = new Set(view.elements.map((e) => e.key));
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
 
   // Before the overlay measures in the same commit (layout effects run in tree order), so knots never lag a frame.
   useLayoutEffect(() => {
     if (!registry) return;
     registry.boardEl = paneRef.current;
     registry.setBoard((key) => {
-      const p = layout.points.get(key);
       const el = paneRef.current;
-      if (!p || !el) return null;
+      if (!el) return null;
       const r = el.getBoundingClientRect();
-      const q = { x: fit.ox + p.x * T * fit.scale, y: fit.oy + p.y * T * fit.scale };
-      return { x: r.left + q.x, y: r.top + q.y };
+      const p = visibleRef.current.has(key) ? geo.points.get(key) : undefined;
+      if (p) return { x: r.left + p.x, y: r.top + p.y };
+      // A Designer's sketch, before its piece is on the plan: the thread ties to the sketch's left edge. Once the
+      // plan has begun to land the sketches are on their way out (exiting), and their threads wait for the pieces.
+      if (visibleRef.current.size > 0) return null;
+      const chip = el.querySelector(`[data-sketch-key="${CSS.escape(key)}"]`);
+      if (!chip) return null;
+      const c = chip.getBoundingClientRect();
+      return { x: c.left + 2, y: c.top + c.height / 2, exact: true };
     });
     registry.notify();
   });
@@ -566,8 +758,15 @@ export const BoardPane = memo(function BoardPane({
   const initials = new Map(
     castInitials(cast.map((e) => label(e, names))).map((ini, i) => [cast[i]?.key ?? "", ini]),
   );
-  const visible = new Set(view.elements.map((e) => e.key));
-  const labels = boardLabels(view.elements, layout, names, k, measure);
+  const labelSig = view.elements
+    .filter((e) => e.kind === "cast" || e.kind === "object" || e.kind === "room")
+    .map((e) => e.key)
+    .join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: labels depend on which pieces are shown and where
+  const labels = useMemo(
+    () => castLabels(view.elements, geo, names, measure),
+    [labelSig, geo, names, measure],
+  );
   const order = { room: 0, object: 1, clue: 2, cast: 3, dialogue: 4 } as const;
   const pieces = view.elements
     .filter((e) => e.kind !== "room")
@@ -575,20 +774,36 @@ export const BoardPane = memo(function BoardPane({
 
   const focusKey =
     view.focus?.elementKey && visible.has(view.focus.elementKey) ? view.focus.elementKey : null;
-  const focusPoint = focusKey ? layout.points.get(focusKey) : undefined;
+  const focusPoint = focusKey ? geo.points.get(focusKey) : undefined;
   const pulses = [
     focusKey && focusPoint ? { id: `f${view.focus?.seq}`, p: focusPoint } : null,
-    activated && layout.points.get(activated.key)
-      ? { id: `a${activated.at}`, p: layout.points.get(activated.key) as Point }
+    activated && geo.points.get(activated.key)
+      ? { id: `a${activated.at}`, p: geo.points.get(activated.key) as Point }
       : null,
   ].filter((x): x is { id: string; p: Point } => x !== null);
 
+  // Names raised for what is pointed at: objects and clues (cast names always show).
+  const raised = hoveredKeys(hover, view.elements);
+  const tags = view.elements.flatMap((e) => {
+    if (!raised.has(e.key) || (e.kind !== "object" && e.kind !== "clue")) return [];
+    const p = geo.points.get(e.key);
+    if (!p) return [];
+    const host = e.hostKey ? view.elements.find((h) => h.key === e.hostKey) : undefined;
+    const text =
+      e.kind === "clue" ? `A clue, at ${host ? label(host, names) : "here"}` : label(e, names);
+    const lift = e.kind === "clue" ? CLUE_R : OBJECT_HALF;
+    const y = p.y - lift - 17 < 16 ? p.y + lift + 17 : p.y - lift - 17;
+    return [{ key: e.key, x: p.x, y, text, width: measure(text) }];
+  });
+
   const issue = [...view.issues]
     .reverse()
-    .find((i) => i.elementKey && layout.points.get(i.elementKey));
-  const issuePoint = issue?.elementKey ? layout.points.get(issue.elementKey) : undefined;
+    .find((i) => i.elementKey && geo.points.get(i.elementKey));
+  const issuePoint = issue?.elementKey ? geo.points.get(issue.elementKey) : undefined;
   const issueEl = issue ? view.elements.find((e) => e.key === issue.elementKey) : undefined;
   const empty = view.elements.length === 0;
+  // A narrow pane can't seat the three check names beside the tally: the checks show as marks and a count.
+  const compactChecks = size.width > 0 && size.width < 880;
   const anyPlaced = view.elements.some((e) => e.phase === "placed");
 
   return (
@@ -618,54 +833,72 @@ export const BoardPane = memo(function BoardPane({
               viewBox={`0 0 ${size.width} ${size.height}`}
             >
               <Lattice />
-              <g transform={`translate(${fit.ox} ${fit.oy}) scale(${fit.scale})`}>
-                {layout.corridors.map(([a, b]) => {
-                  const id = `${a.x},${a.y}-${b.x},${b.y}`;
-                  return (
-                    <path
-                      key={id}
-                      data-motion={motionOf(`corridor:${id}`)}
-                      className="lb-corridor lb-fade"
-                      d={`M${a.x * T} ${a.y * T} L${b.x * T} ${b.y * T}`}
-                    />
-                  );
-                })}
-                {view.elements
-                  .filter((e) => e.kind === "room")
-                  .map((e) => (
+              {geo.corridors.map(({ id, a, b, rooms }) =>
+                visible.has(rooms[0]) && visible.has(rooms[1]) ? (
+                  <path
+                    key={id}
+                    data-motion={motionOf(`corridor:${rooms.join(">")}`)}
+                    className="lb-corridor lb-fade"
+                    d={`M${a.x} ${a.y} L${b.x} ${b.y}`}
+                  />
+                ) : null,
+              )}
+              {view.elements
+                .filter((e) => e.kind === "room")
+                .map((e) => {
+                  const r = geo.rooms.get(e.key);
+                  return r ? (
                     <Room
                       key={`${e.key}:${e.phase}`}
-                      e={e}
-                      layout={layout}
-                      names={names}
-                      k={k}
+                      elKey={e.key}
+                      phase={e.phase}
+                      text={label(e, names)}
+                      r={r}
+                      anchor={geo.points.get(e.key)}
+                      doors={geo.doors.filter((d) => d.roomKey === e.key)}
                       motion={motionOf(`${e.key}:${e.phase}`)}
-                    />
-                  ))}
-                {pieces.map((e) => {
-                  const p = layout.points.get(e.key);
-                  return p ? (
-                    <Piece
-                      key={`${e.key}:${e.phase}`}
-                      e={e}
-                      p={p}
-                      initials={initials.get(e.key) ?? (e.kind === "cast" ? "?" : "")}
-                      k={k}
-                      labelAt={labels.get(e.key)}
-                      motion={motionOf}
                     />
                   ) : null;
                 })}
-                {pulses.map(({ id, p }) => (
-                  <circle
-                    key={id}
-                    cx={p.x * T}
-                    cy={p.y * T}
-                    r={18 * k}
-                    className="lb-focus-ring lb-pulse"
+              {pieces.map((e) => {
+                const p = geo.points.get(e.key);
+                return p ? (
+                  <Piece
+                    key={`${e.key}:${e.phase}`}
+                    elKey={e.key}
+                    kind={e.kind}
+                    phase={e.phase}
+                    player={e.role === "player"}
+                    x={p.x}
+                    y={p.y}
+                    initials={initials.get(e.key) ?? (e.kind === "cast" ? "?" : "")}
+                    name={label(e, names)}
+                    labelAt={labels.get(e.key)}
+                    motion={motionOf(`${e.key}:${e.phase}`)}
+                    issueId={e.issue?.id ?? null}
+                    resolved={e.resolved}
+                    issueMotion={
+                      e.issue
+                        ? motionOf(`issue:${e.key}:${e.issue.id}`)
+                        : e.resolved
+                          ? motionOf(`resolved:${e.key}`)
+                          : null
+                    }
                   />
-                ))}
-              </g>
+                ) : null;
+              })}
+              {pulses.map(({ id, p }) => (
+                <circle
+                  key={id}
+                  cx={p.x}
+                  cy={p.y}
+                  r={TOKEN_R + 6}
+                  className="lb-focus-ring lb-pulse"
+                />
+              ))}
+              {tags.map((t) => (
+                <NameTag key={t.key} x={t.x} y={t.y} text={t.text} width={t.width} />
+              ))}
             </svg>
           ) : null}
 
@@ -682,7 +915,7 @@ export const BoardPane = memo(function BoardPane({
 
           <AnimatePresence>
             {handStage && focusPoint && !reduced ? (
-              <Hand key="hand" stage={handStage} at={toPane(focusPoint)} />
+              <Hand key="hand" stage={handStage} at={focusPoint} />
             ) : null}
           </AnimatePresence>
 
@@ -694,8 +927,8 @@ export const BoardPane = memo(function BoardPane({
                 data-testid="issue-card"
                 className="absolute z-[6] flex max-w-[248px] gap-2 rounded-md border border-line-soft bg-surface-raised px-3 py-2.5 shadow-2"
                 style={(() => {
-                  const q = toPane(issuePoint);
-                  const left = q.x + 28 + 248 > size.width ? q.x - 28 - 248 : q.x + 28;
+                  const q = issuePoint;
+                  const left = q.x + 32 + 248 > size.width ? q.x - 32 - 248 : q.x + 32;
                   return {
                     left: Math.max(8, left),
                     top: Math.max(8, Math.min(q.y - 18, size.height - 160)),
@@ -736,7 +969,9 @@ export const BoardPane = memo(function BoardPane({
               {view.checks.map((c) => (
                 <li
                   key={c.seq}
-                  title={c.details}
+                  title={
+                    compactChecks ? `${checkLabel(c.check, c.details)}: ${c.details}` : c.details
+                  }
                   data-motion={motionOf(`check:${c.seq}`)}
                   className="lb-pop flex items-center gap-1.5 text-ui-sm font-medium text-text"
                 >
@@ -754,17 +989,21 @@ export const BoardPane = memo(function BoardPane({
                       {c.ok ? <path d="M2.4 5.2 4.2 7 7.6 3.2" /> : <path d="M3 3l4 4M7 3 3 7" />}
                     </svg>
                   </span>
-                  <span>
+                  <span className={compactChecks ? "sr-only" : undefined}>
                     <span className="sr-only">{c.ok ? "Passed: " : "Failed: "}</span>
                     {checkLabel(c.check, c.details)}
                   </span>
                 </li>
               ))}
+              {compactChecks ? (
+                <li aria-hidden className="text-ui-sm font-medium text-text">
+                  {view.checks.filter((c) => c.ok).length} of {view.checks.length} checks passed
+                </li>
+              ) : null}
             </ul>
           ) : null}
 
-          {view.elements.some((e) => e.phase === "placed" && e.restsOn.length > 0) &&
-          onShowAllThreads ? (
+          {view.elements.some((e) => e.restsOn.length > 0) && onShowAllThreads ? (
             <button
               type="button"
               data-testid="show-all-threads"

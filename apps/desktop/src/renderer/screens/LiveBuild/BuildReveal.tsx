@@ -1,11 +1,9 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useMotionReduced } from "../../components/Toast/use-motion-reduced";
+import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 import type { BuildState } from "../../lib/build-state";
+import { useMotionReduced } from "../../theme/use-motion-reduced";
 import type { BookSource } from "./book-source";
 import { LiveBuild } from "./LiveBuild";
 
-/** After the board settles, wait this long before revealing the game (unless the user presses Play). */
-const AUTO_PLAY_MS = 1200;
 const EASE_IN_OUT_STRONG = "cubic-bezier(0.77, 0, 0.175, 1)";
 const EASE_OUT_STRONG = "cubic-bezier(0.23, 1, 0.32, 1)";
 const EASE_DRAWER = "cubic-bezier(0.32, 0.72, 0, 1)";
@@ -25,6 +23,9 @@ const fade = (el: Element | null, keyframes: Keyframe[], options: KeyframeAnimat
   el ? el.animate(keyframes, { fill: "forwards", ...options }).finished : Promise.resolve();
 
 /**
+ * The finished board, then build → play. The board stays up with its threads so the user can look over what was
+ * built and where each piece came from; Play (or Enter) starts the reveal. There is no automatic reveal.
+ *
  * Build → play (DESIGN.md 4.1): the book pane slides out left while the crew and bar fade up, the board pane FLIPs
  * onto the player's rect (700 ms), and the preloaded player cross-fades in over the last 40 %. Reduced motion: one
  * 200 ms cross-fade.
@@ -32,7 +33,6 @@ const fade = (el: Element | null, keyframes: Keyframe[], options: KeyframeAnimat
 export function BuildReveal({ build, book, playRef, onDone }: BuildRevealProps) {
   const reduced = useMotionReduced();
   const liveRef = useRef<HTMLDivElement>(null);
-  const [settled, setSettled] = useState(false);
   const started = useRef(false);
 
   const reveal = useCallback(async () => {
@@ -113,6 +113,8 @@ export function BuildReveal({ build, book, playRef, onDone }: BuildRevealProps) 
     onDone();
   }, [onDone, reduced, playRef]);
 
+  const play = useCallback(() => void reveal(), [reveal]);
+
   // The Live Build fits the window like the building screen did: the play view preloading underneath is taller, and
   // must not give the page a scrollbar (or let the threads run off the bottom) while the board settles.
   useLayoutEffect(() => {
@@ -125,21 +127,9 @@ export function BuildReveal({ build, book, playRef, onDone }: BuildRevealProps) 
     };
   }, []);
 
-  useEffect(() => {
-    if (!settled) return;
-    const t = setTimeout(() => void reveal(), AUTO_PLAY_MS);
-    return () => clearTimeout(t);
-  }, [settled, reveal]);
-
   return (
     <div className="absolute inset-x-0 top-0 z-20 h-[calc(100vh-52px)]">
-      <LiveBuild
-        build={build}
-        book={book}
-        rootRef={liveRef}
-        onPlay={() => void reveal()}
-        onSettled={setSettled}
-      />
+      <LiveBuild build={build} book={book} rootRef={liveRef} onPlay={play} />
     </div>
   );
 }

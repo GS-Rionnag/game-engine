@@ -13,7 +13,11 @@ export type Intent =
   | { kind: "select"; delta: -1 | 1 }
   | { kind: "selectIndex"; index: number }
   | { kind: "confirm" }
-  | { kind: "restart" };
+  | { kind: "restart" }
+  /** After a wrong accusation: reopen the case with the clues found so far. */
+  | { kind: "resume" }
+  /** After a wrong accusation: an explicit opt-in to see the culprit and motive. */
+  | { kind: "reveal" };
 
 export function uiMode(state: GameState, panel: Panel | null): UiMode {
   if (state.outcome !== "playing") return "ended";
@@ -35,9 +39,14 @@ function digit(key: string): number | undefined {
 
 /**
  * Which intent, if any, the owner of the keyboard gives to `key`. Input outside the owner's
- * keys is ignored (null), so a panel or dialogue swallows movement.
+ * keys is ignored (null), so a panel or dialogue swallows movement. `endingChoice` is set after a
+ * wrong accusation, when the ending offers "keep investigating" and "reveal the answer".
  */
-export function routeKey(mode: UiMode, key: string): Intent | null {
+export function routeKey(
+  mode: UiMode,
+  key: string,
+  opts: { endingChoice?: boolean } = {},
+): Intent | null {
   const k = key.length === 1 ? key.toLowerCase() : key;
   switch (mode) {
     case "world": {
@@ -64,6 +73,10 @@ export function routeKey(mode: UiMode, key: string): Intent | null {
       return index === undefined ? null : { kind: "selectIndex", index };
     }
     case "ended":
+      if (opts.endingChoice) {
+        if (k === "Enter" || k === " ") return { kind: "resume" };
+        return k === "r" ? { kind: "reveal" } : null;
+      }
       return k === "Enter" || k === " " ? { kind: "restart" } : null;
   }
 }

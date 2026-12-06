@@ -6,7 +6,6 @@ import { CueLight } from "../components/CueLight";
 import { GameListItem } from "../components/GameListItem";
 import { PromptInput } from "../components/PromptInput";
 import { QuestionPicker } from "../components/QuestionPicker";
-import { useToast } from "../components/Toast";
 import { ReplayPanel } from "../dev/ReplayPanel";
 import type { ReplayController } from "../dev/replay";
 import {
@@ -86,8 +85,14 @@ function Questions({
   const [answers, setAnswers] = useState<Record<string, string>>(() =>
     Object.fromEntries(questions.map((q) => [q.id, q.default])),
   );
+  const form = useRef<HTMLFormElement>(null);
+  // Arriving here, the first question takes focus (its selected option), so the keyboard can start.
+  useEffect(() => {
+    form.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
+  }, []);
   return (
     <form
+      ref={form}
       data-testid="director-questions"
       className="flex flex-col gap-6"
       onSubmit={(e) => {
@@ -131,7 +136,6 @@ function Questions({
 }
 
 export function Studio() {
-  const toast = useToast();
   const [claude, setClaude] = useState<ClaudeStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -142,6 +146,8 @@ export function Studio() {
 
   const [replay, setReplay] = useState<ReplayController | null>(null);
   const playRef = useRef<HTMLElement>(null);
+  const promptBox = useRef<HTMLDivElement>(null);
+  const tryAgain = useRef<HTMLDivElement>(null);
 
   // Build → play reveal: only when this build was watched to completion (not when opening a saved game).
   const [revealing, setRevealing] = useState(false);
@@ -162,6 +168,17 @@ export function Studio() {
   useEffect(() => {
     if (build.phase === "idle" || build.phase === "failed") refreshGames();
   }, [build.phase, refreshGames]);
+
+  // Focus follows the screen: back at the prompt (after Stop build, a failure or New game) the prompt
+  // takes it; on a failure the way out does, since the Stop button it came from is gone.
+  const lastPhase = useRef(build.phase);
+  useEffect(() => {
+    const prev = lastPhase.current;
+    lastPhase.current = build.phase;
+    if (prev === build.phase) return;
+    if (build.phase === "idle") promptBox.current?.querySelector("textarea")?.focus();
+    else if (build.phase === "failed") tryAgain.current?.querySelector("button")?.focus();
+  }, [build.phase]);
 
   async function openGame(game: ListGamesResponse["games"][number]) {
     setStartError(null);
@@ -300,7 +317,7 @@ export function Studio() {
         </div>
       </div>
       {phase === "failed" && (
-        <div className="flex shrink-0 gap-2">
+        <div ref={tryAgain} className="flex shrink-0 gap-2">
           <Button variant="primary" onClick={newGame}>
             Try again
           </Button>
@@ -331,27 +348,32 @@ export function Studio() {
 
   if (phase === "completed" && build.blueprint) {
     return (
-      <div className="relative min-h-[calc(100vh-52px)]">
+      <div className="relative h-[calc(100vh-52px)] overflow-hidden">
+        {/* The play view fills the window below the header: the game scales inside, the page never scrolls. */}
         <main
           ref={playRef}
           style={revealing ? { opacity: 0 } : undefined}
-          className="mx-auto max-w-4xl space-y-4 px-6 py-10 text-text"
+          className="flex h-full min-h-0 flex-col gap-3 px-6 pb-5 pt-4 text-text"
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <h2 data-testid="play-title" className="m-0 font-text text-heading text-text">
+          <div className="flex shrink-0 items-center justify-between gap-4">
+            <div className="flex min-w-0 items-baseline gap-3">
+              <h2
+                data-testid="play-title"
+                className="m-0 shrink-0 font-text text-heading text-text"
+              >
                 {build.blueprint.meta.title}
               </h2>
-              <p className="m-0 font-text text-read text-muted">{build.blueprint.meta.logline}</p>
+              <p className="m-0 min-w-0 truncate font-text text-read text-muted">
+                {build.blueprint.meta.logline}
+              </p>
             </div>
             <Button data-testid="new-game" onClick={newGame}>
               New game
             </Button>
           </div>
-          <PlayerFrame
-            blueprint={build.blueprint}
-            onClueGained={(clue) => toast.show({ variant: "success", message: clue.text })}
-          />
+          <div className="min-h-0 flex-1">
+            <PlayerFrame blueprint={build.blueprint} />
+          </div>
         </main>
         {revealing ? (
           <BuildReveal
@@ -385,7 +407,7 @@ export function Studio() {
 
       {phase === "idle" && (
         <section className="space-y-3">
-          <div data-testid="prompt-box">
+          <div data-testid="prompt-box" ref={promptBox}>
             <PromptInput
               value={prompt}
               onChange={setPrompt}

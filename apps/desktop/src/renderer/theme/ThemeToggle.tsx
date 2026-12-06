@@ -23,7 +23,7 @@ export function ThemeToggle() {
             data-testid={`theme-${m}`}
             className="peer sr-only"
           />
-          <span className="flex min-h-7 min-w-14 items-center justify-center bg-surface px-2.5 text-ui-sm font-medium text-muted transition-[transform,background-color,color] duration-120 ease-out-strong peer-checked:bg-accent-wash peer-checked:text-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus peer-active:scale-[.97] hover:text-text in-[label:first-child]:rounded-l-[8px] in-[label:last-child]:rounded-r-[8px]">
+          <span className="flex min-h-7 min-w-14 items-center justify-center bg-surface px-2.5 text-ui-sm font-medium text-muted transition-[transform,background-color,color] duration-120 ease-out-strong peer-checked:bg-accent-wash peer-checked:text-accent dark:peer-checked:bg-accent-fill dark:peer-checked:text-on-accent dark:peer-checked:shadow-[inset_0_0_0_1.5px_var(--ce-accent)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus peer-active:scale-[.97] hover:text-text in-[label:first-child]:rounded-l-[8px] in-[label:last-child]:rounded-r-[8px]">
             {LABELS[m]}
           </span>
         </label>

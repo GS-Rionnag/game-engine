@@ -19,9 +19,22 @@ import { DEFAULT_TOKENS, paletteFromTokens } from "./view/palette";
 import type { FactQuotes } from "./view/quote";
 import { createScene } from "./view/scene";
 
+export { setReducedMotionOverride } from "./view/motion";
 export type { PlayerState };
 
 const MAX_SCALE = 2.4;
+/** Keys that scroll a page: the game owns them while it has focus. */
+const SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  " ",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+]);
 export type ThemeMode = "light" | "dark";
 export type PlayerHandle = {
   destroy(): void;
@@ -53,6 +66,8 @@ export async function mountPlayer(
   let panel: Panel | null = null;
   let selected = 0;
   let accused: string | undefined;
+  /** After a wrong accusation: the player asked to see the culprit and motive. */
+  let revealed = false;
 
   const cleanups: (() => void)[] = [];
   let destroyed = false;
@@ -111,6 +126,9 @@ export async function mountPlayer(
       select: (i) => select(i),
       confirmAccuse: () => confirm(),
       restart: () => restart(),
+      keepInvestigating: () => keepInvestigating(),
+      revealAnswer: () => revealAnswer(),
+      focusGame: () => el.focus({ preventScroll: true }),
     });
     stage.appendChild(overlay.root);
     cleanups.push(() => overlay.destroy());
@@ -161,7 +179,7 @@ export async function mountPlayer(
       supporting: supportingClues(state, accuseList(state)[selected]?.characterId ?? ""),
       ...speakerPoint(),
       hint: interactHint(state),
-      ending: endingView(state, accused),
+      ending: endingView(state, accused, revealed),
       clueCount: state.clues.length,
       dock: dock(),
     });
@@ -238,7 +256,22 @@ export async function mountPlayer(
       panel = null;
       selected = 0;
       accused = undefined;
+      revealed = false;
       refresh(true);
+    };
+    /** Takes a wrong accusation back: the same game, the same clues, the accuse panel closed. */
+    const keepInvestigating = () => {
+      if (state.outcome !== "lost" || bp.gameType !== "mystery") return;
+      state = { ...state, outcome: "playing", notice: null };
+      panel = null;
+      accused = undefined;
+      revealed = false;
+      refresh();
+    };
+    const revealAnswer = () => {
+      if (state.outcome === "playing" || revealed) return;
+      revealed = true;
+      refresh();
     };
     const interact = () => {
       const talked = dispatch(state, { type: "interact" });
@@ -263,6 +296,10 @@ export async function mountPlayer(
           return confirm();
         case "restart":
           return restart();
+        case "resume":
+          return keepInvestigating();
+        case "reveal":
+          return revealAnswer();
       }
     };
 
@@ -275,7 +312,11 @@ export async function mountPlayer(
       ) {
         return;
       }
-      const intent = routeKey(uiMode(state, panel), e.key);
+      // The page behind the game must never scroll, whether or not the game uses the key.
+      if (SCROLL_KEYS.has(e.key)) e.preventDefault();
+      const intent = routeKey(uiMode(state, panel), e.key, {
+        endingChoice: state.outcome === "lost" && !revealed && bp.gameType === "mystery",
+      });
       if (!intent) return;
       e.preventDefault();
       // Holding a key repeats movement only; it must not skip dialogue or re-trigger actions.

@@ -14,6 +14,26 @@ export function resolveTheme(mode: ThemeMode, systemPrefersDark: boolean): Resol
   return mode;
 }
 
+export type MotionPref = "system" | "full" | "reduced";
+export const MOTION_PREFS: readonly MotionPref[] = ["system", "full", "reduced"];
+
+export function parseMotionPref(raw: unknown): MotionPref {
+  return raw === "full" || raw === "reduced" || raw === "system" ? raw : "system";
+}
+
+/** Effective reduced motion: an explicit app choice wins; "system" follows the OS. */
+export function resolveReducedMotion(pref: MotionPref, osPrefersReduced: boolean): boolean {
+  return pref === "reduced" || (pref === "system" && osPrefersReduced);
+}
+
+/** Sets data-motion="reduced|full" so CSS can key off the effective value instead of the OS media query. */
+export function applyMotion(
+  root: { dataset: { motion?: string | undefined } },
+  reduced: boolean,
+): void {
+  root.dataset.motion = reduced ? "reduced" : "full";
+}
+
 /**
  * Where the chosen mode lives. `load` is sync so the theme can be applied before first paint; it reads a fast local
  * cache. The source of truth is the main-process settings file (DESIGN.md 2.2); a store backed by it implements
@@ -24,18 +44,27 @@ export interface ThemeStore {
   save(mode: ThemeMode): void;
   /** Fetches the persisted mode (refreshing the cache); resolves to the cached mode if that fails. */
   hydrate?(): Promise<ThemeMode>;
+  /** Motion preference (same store, separate key). Optional so theme-only stores keep working: they read "system". */
+  loadMotion?(): MotionPref;
+  saveMotion?(pref: MotionPref): void;
+  hydrateMotion?(): Promise<MotionPref>;
 }
 
 interface SettingsApi {
-  getSettings(): Promise<{ theme: ThemeMode }>;
-  setSettings(settings: { theme: ThemeMode }): Promise<unknown>;
+  getSettings(): Promise<{ theme: ThemeMode; motion?: MotionPref }>;
+  setSettings(settings: { theme?: ThemeMode; motion?: MotionPref }): Promise<unknown>;
 }
 
 /** Main's settings file is authoritative; `cache` (localStorage) only avoids a flash on first paint. */
 export function createIpcThemeStore(
   cache: ThemeStore,
   api: SettingsApi,
-): ThemeStore & { hydrate(): Promise<ThemeMode> } {
+): ThemeStore & {
+  hydrate(): Promise<ThemeMode>;
+  loadMotion(): MotionPref;
+  saveMotion(pref: MotionPref): void;
+  hydrateMotion(): Promise<MotionPref>;
+} {
   return {
     load: () => cache.load(),
     save(mode) {
@@ -52,14 +81,31 @@ export function createIpcThemeStore(
         return cache.load();
       }
     },
+    loadMotion: () => cache.loadMotion?.() ?? "system",
+    saveMotion(pref) {
+      cache.saveMotion?.(pref);
+      api.setSettings({ motion: pref }).catch(() => undefined);
+    },
+    async hydrateMotion() {
+      try {
+        const pref = parseMotionPref((await api.getSettings()).motion);
+        cache.saveMotion?.(pref);
+        return pref;
+      } catch {
+        return cache.loadMotion?.() ?? "system";
+      }
+    },
   };
 }
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
 const STORAGE_KEY = "ce.appearance";
+const MOTION_KEY = "ce.motion";
 
-export function createLocalStorageThemeStore(storage: StorageLike | undefined): ThemeStore {
+export function createLocalStorageThemeStore(
+  storage: StorageLike | undefined,
+): ThemeStore & { loadMotion(): MotionPref; saveMotion(pref: MotionPref): void } {
   return {
     load() {
       try {
@@ -73,6 +119,20 @@ export function createLocalStorageThemeStore(storage: StorageLike | undefined): 
         storage?.setItem(STORAGE_KEY, mode);
       } catch {
         // Storage can be blocked; the choice then lasts for this session only.
+      }
+    },
+    loadMotion() {
+      try {
+        return parseMotionPref(storage?.getItem(MOTION_KEY));
+      } catch {
+        return "system";
+      }
+    },
+    saveMotion(pref) {
+      try {
+        storage?.setItem(MOTION_KEY, pref);
+      } catch {
+        // Session-only, as above.
       }
     },
   };

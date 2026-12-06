@@ -35,6 +35,12 @@ export interface OverlayHandlers {
   select(index: number): void;
   confirmAccuse(): void;
   restart(): void;
+  /** After a wrong accusation: reopen the case with the clues found so far. */
+  keepInvestigating(): void;
+  /** After a wrong accusation: the player asked to see the culprit and motive. */
+  revealAnswer(): void;
+  /** Gives keyboard focus back to the game (e.g. when a dialogue closes). */
+  focusGame(): void;
 }
 
 export interface Overlay {
@@ -101,6 +107,14 @@ function pressable(node: HTMLElement, onPress: () => void): void {
   node.addEventListener("pointerup", release);
   node.addEventListener("pointerleave", release);
   node.addEventListener("click", onPress);
+}
+
+/** A control the overlay may focus from code (never by Tab), showing `on` while focused. */
+function focusable(node: HTMLElement, on: () => void, off: () => void): void {
+  node.tabIndex = -1;
+  node.style.outline = "none";
+  node.addEventListener("focus", on);
+  node.addEventListener("blur", off);
 }
 
 /** Hover colour, only for real pointers. */
@@ -291,6 +305,28 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
     `pointer-events:auto;box-sizing:border-box;width:100%;max-width:35em;padding:1.35em 1.5em 0.9em;${glass("1.15em")}`,
   );
   box.setAttribute("role", "dialog");
+  // The focused choice answers Enter/Space itself, and the arrows walk the choices.
+  box.addEventListener("keydown", (e) => {
+    const row =
+      e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("[data-row]") : null;
+    if (!row || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const rows = [...box.querySelectorAll<HTMLElement>("[data-row]")];
+      const at = rows.indexOf(row);
+      const next =
+        rows[Math.min(Math.max(at + (e.key === "ArrowDown" ? 1 : -1), 0), rows.length - 1)];
+      e.preventDefault();
+      e.stopPropagation();
+      next?.focus({ preventScroll: true });
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      const index = row.dataset.row;
+      if (index === "next") handlers.advance();
+      else handlers.choose(Number(index));
+    }
+  });
   dialogueHost.append(box);
   const dialogueP = presence(box, "pop", "block");
   const threadSvg = svg("svg", { width: "100%", height: "100%", "aria-hidden": "true" });
@@ -310,7 +346,7 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
     const body = el("div", "min-width:0");
     const text = el(
       "p",
-      `margin:0;font:italic 400 1.02em/1.4 ${SERIF};color:var(--ce-text);opacity:0.88;overflow-wrap:anywhere`,
+      `margin:0;font:italic 400 1.02em/1.4 ${SERIF};color:var(--ce-text);opacity:0.88;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden`,
       card.quote ? `“${card.quote}”` : card.name,
     );
     const fn = el(
@@ -335,6 +371,7 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
 
   function renderDialogue(d: DialogueView | null, m: OverlayModel): void {
     if (!d) {
+      if (box.contains(root.ownerDocument.activeElement)) handlers.focusGame();
       dialogueP.hide();
       threadSvg.replaceChildren();
       dialogueKey = "";
@@ -344,6 +381,8 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
     dialogueHost.style.bottom = m.dock === "bottom" ? "1em" : "";
     box.style.transformOrigin = m.dock === "top" ? "50% 100%" : "50% 0%";
     box.setAttribute("aria-label", `${d.speaker} speaks`);
+    const keyNow = `${d.speakerId}|${d.line}|${d.sources.length}`;
+    const hadFocus = box.contains(root.ownerDocument.activeElement);
     box.replaceChildren();
 
     const header = el("header", "display:flex;align-items:center;gap:0.85em;margin-bottom:0.7em");
@@ -379,16 +418,17 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
         "display:flex;justify-content:flex-end;align-items:center;margin:0.2em -0.7em 0;padding:0.55em 0.7em;border-radius:0.65em;color:var(--ce-text-muted);font-size:0.93em",
       );
       next.append(kbd("Space"), el("span", "", "Continue"));
+      next.dataset.row = "next";
+      next.setAttribute("role", "button");
       pressable(next, handlers.advance);
-      hoverable(
-        next,
-        () => {
-          next.style.backgroundColor = "var(--ce-accent-wash)";
-        },
-        () => {
-          next.style.backgroundColor = "";
-        },
-      );
+      const nextOn = () => {
+        next.style.backgroundColor = "var(--ce-accent-wash)";
+      };
+      const nextOff = () => {
+        next.style.backgroundColor = "";
+      };
+      hoverable(next, nextOn, nextOff);
+      focusable(next, nextOn, nextOff);
       box.append(next);
     } else {
       const list = el("div", "margin:0 -0.7em;display:flex;flex-direction:column");
@@ -400,28 +440,28 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
         const cap = kbd(String(i + 1));
         row.append(cap, el("span", "min-width:0;overflow-wrap:anywhere", text));
         row.setAttribute("role", "button");
+        row.dataset.row = String(i);
         pressable(row, () => handlers.choose(i));
-        hoverable(
-          row,
-          () => {
-            row.style.backgroundColor = "var(--ce-accent-wash)";
-            cap.style.background = "var(--ce-accent-fill)";
-            cap.style.borderColor = "var(--ce-accent-fill)";
-            cap.style.color = "var(--ce-on-accent)";
-          },
-          () => {
-            row.style.backgroundColor = "";
-            cap.style.background = "var(--ce-surface)";
-            cap.style.borderColor = "var(--ce-line)";
-            cap.style.color = "var(--ce-text-muted)";
-          },
-        );
+        const rowOn = () => {
+          row.style.backgroundColor = "var(--ce-accent-wash)";
+          cap.style.background = "var(--ce-accent-fill)";
+          cap.style.borderColor = "var(--ce-accent-fill)";
+          cap.style.color = "var(--ce-on-accent)";
+        };
+        const rowOff = () => {
+          row.style.backgroundColor = "";
+          cap.style.background = "var(--ce-surface)";
+          cap.style.borderColor = "var(--ce-line)";
+          cap.style.color = "var(--ce-text-muted)";
+        };
+        hoverable(row, rowOn, rowOff);
+        focusable(row, rowOn, rowOff);
         list.append(row);
       });
       box.append(list);
     }
 
-    const key = `${d.speakerId}|${d.line}|${d.sources.length}`;
+    const key = keyNow;
     const drawThread = () => {
       threadSvg.replaceChildren();
       const at = m.speakerAt;
@@ -462,6 +502,10 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
     };
     const fresh = dialogueP.show(drawThread);
     if (!fresh && key !== dialogueKey) drawThread();
+    // A new line, or a re-render that destroyed the focused row: put focus on the first choice.
+    if (fresh || key !== dialogueKey || hadFocus) {
+      box.querySelector<HTMLElement>("[data-row]")?.focus({ preventScroll: true });
+    }
     dialogueKey = key;
   }
 
@@ -681,14 +725,15 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
     modal.append(bar);
   }
 
-  function renderEnding(e: EndingView): void {
+  function renderEnding(e: EndingView, instant: boolean): void {
     modal.style.maxWidth = "28em";
     modal.style.padding = "1.4em 1.6em 1.3em";
     modal.style.textAlign = "center";
     modal.setAttribute("role", "dialog");
     modal.setAttribute("aria-label", e.title);
     modal.replaceChildren();
-    const reduced = prefersReducedMotion();
+    // A re-render of the same ending (e.g. after "Reveal the answer") swaps in place, without replaying.
+    const reduced = prefersReducedMotion() || instant;
     const rise = (node: HTMLElement, delay: number) => {
       if (reduced) return;
       node.animate(
@@ -791,7 +836,7 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
         (ring.style as CSSStyleDeclaration).transformBox = "view-box";
       }
     }
-    modal.append(stage);
+    if (e.won || e.culprit) modal.append(stage);
 
     const base = e.won ? 520 + knots * 55 : 160;
     const title = el(
@@ -807,29 +852,58 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
     );
     rise(detail, base + 120);
     modal.append(title, detail);
-    if (e.accused) {
+    const notes: string[] = [];
+    if (e.accused) notes.push(`You accused ${e.accused.name}.`);
+    if (e.missedClues !== undefined) {
+      notes.push(
+        e.missedClues === 0
+          ? "You found every clue."
+          : `${e.missedClues} ${e.missedClues === 1 ? "clue is" : "clues are"} still unfound.`,
+      );
+    }
+    if (notes.length > 0) {
       const who = el(
         "p",
         "margin:-0.7em 0 1.1em;font-size:0.9em;color:var(--ce-text-muted)",
-        `You accused ${e.accused.name}.`,
+        notes.join(" "),
       );
       rise(who, base + 160);
       modal.append(who);
     }
-    const again = el(
+    const button = (label: string, primary: boolean, onPress: () => void) => {
+      const b = el(
+        "div",
+        `display:inline-flex;align-items:center;gap:0.5em;padding:0 1.3em;height:2.5em;border-radius:0.65em;font:500 1em/1 ${SANS};${
+          primary
+            ? "background:var(--ce-accent-fill);color:var(--ce-on-accent)"
+            : "background:var(--ce-surface);border:1px solid var(--ce-line);color:var(--ce-text);box-sizing:border-box"
+        }`,
+        label,
+      );
+      b.setAttribute("role", "button");
+      pressable(b, onPress);
+      return b;
+    };
+    const row = el(
       "div",
-      `display:inline-flex;align-items:center;padding:0 1.3em;height:2.5em;border-radius:0.65em;background:var(--ce-accent-fill);color:var(--ce-on-accent);font:500 1em/1 ${SANS}`,
-      e.won ? "Play again" : "Try again",
+      "display:flex;flex-wrap:wrap;gap:0.6em;justify-content:center;align-items:center",
     );
-    pressable(again, handlers.restart);
+    if (e.canResume) {
+      row.append(
+        button("Keep investigating", true, handlers.keepInvestigating),
+        button("Reveal the answer", false, handlers.revealAnswer),
+      );
+    } else {
+      row.append(button(e.won ? "Play again" : "Try again", true, handlers.restart));
+    }
     const keys = el(
       "div",
       "margin-top:0.7em;color:var(--ce-text-faint);font-size:0.86em",
-      "Enter or Space",
+      e.canResume ? "Enter keeps investigating. R reveals the answer." : "Enter or Space",
     );
-    rise(again, base + 260);
+    rise(row, base + 260);
     rise(keys, base + 300);
-    modal.append(again, keys);
+    modal.append(row, keys);
   }
 
   function renderModal(m: OverlayModel): void {
@@ -840,7 +914,7 @@ export function createOverlay(handlers: OverlayHandlers): Overlay {
       return;
     }
     if (kind === "accuse") renderAccuse(m);
-    else if (m.ending) renderEnding(m.ending);
+    else if (m.ending) renderEnding(m.ending, modalKey === "ending");
     const fresh = scrimP.show();
     if (fresh || kind !== modalKey) {
       modalAnim?.cancel();

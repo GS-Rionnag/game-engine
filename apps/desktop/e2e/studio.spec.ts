@@ -151,6 +151,10 @@ test("cancel during a slow stage reports Cancelled and leaves no claude processe
   await page.getByTestId("cancel").click();
   await page.getByTestId("cancel-confirm").click();
   await expect(page.getByTestId("error")).toContainText(/cancelled/i, { timeout: 15_000 });
+  // The failure puts focus on the way out, and from there the prompt takes it back.
+  await expect(page.getByRole("button", { name: "Try again" })).toBeFocused();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByLabel("Describe your game")).toBeFocused();
 
   const pids = readFileSync(pidFile, "utf8").trim().split("\n").map(Number);
   await expect.poll(() => pids.filter(isAlive), { timeout: 15_000 }).toEqual([]);
@@ -173,4 +177,202 @@ test("world explorer lists the cast and shows a source quote", async () => {
   const card = page.getByTestId("source-card").first();
   await expect(card).toBeVisible();
   await expect(card).toContainText(/Chapter \d+ — /);
+});
+
+// ---- Play view ---------------------------------------------------------------------------------
+
+/** Builds the fake-CLI game and waits until the player has loaded. */
+async function buildPlayable(page: Page): Promise<void> {
+
+  const questions = page.getByTestId("director-questions");
+  await expect(questions).toBeVisible({ timeout: 15_000 });
+  // Arriving at the questions puts keyboard focus on the first one.
+  await expect(questions.locator("input[type=radio]:checked").first()).toBeFocused();
+  await page.getByTestId("submit-answers").click();
+  await expect(page.getByTestId("play-title")).toHaveText(GAME_TITLE, { timeout: 60_000 });
+  await expect(page.getByTestId("player-wrapper")).toHaveAttribute("data-state", "loaded", {
+    timeout: 15_000,
+  });
+  // A build watched to the end waits on "Play" over the finished board; the reveal then hands over.
+  const play = page.getByRole("button", { name: /^Play( the game)?$/ });
+  await expect(play).toBeVisible({ timeout: 15_000 });
+  await play.click();
+  await expect(play).toHaveCount(0, { timeout: 15_000 });
+}
+
+type GameWindow = {
+  __GAME__?: { state(): { clues: string[]; outcome: string; mode: string } };
+};
+
+function gameFrame(page: Page) {
+  const frame = page.frames().find((f) => f.url().startsWith("ce-player://"));
+  if (!frame) throw new Error("player frame not found");
+  return frame;
+}
+
+async function resizeWindow(width: number, height: number) {
+  await app?.evaluate(
+    ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]?.setContentSize(w, h),
+    [width, height] as [number, number],
+  );
+}
+
+/** Puts keyboard focus inside the game, as a click on it would. */
+async function focusGame(page: Page) {
+  await page.getByTestId("player-frame").focus();
+  await gameFrame(page).locator("#game").focus();
+}
+
+const keys = async (page: Page, ...names: string[]) => {
+  for (const name of names) await page.keyboard.press(name);
+};
+
+test("play view fits the window at 1280x800 and 1100x700, and arrow keys never scroll the page", async () => {
+  test.setTimeout(90_000);
+  const { page } = await launch(happy);
+  await buildPlayable(page);
+  for (const [w, h] of [
+    [1280, 800],
+    [1100, 700],
+  ] as const) {
+    await resizeWindow(w, h);
+    await expect.poll(() => page.evaluate(() => window.innerHeight), { timeout: 5_000 }).toBe(h);
+    await page.waitForTimeout(250);
+    const box = await page.evaluate(() => {
+      const f = document.querySelector('[data-testid="player-frame"]')?.getBoundingClientRect();
+      return {
+        scrollHeight: document.documentElement.scrollHeight,
+        innerHeight: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        bottom: f?.bottom ?? 0,
+        height: f?.height ?? 0,
+      };
+    });
+    expect(box.scrollHeight, `${w}x${h} page scrolls vertically`).toBeLessThanOrEqual(
+      box.innerHeight,
+    );
+    expect(box.scrollWidth).toBeLessThanOrEqual(box.innerWidth);
+    expect(box.bottom).toBeLessThanOrEqual(box.innerHeight);
+    // The game is not a thumbnail: it takes most of the window.
+    expect(box.height).toBeGreaterThan(box.innerHeight * 0.7);
+  }
+
+  await focusGame(page);
+  await keys(page, "ArrowDown", "ArrowDown", "ArrowRight", "ArrowLeft", "Space", "PageDown");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("Ctrl+, pressed inside the game opens Settings", async () => {
+  test.setTimeout(90_000);
+  const { page } = await launch(happy);
+  await buildPlayable(page);
+  await focusGame(page);
+  const settings = page.getByTestId("settings-button");
+  await expect(settings).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Control+,");
+  await expect(settings).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a dialogue shows the book line and focuses its first choice; a clue toasts once; a wrong accusation names no culprit", async () => {
+  test.setTimeout(120_000);
+  const { page, gamesDir } = await launch(happy);
+  await buildPlayable(page);
+  await resizeWindow(1280, 800);
+  if (process.env.CE_SHOTS_TAG === "dark") {
+    await page.getByTestId("settings-button").click();
+    await page.getByTestId("theme-dark").check({ force: true });
+    await page.keyboard.press("Escape");
+  }
+  const frame = gameFrame(page);
+  await focusGame(page);
+
+
+  await keys(page, "ArrowRight", "ArrowRight", "ArrowRight", "Space");
+  const row = frame.locator("[data-row]:visible").first();
+  await expect(row).toBeVisible();
+  await expect(row).toBeFocused();
+  // The card shows the real book line and chapter, not the fact's name.
+
+  await keys(page, "1");
+  const dialogue = frame.locator('[role="dialog"]').first();
+  await expect(dialogue).toContainText(/“.{12,}”/);
+  await expect(dialogue).toContainText(/Chapter \d+/);
+  await expect(dialogue).not.toContainText("Built on this line");
+  if (process.env.CE_SHOTS_DIR) {
+    await page.waitForTimeout(700);
+    await page.screenshot({
+      path: path.join(
+        process.env.CE_SHOTS_DIR,
+        `fix-play-dialogue-${process.env.CE_SHOTS_TAG ?? "light"}.png`,
+      ),
+    });
+  }
+
+  // Close the dialogue: focus returns to the game, so the arrow keys move the player again.
+  for (let i = 0; i < 12; i++) {
+    const rows = frame.locator("[data-row]:visible");
+    const n = await rows.count();
+    if (n === 0) break;
+    const onlyNext = (await rows.first().getAttribute("data-row")) === "next";
+    await page.keyboard.press(onlyNext ? "Enter" : String(n));
+  }
+  await expect(frame.locator("[data-row]:visible")).toHaveCount(0);
+  await expect(frame.locator("#game")).toBeFocused();
+
+
+  await keys(page, "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowDown", "ArrowDown");
+  await keys(page, "ArrowRight", "ArrowRight", "Space");
+  const gameToast = frame.getByText(/Added to notebook/);
+  await expect(gameToast).toHaveCount(1);
+  const clueText = (await gameToast.locator("xpath=..").locator("em").textContent()) ?? "";
+  expect(clueText.length).toBeGreaterThan(10);
+  await expect(page.getByText(clueText)).toHaveCount(0);
+
+  // Accuse someone who did not do it.
+
+  const saved = readdirSync(worldDir)[0] as string;
+  const bp = JSON.parse(readFileSync(path.join(worldDir, saved, "blueprint.json"), "utf8")) as {
+    cast: { characterId: string; role: string }[];
+    mystery: { culprit: string; motive: string };
+  };
+  const suspects = bp.cast.filter((c) => c.role !== "player");
+  const wrong = suspects.findIndex((c) => c.characterId !== bp.mystery.culprit);
+  await keys(page, "a", String(wrong + 1), "Enter");
+  const ending = frame.locator('[role="dialog"]').last();
+  await expect(ending).toContainText("That's not who did it.");
+
+  await expect(ending).not.toContainText(bp.mystery.motive.slice(0, 20));
+  if (process.env.CE_SHOTS_DIR) {
+    await page.waitForTimeout(700);
+    await page.screenshot({
+      path: path.join(
+        process.env.CE_SHOTS_DIR,
+        `fix-play-lose-${process.env.CE_SHOTS_TAG ?? "light"}.png`,
+      ),
+    });
+  }
+
+  // Revealing the answer is an explicit opt-in.
+  await ending.getByText("Reveal the answer").click();
+
+  await expect(ending).toContainText(bp.mystery.motive.slice(0, 20));
+  await expect(ending.getByText("Try again")).toBeVisible();
+});
+
+test("keep investigating resumes the game with its clues and the accuse panel closed", async () => {
+  test.setTimeout(120_000);
+  const { page } = await launch(happy);
+  await buildPlayable(page);
+  const frame = gameFrame(page);
+  await focusGame(page);
+  const state = () => frame.evaluate(() => (window as unknown as GameWindow).__GAME__?.state());
+  await keys(page, "ArrowDown", "ArrowDown", "ArrowRight", "ArrowRight", "Space");
+  await expect.poll(async () => (await state())?.clues.length).toBe(1);
+  await keys(page, "a", "1", "Enter");
+  await expect.poll(async () => (await state())?.outcome).toBe("lost");
+  await keys(page, "Enter");
+  await expect.poll(async () => (await state())?.outcome).toBe("playing");
+  expect((await state())?.mode).toBe("world");
+  expect((await state())?.clues.length).toBe(1);
 });

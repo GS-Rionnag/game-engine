@@ -5,6 +5,7 @@
  */
 import {
   drawDuration,
+  edgeSlots,
   knotIndexes,
   knotPoint,
   planDraws,
@@ -35,11 +36,19 @@ interface Known {
   /** It draws on (rather than fading in): its path shows until the knot has landed. */
   draws: boolean;
   freshUntil: number;
+  /** Was drawn in pencil and is being inked over (the pencil line stays under the ink until it lands). */
+  inking: boolean;
+  /** Was shown, then lost an end (a sketch tray going away): it draws again when the end comes back. */
+  lost: boolean;
+  /** Has had both ends at least once. */
+  seen: boolean;
 }
 
 interface Parts {
   g: SVGGElement;
   path: SVGPathElement | null;
+  /** The pencil line under the ink while a pencil thread is inked over. */
+  under: SVGPathElement | null;
   dot: SVGCircleElement | null;
   knot: SVGGElement | null;
 }
@@ -57,6 +66,7 @@ const setAttr = (el: Element, name: string, on: boolean) => {
 
 export class ThreadController {
   private threads: readonly ThreadSpec[] = [];
+  private pencil = new Map<string, boolean>();
   private parts = new Map<string, Parts>();
   private known = new Map<string, Known>();
   private activeEnds: number[] = [];
@@ -82,6 +92,7 @@ export class ThreadController {
       this.parts.set(id, {
         g,
         path: g.querySelector(".lb-thread-path"),
+        under: g.querySelector(".lb-thread-under"),
         dot: g.querySelector(".lb-thread-dot"),
         knot: g.querySelector(".lb-knot"),
       });
@@ -89,7 +100,18 @@ export class ThreadController {
     const ids = new Set(threads.map((t) => t.id));
     for (const id of this.known.keys()) if (!ids.has(id)) this.known.delete(id);
     for (const t of threads) {
-      if (this.known.has(t.id)) continue;
+      const k = this.known.get(t.id);
+      const wasPencil = this.pencil.get(t.id);
+      this.pencil.set(t.id, t.pencil);
+      if (k) {
+        // The Builder inks a pencilled thread: it draws again, in ink, over its pencil line.
+        if (wasPencil && !t.pencil && this.mounted) {
+          k.phase = "pending";
+          k.since = now;
+          k.inking = true;
+        }
+        continue;
+      }
       this.known.set(t.id, {
         phase: this.mounted ? "pending" : "settled",
         since: now,
@@ -97,8 +119,12 @@ export class ThreadController {
         strokeEnd: 0,
         draws: false,
         freshUntil: 0,
+        inking: false,
+        lost: false,
+        seen: false,
       });
     }
+    for (const id of this.pencil.keys()) if (!ids.has(id)) this.pencil.delete(id);
     this.mounted = true;
   }
 
@@ -140,8 +166,23 @@ export class ThreadController {
           { x: board.x - root.left, y: board.y - root.top },
           t.elementKey,
           idx.get(t.id) ?? 0,
+          board.exact,
         ),
       });
+    }
+    // Quotes out of view attach along the edge in book order, so their threads don't all leave from one point.
+    if (pane) {
+      const edged: { key: string; edge: "top" | "bottom"; order: number }[] = [];
+      for (const { t, quote } of reads) {
+        const start = geometry.get(t.id)?.start;
+        if (start?.edge && quote) edged.push({ key: t.factId, edge: start.edge, order: quote.top });
+      }
+      const slots = edgeSlots(edged, pane);
+      for (const t of this.threads) {
+        const geo = geometry.get(t.id);
+        const y = slots.get(t.factId);
+        if (geo?.start?.edge && y !== undefined) geo.start = { ...geo.start, y };
+      }
     }
 
     // Which pending threads can appear now.
@@ -150,6 +191,13 @@ export class ThreadController {
     for (const t of this.threads) {
       const k = this.known.get(t.id);
       const geo = geometry.get(t.id);
+      if (k && geo) k.seen = true;
+      if (k && !geo && k.phase !== "pending" && k.seen) k.lost = true;
+      else if (k?.lost && geo) {
+        k.lost = false;
+        k.phase = "pending";
+        k.since = now;
+      }
       if (k?.phase !== "pending" || !geo) continue;
       if (geo.start)
         arriving.push({ id: t.id, duration: drawDuration(geo.start, geo.knot), knotOnly: false });
@@ -182,6 +230,8 @@ export class ThreadController {
         const plan = planOf.get(t.id);
         const delay = plan?.delay == null ? null : plan.delay + LEAD_MS;
         k.phase = "shown";
+        setAttr(g, "data-inking", k.inking);
+        k.inking = false;
         if (delay === null) {
           g.style.setProperty("--delay", "0ms");
           g.setAttribute("data-appear", "");
@@ -203,7 +253,9 @@ export class ThreadController {
       const start = geo.start;
       setAttr(g, "data-nopath", start === null);
       if (start) {
-        path?.setAttribute("d", threadPath(start, geo.knot));
+        const d = threadPath(start, geo.knot);
+        path?.setAttribute("d", d);
+        parts.under?.setAttribute("d", d);
         dot?.setAttribute("cx", String(start.x));
         dot?.setAttribute("cy", String(Math.round(start.y * 10) / 10));
         if (start.edge) g.setAttribute("data-edge", start.edge);
@@ -219,7 +271,10 @@ export class ThreadController {
     const edges = { top: null as number | null, bottom: null as number | null, x: 0 };
     for (const [id, e] of this.edgeOf) {
       if (!shown.has(id)) continue;
-      edges[e.edge] = e.y;
+      // The chevron marks the outermost slot.
+      const was = edges[e.edge];
+      edges[e.edge] =
+        was === null ? e.y : e.edge === "top" ? Math.min(was, e.y) : Math.max(was, e.y);
       edges.x = e.x;
     }
     for (const side of ["top", "bottom"] as const) {
@@ -259,6 +314,7 @@ export class ThreadController {
         parts.g.removeAttribute("data-draw");
         parts.g.removeAttribute("data-land");
         parts.g.removeAttribute("data-appear");
+        parts.g.removeAttribute("data-inking");
         k.motionEnd = 0;
       }
     }
@@ -282,6 +338,7 @@ export class ThreadController {
       setAttr(g, "data-collapsed", !look.path);
     }
     setAttr(this.svg, "data-isolate", anyHot);
+    setAttr(this.svg, "data-all", this.registry.showAll());
     this.writeEdges(shown);
     if (next !== Number.POSITIVE_INFINITY)
       this.timer = setTimeout(() => this.applyLooks(), Math.max(16, next - now + 4));

@@ -55,9 +55,14 @@
     opacity: 1;
   }
 }
+/* Reduced motion follows the app setting: html[data-motion] is the effective value (OS only when it is absent). */
 @media (prefers-reduced-motion: reduce) {
-  .ce-dots i {
+  :root:not([data-motion]) .ce-dots i {
     animation: none;
     opacity: 0.6;
   }
+}
+:root[data-motion="reduced"] .ce-dots i {
+  animation: none;
+  opacity: 0.6;
 }

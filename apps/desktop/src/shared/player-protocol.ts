@@ -15,14 +15,29 @@ export const PLAYER_FRAME_URL = "ce-player://player/index.html";
 
 export const PlayerConnect = z.strictObject({ kind: z.literal("connect") });
 
+/** The book line behind a cited fact, for the dialogue's "built on this line" card. */
+export const FactQuote = z.strictObject({
+  quote: z.string().max(4000),
+  chapter: z.number().int().min(0),
+  chapterTitle: z.string().max(300).optional(),
+});
+export type FactQuote = z.infer<typeof FactQuote>;
+
 export const ParentToFrame = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("load"), blueprint: Blueprint }),
+  z.strictObject({
+    kind: z.literal("load"),
+    blueprint: Blueprint,
+    /** Additive and optional: passage text per cited fact id. Without it cards show fact names. */
+    quotes: z.record(z.string(), FactQuote).optional(),
+  }),
   z.strictObject({ kind: z.literal("unload") }),
   z.strictObject({ kind: z.literal("state") }),
   z.strictObject({
     kind: z.literal("theme"),
     tokens: z.record(z.string(), z.string()),
     mode: z.enum(["light", "dark"]),
+    /** Additive: the app's effective motion setting. Absent means "follow the frame's own OS media query". */
+    reducedMotion: z.boolean().optional(),
   }),
 ]);
 export type ParentToFrame = z.infer<typeof ParentToFrame>;
@@ -41,5 +56,7 @@ export const FrameToParent = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("error"), message: z.string().max(MAX_ERROR_MESSAGE) }),
   z.strictObject({ kind: z.literal("state"), value: PlayerStateValue }),
   z.strictObject({ kind: z.literal("clue-gained"), clueId: z.string(), text: z.string() }),
+  /** Ctrl/Cmd+, pressed inside the game: the parent opens its Settings popover. */
+  z.strictObject({ kind: z.literal("open-settings") }),
 ]);
 export type FrameToParent = z.infer<typeof FrameToParent>;

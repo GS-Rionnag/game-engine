@@ -111,5 +111,10 @@ describe("getPassage and settings", () => {
     }
     expect(Settings.safeParse({ theme: "sepia" }).success).toBe(false);
     expect(Settings.safeParse({}).success).toBe(false);
+    expect(Settings.parse({ theme: "dark" }).motion).toBe("system");
+    for (const motion of ["system", "full", "reduced"]) {
+      expect(Settings.safeParse({ theme: "dark", motion }).success).toBe(true);
+    }
+    expect(Settings.safeParse({ theme: "dark", motion: "none" }).success).toBe(false);
   });
 });

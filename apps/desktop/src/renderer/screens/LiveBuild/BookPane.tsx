@@ -8,15 +8,20 @@ import {
 } from "../../components/QuoteCard";
 import { groupPassages, type PassageRef } from "../../lib/live-build/passages";
 import type { FactView, LiveView } from "../../lib/live-build/view";
+import { useMotionReduced } from "../../theme/use-motion-reduced";
 import { useAnchorRegistry } from "./anchors";
 import { type BookSource, nameOf, type WorldNames } from "./book-source";
 import { type Loaded, usePassages } from "./use-passages";
 
 /** Characters of surrounding text either side of a pick. */
 const CONTEXT = 140;
-/** Auto-scroll to a newly tied quote only when the user hasn't scrolled lately (DESIGN.md 4.1 step 3). */
+/** Auto-scroll to the newest pick only when the user hasn't scrolled lately (DESIGN.md 4.1 step 3). */
 const USER_SCROLL_QUIET_MS = 4000;
-const AUTO_SCROLL_EVERY_MS = 450;
+/**
+ * At most one auto-scroll this often. Only a new pick scrolls the pane, never a burst of pieces tying old picks: a
+ * pane that keeps moving would drag every thread's start to the edge.
+ */
+const AUTO_SCROLL_EVERY_MS = 1500;
 
 interface BookPaneProps {
   view: LiveView;
@@ -174,37 +179,39 @@ export const BookPane = memo(function BookPane({
   const focusFact =
     view.focus?.factIds.find((id) => view.facts.some((f) => f.factId === id)) ?? null;
 
-  // Auto-scroll: bring the newest tied quote into view, unless the user scrolled in the last 4 s.
+  // Auto-scroll: bring the newest pick into view when it isn't, unless the user scrolled in the last 4 s.
   const userScrolledAt = useRef(0);
-  const lastAuto = useRef(0);
-  const newestTied = view.threads.at(-1)?.factId ?? null;
+  const reduced = useMotionReduced();
+  const reducedRef = useRef(reduced);
+  reducedRef.current = reduced;
+  const lastAuto = useRef(Number.NEGATIVE_INFINITY);
+  const newestPick = view.facts.at(-1)?.factId ?? null;
   useEffect(() => {
     const root = scrollRef.current;
-    if (!root || !newestTied) return;
+    if (!root || !newestPick) return;
     const go = () => {
       const now = performance.now();
       if (now - userScrolledAt.current < USER_SCROLL_QUIET_MS) return;
       const el = root.querySelector<HTMLElement>(
-        `[data-quote-span="${CSS.escape(newestTied)}"][data-last="true"]`,
+        `[data-quote-span="${CSS.escape(newestPick)}"][data-last="true"]`,
       );
       if (!el) return;
       const r = el.getBoundingClientRect();
       const box = root.getBoundingClientRect();
       if (r.top >= box.top + 24 && r.bottom <= box.bottom - 56) return;
       lastAuto.current = now;
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
       root.scrollTo({
         top: root.scrollTop + (r.top - box.top) - box.height / 3,
-        behavior: reduced ? "auto" : "smooth",
+        behavior: reducedRef.current ? "auto" : "smooth",
       });
     };
-    // Paced steps come faster than a smooth scroll settles: the newest quote waits its turn (trailing), so a burst
-    // still ends with the last quote in view.
+    // Picks come faster than a smooth scroll settles: the newest waits its turn (trailing, throttled), so a run of
+    // picks ends with the last one in view, and the pane moves at most once every 1.5 s.
     const wait = lastAuto.current + AUTO_SCROLL_EVERY_MS - performance.now();
     if (wait <= 0) return go();
     const t = setTimeout(go, wait);
     return () => clearTimeout(t);
-  }, [newestTied]);
+  }, [newestPick]);
 
   useEffect(() => {
     if (registry) registry.bookEl = scrollRef.current;

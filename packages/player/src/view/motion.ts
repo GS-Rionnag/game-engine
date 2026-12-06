@@ -21,8 +21,16 @@ export function lerpPoint(
   return { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
 }
 
-/** True when the user asked the system for less motion. Safe where `matchMedia` is missing. */
+let reducedMotionOverride: boolean | undefined;
+
+/** The host app's effective motion setting. `undefined` goes back to the OS media query. */
+export function setReducedMotionOverride(reduced: boolean | undefined): void {
+  reducedMotionOverride = reduced;
+}
+
+/** True when motion should be reduced: the host app's setting if it sent one, else the OS. Safe without `matchMedia`. */
 export function prefersReducedMotion(): boolean {
+  if (reducedMotionOverride !== undefined) return reducedMotionOverride;
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 

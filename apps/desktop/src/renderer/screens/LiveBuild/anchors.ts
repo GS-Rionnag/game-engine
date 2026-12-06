@@ -12,6 +12,8 @@ import type { ThreadSpec } from "../../lib/live-build/view";
 export interface ViewportPoint {
   x: number;
   y: number;
+  /** The point is already where the knot goes (a sketch's edge), not a piece's centre. */
+  exact?: boolean;
 }
 
 /** @public The thread overlay (ThreadOverlay.tsx) reads this through `ThreadAnchorsContext`; tests through `anchorsRef`. */

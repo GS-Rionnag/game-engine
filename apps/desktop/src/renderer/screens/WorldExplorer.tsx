@@ -36,7 +36,7 @@ type Names = Map<string, string>;
 
 function Ref({ id, names, onNavigate }: { id: FactId; names: Names; onNavigate: Nav }) {
   const name = names.get(id);
-  if (name === undefined) return <span className="text-faint">{id}</span>;
+  if (name === undefined) return <span className="text-muted">{id}</span>;
   return (
     <button
       type="button"
@@ -50,7 +50,7 @@ function Ref({ id, names, onNavigate }: { id: FactId; names: Names; onNavigate: 
 }
 
 function Refs({ ids, names, onNavigate }: { ids: FactId[]; names: Names; onNavigate: Nav }) {
-  if (ids.length === 0) return <span className="text-faint">None</span>;
+  if (ids.length === 0) return <span className="text-muted">None</span>;
   return (
     <span className="flex flex-wrap gap-1.5">
       {ids.map((id) => (
@@ -70,11 +70,11 @@ function Field({ name, children }: { name: string; children: ReactNode }) {
 }
 
 function Text({ value }: { value: string }) {
-  return value || <span className="text-faint">None</span>;
+  return value || <span className="text-muted">None</span>;
 }
 
 function List({ items }: { items: string[] }) {
-  if (items.length === 0) return <span className="text-faint">None</span>;
+  if (items.length === 0) return <span className="text-muted">None</span>;
   return (
     <ul className="list-disc space-y-0.5 pl-4">
       {items.map((item) => (
@@ -140,7 +140,7 @@ function Fields({ entity, names, onNavigate }: { entity: Entity; names: Names; o
         </Field>
         <Field name="Relationships">
           {entity.relationships.length === 0 ? (
-            <span className="text-faint">None</span>
+            <span className="text-muted">None</span>
           ) : (
             <ul className="space-y-0.5">
               {entity.relationships.map((r) => (
@@ -315,7 +315,7 @@ export function WorldExplorer() {
             placeholder="Search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full rounded-md border border-line bg-surface-raised px-2.5 py-1.5 text-ui text-text shadow-1 placeholder:text-faint hover:border-faint"
+            className="w-full rounded-md border border-line bg-surface-raised px-2.5 py-1.5 text-ui text-text shadow-1 placeholder:text-muted hover:border-faint"
           />
           <ul data-testid="world-list" className="m-0 max-h-[60vh] list-none overflow-y-auto p-0">
             {shown.map((e) => (
@@ -335,14 +335,14 @@ export function WorldExplorer() {
                 </button>
               </li>
             ))}
-            {shown.length === 0 && <li className="px-2.5 py-1.5 text-ui text-faint">No matches</li>}
+            {shown.length === 0 && <li className="px-2.5 py-1.5 text-ui text-muted">No matches</li>}
           </ul>
         </div>
         <div className="min-w-0">
           {selected ? (
             <article data-testid="entity-detail" data-entity-id={selected.id}>
               <h2 className="m-0 font-text text-heading text-text">{label(selected)}</h2>
-              <p className="m-0 text-ui-sm text-faint">{selected.id}</p>
+              <p className="m-0 text-ui-sm text-muted">{selected.id}</p>
               <dl className="mt-3 divide-y divide-line-soft">
                 <Fields entity={selected} names={names} onNavigate={navigate} />
               </dl>

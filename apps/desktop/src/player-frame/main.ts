@@ -3,7 +3,12 @@ import "../shared/zod-jitless";
 // Must come before anything that initialises a Pixi renderer: installs static shader/uniform sync
 // functions so Pixi never needs `new Function` (the frame CSP has no 'unsafe-eval').
 import "pixi.js/unsafe-eval";
-import { mountPlayer, type PlayerHandle, type ThemeMode } from "@ce/player";
+import {
+  mountPlayer,
+  type PlayerHandle,
+  setReducedMotionOverride,
+  type ThemeMode,
+} from "@ce/player";
 import { z } from "zod";
 import {
   FrameToParent,
@@ -11,6 +16,7 @@ import {
   ParentToFrame,
   PlayerConnect,
 } from "../shared/player-protocol";
+import { toFactQuotes } from "./quotes";
 import { acceptThemeTokens } from "./theme";
 
 // No inline styles are allowed by the frame CSP (default-src 'none'); CSSOM writes are not
@@ -60,6 +66,7 @@ async function handleMessage(message: ParentToFrame): Promise<void> {
       try {
         handle = await mountPlayer(root, message.blueprint, {
           ...(theme ? { theme } : {}),
+          ...(message.quotes ? { quotes: toFactQuotes(message.quotes) } : {}),
           onClueGained: ({ clueId, text }) => send({ kind: "clue-gained", clueId, text }),
         });
         send({ kind: "loaded" });
@@ -74,6 +81,8 @@ async function handleMessage(message: ParentToFrame): Promise<void> {
       return;
     case "theme":
       theme = { tokens: acceptThemeTokens(message.tokens), mode: message.mode };
+      // The app's motion setting wins over the frame's own OS media query (read live by the player).
+      setReducedMotionOverride(message.reducedMotion);
       applyDocumentTheme(theme);
       handle?.setTheme(theme.tokens, theme.mode);
       return;
@@ -93,6 +102,26 @@ function onPortMessage(event: MessageEvent): void {
   // Serialise: a load awaits Pixi init, and a later message must see its result.
   queue = queue.then(() => handleMessage(parsed.data)).catch(() => undefined);
 }
+
+// Ctrl/Cmd+, opens Settings, which lives in the parent: forward it from wherever focus is in the game.
+// The frame never scrolls, but a key the game ignores must not scroll the embedding page either.
+const SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  " ",
+  "PageUp",
+  "PageDown",
+]);
+window.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === ",") {
+    event.preventDefault();
+    if (!event.repeat) send({ kind: "open-settings" });
+  } else if (SCROLL_KEYS.has(event.key) && !(event.target instanceof HTMLInputElement)) {
+    event.preventDefault();
+  }
+});
 
 // Accept exactly one connect, from the embedding window, carrying exactly one port.
 window.addEventListener("message", (event) => {
