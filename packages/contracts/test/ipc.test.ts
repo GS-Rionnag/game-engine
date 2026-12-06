@@ -4,8 +4,6 @@ import {
   GetDatasetResponse,
   GetPassageRequest,
   GetPassageResponse,
-  GetWorldRequest,
-  GetWorldResponse,
   IpcChannels,
   SendMessageRequest,
   Settings,
@@ -56,20 +54,6 @@ describe("ipc additions", () => {
     expect(
       SubmitAnswersRequest.safeParse({ buildId: "b", answers: [{ questionId: "q" }] }).success,
     ).toBe(false);
-  });
-});
-
-describe("getWorld", () => {
-  it("has a channel and slug-validated request", () => {
-    expect(IpcChannels.getWorld).toBe("ce:get-world");
-
-    for (const bad of ["", "../x", "a/b", "A", "a.b"]) {
-      expect(GetWorldRequest.safeParse({ worldId: bad }).success, bad).toBe(false);
-    }
-  });
-  it("response requires a pack and chapters", () => {
-    expect(GetWorldResponse.safeParse({ chapters: [] }).success).toBe(false);
-    expect(GetWorldResponse.safeParse({ pack: {}, chapters: [] }).success).toBe(false);
   });
 });
 

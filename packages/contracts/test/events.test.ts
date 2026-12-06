@@ -207,7 +207,7 @@ describe("EngineEvent world refs accept dataset slugs", () => {
       expect(r.success, e.type).toBe(true);
     }
   });
-  it.each(["Bad Id", "", "../x"])("rejects garbage id %j", (id) => {
+  it.each(["Bad Id", "", "../x", "char_x", "rule!x"])("rejects garbage id %j", (id) => {
     for (const e of withId(id)) {
       expect(EngineEvent.safeParse({ ...b, ...e }).success, e.type).toBe(false);
     }

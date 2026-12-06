@@ -20,7 +20,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** Before `stage.progress` gives done/total: a static 30 % segment. No shimmer, no loop. */
+/** Before done/total is known: a static 30 % segment. No shimmer, no loop. */
 export const Indeterminate: Story = {
   play: async ({ canvas }) => {
     const bar = canvas.getByRole("progressbar", { name: "Checks progress" });
@@ -73,7 +73,7 @@ function SteppingDemo() {
   );
 }
 
-/** Indeterminate until the first `stage.progress`, then the fill grows by scaleX over `ui` (240 ms). */
+/** Indeterminate until the first done/total, then the fill grows by scaleX over `ui` (240 ms). */
 export const Stepping: Story = {
   render: () => <SteppingDemo />,
   play: async ({ canvas }) => {

@@ -3,9 +3,9 @@ import { INDETERMINATE_FRACTION, progressFraction, progressText } from "./progre
 export type StageProgressTone = "go" | "repair" | "done";
 
 export interface StageProgressProps {
-  /** Items finished, from `stage.progress.done`. Omit (with `total`) for the indeterminate state. */
+  /** Items finished. Omit (with `total`) for the indeterminate state. */
   done?: number;
-  /** Items in the stage, from `stage.progress.total`. */
+  /** Items in the stage. */
   total?: number;
   /** What is being counted, for the accessible value and the count: "checks", "files". */
   unit?: string;
@@ -26,7 +26,7 @@ const FILL: Record<StageProgressTone, string> = {
 
 /**
  * Compact stage progress (DESIGN.md 5): a 1 px line under a crew card's status. Indeterminate is a static 30 %
- * segment (no shimmer, no loop) until `stage.progress` brings done/total. The fill moves by `scaleX` only, over `ui`.
+ * segment (no shimmer, no loop) until done/total is known. The fill moves by `scaleX` only, over `ui`.
  */
 export function StageProgress({
   done,

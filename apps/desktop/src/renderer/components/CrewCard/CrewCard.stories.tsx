@@ -111,7 +111,7 @@ export const Failed: Story = {
   },
 };
 
-/** Builder and Checks show done/total once `stage.progress` carries it. */
+/** Builder and Checks show done/total when the stage reports done/total. */
 export const WithProgress: Story = {
   args: {
     role: TAMSIN_CREW.checks,

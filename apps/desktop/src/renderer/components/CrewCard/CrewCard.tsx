@@ -16,11 +16,11 @@ interface CrewProgress {
 export interface CrewCardProps {
   role: CrewRole;
   state: CrewState;
-  /** Plain words from `stage.progress.message`, or the summary once done. Serif, two lines at most. */
+  /** Plain words about what the bot is doing, or the summary once done. Serif, two lines at most. */
   status: string;
   /** Derived next-up stage (see `deriveStandby`): amber cue, badge "Next up". Only meaningful while waiting. */
   standby?: boolean;
-  /** Determinate once `stage.progress` gives done/total; omit for no progress line. */
+  /** Determinate once done/total is known; omit for no progress line. */
   progress?: CrewProgress | null;
   ref?: Ref<HTMLDivElement>;
   className?: string;

@@ -12,7 +12,9 @@ import {
   ThreadId,
   WaitReason,
 } from "./orchestrator";
-import { FactId } from "./world";
+
+
+const FactId = z.string().regex(/^(char|place|obj|event|rule)\.[a-z0-9-]+$/);
 
 /** Id of a world entity: a legacy dotted fact id or a plain slug. The two patterns never overlap. */
 const WorldRef = z.union([FactId, DatasetSlug]).describe("A world entity id.");

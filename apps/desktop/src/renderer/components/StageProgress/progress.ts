@@ -2,7 +2,7 @@
 
 export const INDETERMINATE_FRACTION = 0.3;
 
-/** 0..1 once `stage.progress` gives done/total; null while indeterminate. */
+/** 0..1 once done/total is known; null while indeterminate. */
 export function progressFraction(
   done: number | undefined,
   total: number | undefined,

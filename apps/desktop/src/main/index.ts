@@ -27,7 +27,6 @@ import { createSecretsStore, safeStorageCipher } from "./secrets";
 import { createSettingsStore } from "./settings-store";
 import { originOf } from "./url-policy";
 import { windowBackground } from "./window-theme";
-import { createWorldService } from "./world-service";
 import { resolveWorldsDir } from "./worlds-dir";
 
 /** Production renderer is served from this privileged scheme so CSP can be sent as a real header. */
@@ -101,7 +100,6 @@ const worldsDir = resolveWorldsDir({
   resourcesPath: process.resourcesPath,
   override: process.env.CE_WORLDS_DIR,
 });
-const getWorld = createWorldService(worldsDir);
 const getPassage = createPassageService(worldsDir);
 const datasets = createDatasetService(worldsDir);
 const userDataDir = app.getPath("userData");
@@ -198,10 +196,6 @@ function registerIpc(): void {
   ipcMain.handle(
     IpcChannels.submitAnswers,
     guarded((payload: unknown) => engine.submitAnswers(payload)),
-  );
-  ipcMain.handle(
-    IpcChannels.getWorld,
-    guarded((payload: unknown) => getWorld(payload)),
   );
   ipcMain.handle(
     IpcChannels.getDataset,
