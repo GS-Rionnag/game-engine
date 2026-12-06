@@ -4,21 +4,46 @@
  *
  * A turn is accepted item by item: a bad item is rejected with a plain reason and a path into the turn
  * (`orders[2].refs[0]`); the rest stands. Items are checked in this order, each seeing the effect of the
- * ones before: cancel → retire → spawn → orders → mute → ask → waive. So a retire may count a same-turn
+ * ones before: cancel → retire → spawn → brief → orders → mute → ask → waive. So a retire may count a same-turn
  * cancel, a spawn may use room a retire freed, and an order may go to a bot spawned this turn.
+ *
+ * Studio builds (`config.studio`, WO12.B4, Phase N §2.1, §2.3, §2.6): orders carry no slot. Each one passes, in order,
+ * the brief gate (`orderGateProblem`: only Archivist orders before the first approval; a pending revision, or a brief
+ * proposed in the same turn, holds every other role), a non-empty `writes`, `checkWrites` (module roles need their own
+ * design module; designer/Builder/archivist may not name one; the Builder only while the test build fails), and the
+ * role's readiness: makers need the design to fit the approved brief (`designProblems`), the Inspector captured text,
+ * the tester a clean test build, a critic a passed proof. A studio order can't be met by a dependency: the Director
+ * orders it once its inputs exist. The ask takes `studio` only in a studio build and the legacy list only otherwise;
+ * a turn's `brief` is checked with `canPropose`. Mystery-only roles (planner, tinker, tuner) are refused.
  */
-import type {
-  BotId,
-  DirectorTurn,
-  MakerBotType,
-  OrderId,
-  OrderSpec,
-  OrderState,
-  Slot,
+import {
+  type BotId,
+  type Brief,
+  type DesignMeta,
+  type DirectorTurn,
+  ENGINE_PINS,
+  type MakerBotType,
+  MODULE_OWNERS,
+  type ModuleId,
+  type OrderId,
+  type OrderSpec,
+  type OrderState,
+  type PathGlob,
+  refusePath,
+  type Slot,
+  STUDIO_ROLES,
 } from "@ce/contracts";
+import {
+  approvedBrief,
+  type BriefGateCode,
+  canPropose,
+  orderGateProblem,
+  studioAskProblems,
+} from "./brief-gate";
 import { budgetLimits } from "./budgets";
 import { CREW_CAPS, MAX_QUESTION_CARDS, slotKind } from "./constants";
 import { isTerminal } from "./order-machine";
+import { checkWrites, type WriteRefusalCode, type WriteSpec } from "./paths-leases";
 import { deriveSlot, hasRole, resolveReads, UnknownRoleError } from "./slots";
 import type { BotRecord, DatasetIndex, OrderRecord, Rejection, Workbench } from "./types";
 
@@ -160,6 +185,14 @@ export const isKnownRole = (type: string): boolean =>
 const isMaker = (t: string): t is MakerBotType => t !== "director";
 /** The plain reason for a role the engine has no table entry for yet. */
 const notYet = (type: string) => `role not available yet (${type})`;
+const STUDIO_ROLE_SET: ReadonlySet<string> = new Set(STUDIO_ROLES);
+/** A role a studio build may spawn and order (every studio role but the director). */
+const isStudioRole = (type: string): boolean => type !== "director" && STUDIO_ROLE_SET.has(type);
+/** Whether `type` can be spawned and ordered in this build; else the plain reason. */
+const roleProblem = (type: string, studio: boolean): string | null => {
+  if (studio) return isStudioRole(type) ? null : `the ${type} is not a studio role`;
+  return isKnownRole(type) ? null : notYet(type);
+};
 const nameKey = (n: string) => n.trim().toLowerCase();
 
 /** Why an item is rejected: `at` is appended to the item's path (`""`, `.to`, `.refs[1]`). */
@@ -177,9 +210,189 @@ interface Cand {
   slot: Slot | null;
 }
 
+/** What an accepted studio order resolved to (`writes` absent: decided at admission). */
+interface Granted {
+  writes?: PathGlob[];
+  module?: ModuleId;
+}
+
+// ── studio (WO12.B4) ────────────────────────────────────────────────────────────────────────────
+
+/** Why a design doesn't fit the approved brief, or names paths no bot may write. @public */
+export type DesignProblemCode = "design-physics" | "design-path";
+/** Why a studio order was refused. @public */
+export type StudioOrderCode =
+  | BriefGateCode
+  | WriteRefusalCode
+  | DesignProblemCode
+  | "writes-empty"
+  | "no-clean-build"
+  | "no-captured-text"
+  | "no-passed-proof";
+/** @public */
+export interface StudioProblem<C extends string = StudioOrderCode> {
+  code: C;
+  message: string;
+}
+
+const problem = <C extends string>(code: C, message: string): StudioProblem<C> => ({
+  code,
+  message,
+});
+const NO_FILES: ReadonlyMap<string, string> = new Map();
+
+/**
+ * `refusePath` for a module path. A `dir/**` glob is checked through a probe file in its folder (shape, reserved
+ * folders, the bridge's name), not for the probe's extension.
+ */
+function pathRefusal(p: string): string | null {
+  if (!p.endsWith("/**")) return refusePath(p, NO_FILES)?.message ?? null;
+  const r = refusePath(`${p.slice(0, -3)}/probe`, NO_FILES);
+  return r && r.code !== "extension-not-allowed" ? r.message : null;
+}
+
+/**
+ * Why `design` doesn't fit `brief` (empty = it does): its physics must be one `ENGINE_PINS[brief.engine]` supports
+ * (DesignMeta has no engine, so its schema can't check it), and `refusePath` must accept every module path and each
+ * check module (never a `.d.ts` declaration). Pure; `design.set` should run it before the commit (§8 B5 review).
+ * @public (state.ts `design.set`, B10)
+ */
+export function designProblems(
+  design: DesignMeta,
+  brief: Brief,
+): StudioProblem<DesignProblemCode>[] {
+  const out: StudioProblem<DesignProblemCode>[] = [];
+  const engine = brief.engine.value;
+  const pin = ENGINE_PINS[engine];
+  if (!(pin.physics as readonly string[]).includes(design.physics)) {
+    out.push(
+      problem(
+        "design-physics",
+        `physics "${design.physics}" is not available on ${engine} (only ${pin.physics.join(", ")})`,
+      ),
+    );
+  }
+  for (const m of design.modules) {
+    for (const p of m.paths) {
+      const why = pathRefusal(p);
+      if (why) out.push(problem("design-path", `module "${m.id}": ${why}`));
+    }
+  }
+  const checks = [
+    ["win", design.winCheck],
+    ["lose", design.loseCheck],
+  ] as const;
+  for (const [name, check] of checks) {
+    if (!check) continue;
+    const why = check.module.toLowerCase().endsWith(".d.ts")
+      ? `"${check.module}" is a type declaration file, not code`
+      : refusePath(check.module, NO_FILES)?.message;
+    if (why) out.push(problem("design-path", `the ${name} check: ${why}`));
+  }
+  return out;
+}
+
+const MODULE_ROLES: ReadonlySet<string> = new Set(MODULE_OWNERS);
+
+/** The role's own readiness once the gate and the write check passed; null when ready. */
+function readiness(type: string, wb: Workbench): StudioProblem | null {
+  if (MODULE_ROLES.has(type)) {
+    const brief = approvedBrief(wb)?.brief;
+    const bad = wb.design && brief ? designProblems(wb.design, brief)[0] : undefined;
+    return bad
+      ? problem(
+          bad.code,
+          `The design does not fit the approved brief: ${bad.message}; have the designer fix design.md first`,
+        )
+      : null;
+  }
+  const test = wb.build?.test;
+  switch (type) {
+    case "inspector":
+      return wb.proof?.capturedText
+        ? null
+        : problem(
+            "no-captured-text",
+            "The Inspector needs the captured text of a proof replay; there is none yet (a tester's proof first)",
+          );
+    case "tester":
+      if (test?.ok) return null;
+      return problem(
+        "no-clean-build",
+        test
+          ? `The tester needs a clean test build; the latest has ${test.counts.errors} error(s) (the Builder first)`
+          : "The tester needs a clean test build; there is none yet",
+      );
+    case "critic": {
+      // The proof must have run on the current test dist: a proof of an older dist doesn't count.
+      const dist = test?.dist?.key;
+      if (wb.proof?.passed && dist !== undefined && wb.proof.key === dist) return null;
+      return problem(
+        "no-passed-proof",
+        !wb.proof
+          ? "A critic needs a passed proof; there is none yet (a tester first)"
+          : !wb.proof.passed
+            ? "A critic needs a passed proof; the latest proof failed (a tester first)"
+            : "A critic needs a passed proof of the current test build; the latest one ran on an older build (a re-check first)",
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+type StudioOrder = ({ ok: true } & Granted) | ({ ok: false } & StudioProblem);
+
+/**
+ * A studio order for a `type` bot (§2.1, §2.3, §2.6), resolved or refused: the brief gate, a non-empty `writes`,
+ * `checkWrites`, then the role's readiness. `pending`: a brief proposed in the same turn (it holds makers too).
+ */
+function studioOrder(
+  type: string,
+  spec: WriteSpec,
+  wb: Workbench,
+  pending?: "this-turn",
+): StudioOrder {
+  const gate = orderGateProblem(wb, type, pending);
+  if (gate) return { ok: false, ...gate };
+  if (spec.writes !== undefined && spec.writes.length === 0) {
+    return {
+      ok: false,
+      ...problem(
+        "writes-empty",
+        `writes: [] names nothing for the ${type} to write; leave writes out to use the default`,
+      ),
+    };
+  }
+  const w = checkWrites(type, spec, wb);
+  if (!w.ok) return { ok: false, code: w.code, message: w.message };
+  const notReady = readiness(type, wb);
+  if (notReady) return { ok: false, ...notReady };
+  // The Builder's files follow the failing build at admission; the others are fixed by the spec or the module.
+  const pin = type !== "builder" || spec.writes !== undefined;
+  return {
+    ok: true,
+    ...(pin && w.globs.length > 0 ? { writes: w.globs } : {}),
+    ...(w.module !== undefined ? { module: w.module } : {}),
+  };
+}
+
+/**
+ * Why a studio order for a `type` bot may not be created now, or null (what `validateTurn` reports for it).
+ * @public (tests; the reducer's own checks are `orderGateProblem` and admission's `checkWrites`)
+ */
+export function studioOrderProblem(
+  type: string,
+  spec: WriteSpec,
+  wb: Workbench,
+): StudioProblem | null {
+  const r = studioOrder(type, spec, wb);
+  return r.ok ? null : { code: r.code, message: r.message };
+}
+
 /**
  * Validate a Director turn against the workbench at `now`. Deterministic. Rejections come grouped by
- * field (ask, spawn, retire, orders, cancel, mute, waive), each in item order, one per item.
+ * field (ask, brief, spawn, retire, orders, cancel, mute, waive), each in item order, one per item.
  * `say`, `lookup`, `finish` and the assessment pass through (finish gates are checked elsewhere).
  */
 export function validateTurn(
@@ -189,6 +402,7 @@ export function validateTurn(
   now: number,
 ): TurnValidation {
   const rej: Record<string, Rejection[]> = {};
+  const studio = wb.config.studio === true;
   /** Keeps the items without a problem; records a rejection for each one with. In item order. */
   const sift = <T>(
     field: string,
@@ -235,7 +449,8 @@ export function validateTurn(
   const spawned = sift("spawn", turn.spawn, (s) => {
     const name = s.name.trim();
     if (!isMaker(s.type)) return bad(".type", `${s.type} can't be spawned`);
-    if (!isKnownRole(s.type)) return bad(".type", notYet(s.type));
+    const role = roleProblem(s.type, studio);
+    if (role) return bad(".type", role);
     if (name.length === 0 || name.length > 32) {
       return bad(".name", "a bot name must be 1 to 32 characters");
     }
@@ -260,7 +475,21 @@ export function validateTurn(
     return null;
   });
 
-  const { records, acceptedIdx, rejections: orderRej } = validateOrders(turn, wb, idx, now, bots);
+  // brief (studio only; a mystery build drops it, as before): the reducer's own `canPropose`.
+  let brief = studio ? turn.brief : undefined;
+  if (brief !== undefined) {
+    const why = canPropose(wb, brief);
+    if (why.length > 0) {
+      rej.brief = [{ path: "brief", reason: why.map((r) => r.message).join("; ") }];
+      brief = undefined;
+    }
+  }
+
+  const {
+    records,
+    acceptedIdx,
+    rejections: orderRej,
+  } = validateOrders(turn, wb, idx, now, bots, brief !== undefined);
   if (orderRej.length > 0) rej.orders = orderRej;
 
   // mute: the thread has messages; the bot(s) exist.
@@ -273,9 +502,24 @@ export function validateTurn(
     return j === -1 ? null : bad(`.pair[${j}]`, `there is no bot ${m.pair?.[j]}`);
   });
 
-  // ask: one question card per ask, ≤ MAX_QUESTION_CARDS per build.
+  // ask: `studio` only in a studio build, the legacy list only otherwise (§2.3, A1a); a legacy ask spends one
+  // question card, ≤ MAX_QUESTION_CARDS per build.
   let ask = turn.ask;
-  if (ask && wb.questionCards.used >= MAX_QUESTION_CARDS) {
+  if (ask?.studio !== undefined && !studio) {
+    const reason = "A studio question round needs a studio build; ask legacy questions instead";
+    rej.ask = [{ path: "ask.studio", reason }];
+    ask = undefined;
+  } else if (ask?.questions !== undefined && studio) {
+    const reason = "A studio build asks through a studio round (ask.studio), not legacy questions";
+    rej.ask = [{ path: "ask.questions", reason }];
+    ask = undefined;
+  } else if (ask?.studio !== undefined) {
+    const why = studioAskProblems(wb, ask.studio);
+    if (why.length > 0) {
+      rej.ask = [{ path: "ask.studio", reason: why.map((r) => r.message).join("; ") }];
+      ask = undefined;
+    }
+  } else if (ask && wb.questionCards.used >= MAX_QUESTION_CARDS) {
     rej.ask = [
       { path: "ask", reason: `the build has used its ${MAX_QUESTION_CARDS} question cards` },
     ];
@@ -297,6 +541,7 @@ export function validateTurn(
   };
   put("say", turn.say);
   put("ask", ask);
+  put("brief", brief);
   put("spawn", spawned);
   put("retire", retired);
   put(
@@ -309,7 +554,7 @@ export function validateTurn(
   put("waive", waived);
   put("finish", turn.finish);
 
-  const fields = ["ask", "spawn", "retire", "orders", "cancel", "mute", "waive"];
+  const fields = ["ask", "brief", "spawn", "retire", "orders", "cancel", "mute", "waive"];
   const rejections = fields.flatMap((f) => rej[f] ?? []);
   return { accepted, rejections, orders: records, bots: newBots };
 }
@@ -327,9 +572,16 @@ function checkOrder(
   if (!bot) return bad(".to", `there is no bot ${spec.to}`);
   if (!bot.alive) return bad(".to", `bot ${spec.to} is retired`);
   if (!isMaker(bot.type)) return bad(".to", `${bot.type} ${spec.to} takes no orders`);
-  if (!isKnownRole(bot.type)) return bad(".to", notYet(bot.type));
+  const studio = wb.config.studio === true;
+  const role = roleProblem(bot.type, studio);
+  if (role) return bad(".to", role);
   const r = (spec.refs ?? []).findIndex((s) => !idx.bySlug.has(s));
   if (r !== -1) return bad(`.refs[${r}]`, `unknown dataset slug ${spec.refs?.[r]}`);
+  if (studio) {
+    // Studio orders write files, not slots: `checkWrites` and the role's preconditions run in `decide`.
+    const deps = dependsOnProblem(spec, wb, turnIds);
+    return deps ?? { bot, type: bot.type, slot: null };
+  }
   const derived = deriveSlot(bot.type, spec, wb);
   if ("error" in derived) return bad(spec.slot ? ".slot" : "", derived.error);
   const slot = derived.slot;
@@ -338,6 +590,15 @@ function checkOrder(
   if (bot.type === "scribe" && castOf(wb) === null && !idx.bySlug.has(slug)) {
     return bad(".slot", `${slug} is not a dataset slug`);
   }
+  return dependsOnProblem(spec, wb, turnIds) ?? { bot, type: bot.type, slot };
+}
+
+/** Every dependency is an existing order that may still complete, or one of this turn's; else the problem. */
+function dependsOnProblem(
+  spec: OrderSpec,
+  wb: Workbench,
+  turnIds: ReadonlySet<OrderId>,
+): Problem | null {
   for (const [j, d] of (spec.dependsOn ?? []).entries()) {
     const old = wb.orders[d];
     if (old && DEAD.includes(old.state)) {
@@ -345,7 +606,7 @@ function checkOrder(
     }
     if (!old && !turnIds.has(d)) return bad(`.dependsOn[${j}]`, `there is no order ${d}`);
   }
-  return { bot, type: bot.type, slot };
+  return null;
 }
 
 /** The `orders` part of `validateTurn`: item checks, then cycles, then dependency order. */
@@ -355,6 +616,7 @@ function validateOrders(
   idx: DatasetIndex,
   now: number,
   bots: ReadonlyMap<BotId, BotRecord>,
+  briefThisTurn: boolean,
 ): { records: OrderRecord[]; acceptedIdx: Set<number>; rejections: Rejection[] } {
   const specs = turn.orders ?? [];
   const byIdx = new Map<number, Rejection>();
@@ -394,8 +656,8 @@ function validateOrders(
   for (let next = [...cands.values()].filter(open); next.length > 0; ) {
     // Cycles are gone, so some open order is always ready; `next[0]` only satisfies the type checker.
     const c = next.find(ready) ?? (next[0] as Cand);
-    const p = decide(c, wb, accepted, records.length);
-    if (p) reject(c.i, p);
+    const p = decide(c, wb, accepted, records.length, briefThisTurn);
+    if ("reason" in p) reject(c.i, p);
     else {
       accepted.set(c.spec.id, c);
       records.push({
@@ -405,13 +667,14 @@ function validateOrders(
         botType: c.type,
         origin: "director",
         slot: c.slot,
-        reads: resolveReads(c.type, wb),
+        reads: wb.config.studio ? [] : resolveReads(c.type, wb),
         state: "queued",
         attempt: 0,
         createdSeq: wb.seq + 1 + records.length,
         queuedAt: now,
         costUsd: 0,
         prefixKey: c.type,
+        ...p,
       });
     }
     next = [...cands.values()].filter(open);
@@ -421,13 +684,17 @@ function validateOrders(
   return { records, acceptedIdx: new Set([...accepted.values()].map((c) => c.i)), rejections };
 }
 
-/** The checks that need the turn's other decisions (`c`'s same-turn dependencies are decided); `null` accepts. */
+/**
+ * The checks that need the turn's other decisions (`c`'s same-turn dependencies are decided): the problem, or what
+ * the accepted order resolved to (a studio order's writes and module; nothing for a mystery order).
+ */
 function decide(
   c: Cand,
   wb: Workbench,
   accepted: ReadonlyMap<OrderId, Cand>,
   acceptedCount: number,
-): Problem | null {
+  briefThisTurn: boolean,
+): Problem | Granted {
   const deps = c.spec.dependsOn ?? [];
   // Item checks made every dependency existing or same-turn; a same-turn one not accepted was rejected.
   const j = deps.findIndex((d) => !wb.orders[d] && !accepted.has(d));
@@ -446,11 +713,17 @@ function decide(
       `${c.bot.name} leads the ${c.type}s: its first order needs a styleNote`,
     );
   }
+  if (wb.config.studio) {
+    const r = studioOrder(c.type, c.spec, wb, briefThisTurn ? "this-turn" : undefined);
+    if (!r.ok) return bad("", r.message);
+    const { ok: _ok, ...granted } = r;
+    return granted;
+  }
   const producers = producersFor(c.spec, wb, accepted);
   const unmet = needsOf(c.type)(c.spec, wb, c.slot).filter(
     (n) => !producers.some((s) => n.by.includes(s) || n.by.includes(slotKind(s))),
   );
-  if (unmet.length === 0) return null;
+  if (unmet.length === 0) return {};
   const via = unmet.some((n) => n.by.length > 0) ? " (or depend on an order that writes it)" : "";
   return bad("", `${unmet.map((n) => n.reason).join("; ")}${via}`);
 }

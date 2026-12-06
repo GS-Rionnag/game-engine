@@ -14,6 +14,9 @@
  * - **Origin.** Studio answers, approvals and imports come from the host only (state.ts enforces the first and last).
  * - **Approve.** Host origin only, the pending proposal only. "Approve with edits": the edited fields become
  *   `decided: "user"`; schema, slug and source checks run, topic coverage does not.
+ * - **Orders (WO12.B4).** `orderGateProblem`: before the first approval only Archivist orders; a pending revision
+ *   blocks every other new order. `validate.ts` calls it per Director order; the reducer must call it on every studio
+ *   `order.create` too (engine-origin orders bypass validate).
  */
 import {
   type AskStudio,
@@ -56,7 +59,10 @@ export type BriefGateCode =
   | "not-host"
   | "no-such-version"
   | "not-proposed"
-  | "invalid-edits";
+  | "invalid-edits"
+  // orders (WO12.B4)
+  | "brief-not-approved"
+  | "revision-pending";
 
 /** @public */
 export interface BriefGateReason {
@@ -111,6 +117,17 @@ export function roundProblems(wb: Workbench, round: unknown): BriefGateReason[] 
     return [reason("round-number", `The next round is ${rounds.length + 1}, not ${r.n}`)];
   }
   return r.questions.map(idProblem).filter((x): x is BriefGateReason => x !== null);
+}
+
+/**
+ * What is wrong with the Director's studio ask now (empty = fine): no round may be open, and no free question may
+ * take an engine card's id. The cards themselves are built (and checked again) by `buildRound` with the context.
+ */
+export function studioAskProblems(wb: Workbench, ask: AskStudio): BriefGateReason[] {
+  if (roundsOf(wb).some((x) => x.answers === undefined)) {
+    return [reason("round-open", "A question round is still open; wait for its answers")];
+  }
+  return ask.questions.map(idProblem).filter((x): x is BriefGateReason => x !== null);
 }
 
 /**
@@ -184,6 +201,40 @@ export function approvedBrief(wb: Workbench): BriefRecord | undefined {
 /** True while a proposal waits for the customer: new maker orders (Archivist excepted) wait with it (§2.3). */
 export function pendingRevisionBlocksMakers(wb: Workbench): boolean {
   return wb.brief?.records.some((r) => r.status === "proposed") ?? false;
+}
+
+/**
+ * Why a new order for a `type` bot may not be created now (§2.3), or null. The Archivist is always allowed; every other
+ * role waits for the first approved brief, and for any pending revision. `pending` adds a proposal not yet recorded
+ * (a brief proposed in the same Director turn). Pure; the reducer calls it on every studio `order.create`.
+ * @public (state.ts, B10/B9b)
+ */
+export function orderGateProblem(
+  wb: Workbench,
+  type: string,
+  pending?: "this-turn",
+): BriefGateReason | null {
+  if (type === "archivist") return null;
+  if (approvedBrief(wb) === undefined) {
+    return reason(
+      "brief-not-approved",
+      `No brief is approved yet: only Archivist orders until the customer approves one (not a ${type} order)`,
+    );
+  }
+  const proposed = wb.brief?.records.find((r) => r.status === "proposed");
+  if (proposed) {
+    return reason(
+      "revision-pending",
+      `Brief version ${proposed.version} waits for the customer's approval: no new ${type} orders until then`,
+    );
+  }
+  if (pending === "this-turn") {
+    return reason(
+      "revision-pending",
+      `The brief proposed this turn waits for the customer's approval: no new ${type} orders until then`,
+    );
+  }
+  return null;
 }
 
 function briefSlugs(b: Brief): string[] {

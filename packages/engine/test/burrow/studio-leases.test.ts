@@ -3,7 +3,14 @@
  * mystery build keeps its slot leases exactly as before (Phase N §2.2, §2.6).
  */
 import { readFileSync } from "node:fs";
-import { type BuildResult, DesignMeta, type OrderSpec, type PathGlob } from "@ce/contracts";
+import {
+  Brief,
+  type BuildResult,
+  DesignMeta,
+  GameJson,
+  type OrderSpec,
+  type PathGlob,
+} from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   type BurrowAction,
@@ -18,6 +25,8 @@ import {
 import { PathLeaseHeld } from "../../src/burrow/paths-leases";
 import { makeBot, makeConfig, makeOrder, makeWb } from "./helpers";
 
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`../../../contracts/fixtures/${name}`, import.meta.url), "utf8"));
 const design = DesignMeta.parse(
   JSON.parse(
     readFileSync(new URL("../../../contracts/fixtures/design-meta.json", import.meta.url), "utf8"),
@@ -299,6 +308,20 @@ describe("replay", () => {
   it("is deterministic: live reduce and fold agree, twice", () => {
     const actions: BurrowAction[] = [
       { t: "build.start", buildId: "b-s", prompt: "a game", config: makeConfig({ studio: true }) },
+      // A remix: the parent's approved brief opens the brief gate (WO12.B4-fix) for the coder orders below.
+      {
+        t: "project.import",
+        from: { worldId: "sample-world", gameId: "parent-game" },
+        files: [],
+        brief: {
+          version: 1,
+          brief: Brief.parse(fixture("brief.json")),
+          status: "approved",
+          by: "director",
+          at: "2026-12-01T10:00:00.000Z",
+        },
+        game: GameJson.parse(fixture("game.phaser.json")),
+      },
       { t: "bot.spawn", bot: makeBot({ id: "coder-1", type: "coder" }) },
       { t: "design.set", design },
       { t: "order.create", order: queued("o-a", "coder", { module: "game-core" }) },
@@ -320,7 +343,12 @@ describe("replay", () => {
       admit("o-b"),
       { t: "order.end", orderId: "o-h", to: "canceled" },
     ];
-    const records: JournalRecord[] = actions.map((a, i) => ({ seq: i + 1, at: 100 + i, a }));
+    const records: JournalRecord[] = actions.map((a, i) => ({
+      seq: i + 1,
+      at: 100 + i,
+      a,
+      ...(a.t === "project.import" ? { origin: "host" as const } : {}),
+    }));
     const live = records.reduce<Workbench | undefined>(
       (wb, r) => ("a" in r ? reduce(wb ?? makeWb(), r.a, r).wb : wb),
       undefined,

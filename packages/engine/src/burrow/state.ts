@@ -84,10 +84,10 @@ import {
 import {
   answerProblems,
   approvedBrief,
-  type BriefGateReason,
   canApprove,
   canPropose,
   mergeEdits,
+  orderGateProblem,
   roundProblems,
 } from "./brief-gate";
 import {
@@ -121,6 +121,7 @@ import type {
   OrderRecord,
   Workbench,
 } from "./types";
+import { designProblems } from "./validate";
 import { applyPatch, emptyWorkbench, isStaleAtCompletion, staleDependents } from "./workbench";
 
 /** An action that doesn't fit the workbench: unknown ids, a non-growing seq, a double finish… */
@@ -317,6 +318,9 @@ function createOrder(d: Draft, a: Extract<BurrowAction, { t: "order.create" }>):
   if (given.state !== "queued") {
     throw new IllegalAction(a.t, `order ${given.id} must be created queued, not ${given.state}`);
   }
+  // The brief gate (§2.3) holds for every origin: engine orders never pass through validate (WO12.B4-fix).
+  const gate = d.wb.config.studio ? orderGateProblem(d.wb, given.botType) : null;
+  if (gate) refuseIf(a.t, [gate]);
   const guard = dupGuard(d.wb, given.slot);
   const o = putOrder(d, {
     ...given,
@@ -834,7 +838,10 @@ const MAX_BRIEF_VERSION = 9999;
 
 type BriefState = NonNullable<Workbench["brief"]>;
 
-function refuseIf(t: BurrowAction["t"], reasons: readonly BriefGateReason[]): void {
+function refuseIf(
+  t: BurrowAction["t"],
+  reasons: readonly { code: string; message: string }[],
+): void {
   if (reasons.length > 0) {
     throw new IllegalAction(t, reasons.map((r) => `${r.code}: ${r.message}`).join("; "));
   }
@@ -1156,11 +1163,15 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     case "files.engine":
       filesEngine(d, a);
       return true;
-    case "design.set":
+    case "design.set": {
       if (a.orderId !== undefined) orderOf(d, a.orderId, a.t);
+      // Physics must fit the approved brief's engine pins; module and check paths must pass refusePath (WO12.B4-fix).
+      const brief = approvedBrief(d.wb)?.brief;
+      if (brief) refuseIf(a.t, designProblems(a.design, brief));
       d.wb.design = a.design;
       d.events.push(designUpdated(a.design));
       return true;
+    }
     case "game.write":
       d.wb.game = a.game;
       d.events.push({ type: "game.updated", game: a.game });
