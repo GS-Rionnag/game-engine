@@ -434,3 +434,8 @@ finding the user may waive after one fix attempt.
   fail `BuildResult`.
 - **N2 review → B4:** also run `refusePath` on design module paths and `CheckRef.module` (today `CheckRef` accepts
   `src/ce.ts` / `src/x.d.ts`; writes are refused anyway, but the design should be refused up front).
+- **N3 review → Phase Q proof builder:** `proofPasses` is the frozen conjunction, but the engine's builder must ALSO require
+  `route` present when passed, `replay.checkpointsTotal ≥ 1`, `replay.endFrame === route.endFrame` and
+  `guards.inputEvents === route.events`. Add per-call caps in the play server: `entities()` ≤ 1000, `textBounds()` ≤ 256,
+  `events()`/`textLog()` ≤ 2000 (the 256 KiB raw cap already bounds them). Consumers must not `Object.assign` a
+  BoundedJson value (an own `"__proto__"` key would set the target's prototype) — spread or structured clone only.
