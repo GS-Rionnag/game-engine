@@ -309,8 +309,15 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
    sounds when no audio key is saved — explicit per-game permission, CC0 / public domain only unless the user agrees to
    attribution terms, source URL + licence + author recorded per file, downloaded by the engine (never the game or a
    bot), same type/size checks as uploads before `sounds/`. "No" → procedural.
-4. Research spike WO12.S6 (free CC0 sound sources and how the engine fetches them for the bots) — dispatched
-   2026-12-06, read-only, generic queries only.
+4. Research spike WO12.S6 (free CC0 sound sources and how the engine fetches them for the bots) — **done**
+   (`research/2026-12-06-free-sound-sources.md`; review: accept with notes, Sonnet; the orchestrator applied the
+   notes: Mixkit claim softened to unverified, mirroring caveats (strip logos, no endorsement, third-party rights),
+   Openverse's "made using Openverse" credit made a requirement, `license_url` treated as optional). Pick: curated
+   Kenney + hand-checked OpenGameArt CC0 catalogue, pinned by sha256, downloaded once after approval, matched offline;
+   fallback Openverse (cc0/pdm, anonymous, second consent, upstream re-check). Orchestrator decisions for Phase P:
+   the fallback is built after the catalogue and starts limited to `wikimedia_audio` (Freesound's API terms bar
+   scraping); where the pinned archives are hosted (Kenney's direct URLs re-pinned at curation vs. our own mirror,
+   which a private repo can't serve anonymously) is settled in the Phase P order.
 5. Codex is the only provider we can test, so media generation is tested through Codex only (image generation). AI
    audio stays built but untested until a key exists.
 6. **Every bot role runs on Claude.** Codex only for optional image generation and the usage meter; no Codex bot-run
