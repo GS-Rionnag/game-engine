@@ -36,6 +36,7 @@ import {
   type Position,
   personaLabel,
   phaseCaption,
+  polaroidCaption,
   type Reaction,
   tallies,
   type Vote,
@@ -365,16 +366,16 @@ export function CriticsCorner({
         <AnimatePresence>
           {polaroids.map((p) => {
             const f = byId.get(p.findingId);
-            const src = shots[p.shotId];
-            if (!f || !src) return null;
+            if (!f) return null;
             return (
               <Polaroid
                 key={p.findingId}
                 findingId={p.findingId}
-                src={src}
+                src={p.shotId ? shots[p.shotId] : undefined}
+                note={p.note}
                 region={p.region}
                 claim={f.claim}
-                caption={`${f.category} · ${f.severity}`}
+                caption={polaroidCaption(f)}
                 slot={p.slot}
                 age={p.age}
                 tilt={p.tilt}

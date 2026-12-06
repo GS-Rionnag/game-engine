@@ -15,11 +15,41 @@
                                   tuner Assemble, inspector Check, critic Playtest
 
    Order states fold into four counts: queued (queued, admitted, interrupted: it will be re-queued), running (running,
-   input-required), done (completed) and failed (failed, rejected). Canceled orders left the plan and count nowhere. */
+   input-required), done (completed) and failed (failed, rejected). Canceled orders left the plan and count nowhere.
+
+   The studio rail (a second list of seven, used when the build is a studio build): Questions → Brief → Design → Build →
+   Art & Sound → Check → Play-test. It ignores work slots and goes by role:
+
+     director, slot "questions"  → Questions   (a question round: running = waiting for you, completed = answered)
+     director, slot "brief"      → Brief       (running = waiting for your OK, completed = approved)
+     archivist, designer         → Design
+     coder, builder, scribe      → Build
+     artist, sound               → Art & Sound
+     inspector, tester           → Check
+     critic                      → Play-test
+
+   The two Director lines are the only orders of the Director that appear. The caller adds one per question round and
+   one for the brief (from `questions.asked` / `questions.answered` and `brief.proposed` / `brief.approved`); the model
+   itself only counts them.
+
+   WHICH RAIL: `buildPhases(orders, { studio })`. The caller passes `studio` when it knows (`config.studio`, or any studio
+   event seen, such as `questions.asked`). Without it the rail decides from the orders: a studio-only role
+   (designer, coder, sound, builder, tester) or a Director "questions" / "brief" line means studio; everything else is a
+   mystery build, whose rail and behaviour are exactly as before. */
 import type { BotType, OrderState } from "@ce/contracts";
 
 export const PHASES = ["lore", "case", "words", "art", "assemble", "check", "playtest"] as const;
-export type PhaseId = (typeof PHASES)[number];
+export const STUDIO_PHASES = [
+  "questions",
+  "brief",
+  "design",
+  "build",
+  "art-sound",
+  "check",
+  "playtest",
+] as const;
+export type PhaseId = (typeof PHASES)[number] | (typeof STUDIO_PHASES)[number];
+export type RailKind = "mystery" | "studio";
 
 /** What the rail needs to know about one order. The caller maps its richer order record onto this. */
 export interface PhaseOrder {
@@ -64,25 +94,32 @@ export interface PhaseRail {
   current: PhaseId | null;
 }
 
-const LABEL: Record<PhaseId, string> = {
-  lore: "Lore",
-  case: "Case",
-  words: "Words",
-  art: "Art",
-  assemble: "Assemble",
-  check: "Check",
-  playtest: "Playtest",
-};
+interface PhaseDef {
+  id: PhaseId;
+  label: string;
+  /** What the phase is, in plain words. */
+  gloss: string;
+}
 
-const GLOSS: Record<PhaseId, string> = {
-  lore: "gathering the facts the game stands on",
-  case: "planning the mystery",
-  words: "writing what the characters say",
-  art: "painting the pictures",
-  assemble: "putting the game together",
-  check: "making sure it holds up",
-  playtest: "playing it through",
-};
+const MYSTERY_DEFS: readonly PhaseDef[] = [
+  { id: "lore", label: "Lore", gloss: "gathering the facts the game stands on" },
+  { id: "case", label: "Case", gloss: "planning the mystery" },
+  { id: "words", label: "Words", gloss: "writing what the characters say" },
+  { id: "art", label: "Art", gloss: "painting the pictures" },
+  { id: "assemble", label: "Assemble", gloss: "putting the game together" },
+  { id: "check", label: "Check", gloss: "making sure it holds up" },
+  { id: "playtest", label: "Playtest", gloss: "playing it through" },
+];
+
+const STUDIO_DEFS: readonly PhaseDef[] = [
+  { id: "questions", label: "Questions", gloss: "the crew asks what you want" },
+  { id: "brief", label: "Brief", gloss: "agreeing on what we are making" },
+  { id: "design", label: "Design", gloss: "planning how the game fits together" },
+  { id: "build", label: "Build", gloss: "writing the game itself" },
+  { id: "art-sound", label: "Art & Sound", gloss: "making the pictures and sounds" },
+  { id: "check", label: "Check", gloss: "making sure it builds and runs" },
+  { id: "playtest", label: "Play-test", gloss: "critics play it through" },
+];
 
 const BY_TYPE: Partial<Record<BotType, PhaseId>> = {
   archivist: "lore",
@@ -94,6 +131,54 @@ const BY_TYPE: Partial<Record<BotType, PhaseId>> = {
   inspector: "check",
   critic: "playtest",
 };
+
+const STUDIO_BY_TYPE: Partial<Record<BotType, PhaseId>> = {
+  archivist: "design",
+  designer: "design",
+  coder: "build",
+  builder: "build",
+  scribe: "build",
+  artist: "art-sound",
+  sound: "art-sound",
+  inspector: "check",
+  tester: "check",
+  critic: "playtest",
+};
+
+/** Roles only a studio build has (the mystery roster never uses them). */
+const STUDIO_ONLY_ROLES: ReadonlySet<BotType> = new Set([
+  "designer",
+  "coder",
+  "sound",
+  "builder",
+  "tester",
+]);
+
+/** The Director's two lines on the studio rail: a question round and the brief. */
+const isPlanLine = (o: Pick<PhaseOrder, "botType" | "slot">) =>
+  o.botType === "director" && (o.slot === "questions" || o.slot === "brief");
+
+/** The studio phase one order belongs to, or null (the Director's other orders, and roles with no studio phase). */
+export function studioPhaseOf(order: Pick<PhaseOrder, "botType" | "slot">): PhaseId | null {
+  if (order.botType === "director") {
+    if (order.slot === "questions") return "questions";
+    if (order.slot === "brief") return "brief";
+    return null;
+  }
+  return STUDIO_BY_TYPE[order.botType] ?? null;
+}
+
+/** Which rail to draw. `studio` is the caller's word when it has one (`config.studio`, or any studio event seen);
+ *  without it, a studio-only role or a Director plan line in the orders means studio. Mystery builds have neither. */
+export function railKindOf(
+  orders: readonly Pick<PhaseOrder, "botType" | "slot">[],
+  opts: { studio?: boolean } = {},
+): RailKind {
+  if (opts.studio !== undefined) return opts.studio ? "studio" : "mystery";
+  return orders.some((o) => STUDIO_ONLY_ROLES.has(o.botType) || isPlanLine(o))
+    ? "studio"
+    : "mystery";
+}
 
 /** The phase one order belongs to, or null for the Director's own orders. */
 export function phaseOf(order: Pick<PhaseOrder, "botType" | "slot">): PhaseId | null {
@@ -151,30 +236,58 @@ function statusOf(
   return c.done > 0 ? "done" : "idle";
 }
 
-/** Fold the order DAG into the seven phases. Always returns all seven, in order, so the rail never changes shape. */
-export function buildPhases(orders: readonly PhaseOrder[]): PhaseRail {
+/** The studio's first two phases are the customer's turns, so they say so in words ("waiting for your OK"). */
+function studioCounts(
+  id: PhaseId,
+  c: Pick<PhaseSummary, "queued" | "running" | "done" | "failed">,
+): string | null {
+  if (id === "questions") {
+    const parts = [
+      c.done ? `${c.done} answered` : "",
+      c.running ? "waiting for your answers" : "",
+      c.failed ? `${c.failed} failed` : "",
+    ].filter(Boolean);
+    return parts.length > 0 ? parts.join(" · ") : null;
+  }
+  if (id === "brief") {
+    if (c.running > 0) return "waiting for your OK";
+    if (c.failed > 0) return `${c.failed} failed`;
+    return c.done > 0 ? "approved" : null;
+  }
+  return null;
+}
+
+/** Fold the order DAG into the seven phases of the right rail (see the header: which rail). Always returns all seven,
+ *  in order, so the rail never changes shape. */
+export function buildPhases(
+  orders: readonly PhaseOrder[],
+  opts: { studio?: boolean } = {},
+): PhaseRail {
+  const studio = railKindOf(orders, opts) === "studio";
+  const defs = studio ? STUDIO_DEFS : MYSTERY_DEFS;
+  const of = studio ? studioPhaseOf : phaseOf;
   const tally = new Map<PhaseId, Record<Bucket, number>>(
-    PHASES.map((id) => [id, { queued: 0, running: 0, done: 0, failed: 0 }]),
+    defs.map((d) => [d.id, { queued: 0, running: 0, done: 0, failed: 0 }]),
   );
   for (const order of orders) {
-    const id = phaseOf(order);
+    const id = of(order);
     const bucket = BUCKET[order.state];
     if (id && bucket) {
       const t = tally.get(id);
       if (t) t[bucket] += 1;
     }
   }
-  const phases = PHASES.map((id): PhaseSummary => {
-    const t = tally.get(id) ?? { queued: 0, running: 0, done: 0, failed: 0 };
+  const phases = defs.map((d): PhaseSummary => {
+    const t = tally.get(d.id) ?? { queued: 0, running: 0, done: 0, failed: 0 };
     const total = t.queued + t.running + t.done + t.failed;
     return {
-      id,
-      label: LABEL[id],
-      gloss: GLOSS[id],
+      id: d.id,
+      label: d.label,
+      gloss: d.gloss,
       ...t,
       total,
       status: statusOf({ ...t, total }),
-      counts: describeCounts(t),
+      counts: (studio ? studioCounts(d.id, t) : null) ?? describeCounts(t),
     };
   });
   const current =

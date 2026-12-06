@@ -8,17 +8,29 @@
 
    Layout: the root is positioned by percent (left/top) with the individual `translate` property, leaving `transform`
    to Motion. The picture keeps its own aspect ratio, and the circle lives in an SVG whose viewBox is the screenshot's
-   pixel size, so the evidence region scales with the picture. */
+   pixel size, so the evidence region scales with the picture.
+
+   No screenshot yet (a studio finding that points at a frame, text, a file...): the picture area holds the evidence in
+   plain words instead ("Frame 412"), and text from the game is quoted as plain text (React text, never markup; the
+   model already cleaned it and cut it to 200 characters). Same card, same motion, no ring. */
 import type { ShotRegion } from "@ce/contracts";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { useMotionReduced } from "../../theme/use-motion-reduced";
-import { regionEllipse, type Slot, scribbleCircle, settledPose } from "./critics-model";
+import {
+  type EvidenceNote,
+  regionEllipse,
+  type Slot,
+  scribbleCircle,
+  settledPose,
+} from "./critics-model";
 
 export interface PolaroidProps {
   findingId: string;
-  /** Image URL or data URI. */
-  src: string;
+  /** Image URL or data URI. Without one the card shows `note` where the picture would be. */
+  src?: string | undefined;
+  /** The evidence in plain words; shown in place of the picture while there is none. */
+  note?: EvidenceNote | undefined;
   /** Evidence region in the screenshot's own pixels; ringed in red when present. */
   region?: ShotRegion;
   /** The sober claim (for the accessible name). */
@@ -46,6 +58,10 @@ const CSS = `
 .ce-polaroid__pic{position:relative;display:block;width:${PICTURE}px;overflow:hidden;background:#dfe3dc;box-shadow:inset 0 0 0 1px rgba(31,36,51,.18)}
 .ce-polaroid__img{display:block;width:100%;height:100%;object-fit:fill}
 .ce-polaroid__ring{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.ce-polaroid__note{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:2px;box-sizing:border-box;padding:5px 7px;overflow:hidden;color:#1f2433;background:repeating-linear-gradient(135deg,transparent 0 7px,rgba(31,36,51,.05) 7px 8px)}
+.ce-polaroid__note-title{display:block;font:600 11px/1.2 var(--font-text);overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
+.ce-polaroid__note[data-quoted] .ce-polaroid__note-title{-webkit-line-clamp:1}
+.ce-polaroid__note-quote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font:italic 400 10px/1.25 var(--font-text);overflow-wrap:anywhere}
 .ce-polaroid__cap{display:block;height:34px;box-sizing:border-box;padding:6px 0 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:italic 400 11.5px/1.25 var(--font-text)}
 .ce-polaroid__tape{position:absolute;left:50%;top:-7px;width:44px;height:14px;margin-left:-22px;background:var(--w-thread-wash);box-shadow:0 0 0 1px rgba(31,36,51,.06);transform:rotate(-3deg);pointer-events:none}
 `;
@@ -53,6 +69,7 @@ const CSS = `
 export function Polaroid({
   findingId,
   src,
+  note,
   region,
   claim,
   caption,
@@ -66,7 +83,8 @@ export function Polaroid({
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const dims = size ?? DEFAULT_SIZE;
   const pose = settledPose(age);
-  const ringed = region && size ? region : undefined;
+  const captionOnly = !src;
+  const ringed = src && region && size ? region : undefined;
   const ring = useMemo(
     () => (ringed ? scribbleCircle(regionEllipse(ringed, dims), findingId) : null),
     [ringed, dims, findingId],
@@ -106,22 +124,37 @@ export function Polaroid({
       <button
         type="button"
         className="ce-polaroid__card"
-        aria-label={`Open ${findingId}: ${claim}`}
+        aria-label={`Open ${findingId}: ${claim}${captionOnly && note ? `. Evidence: ${note.caption}${note.quote ? `, "${note.quote}"` : ""}` : ""}`}
         onClick={() => onOpen?.(findingId)}
       >
         <span className="ce-polaroid__tape" aria-hidden />
         <span className="ce-polaroid__pic" style={{ aspectRatio: `${dims.w} / ${dims.h}` }}>
-          <img
-            className="ce-polaroid__img"
-            src={src}
-            alt=""
-            draggable={false}
-            decoding="async"
-            onLoad={(e) => {
-              const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-              if (w > 0 && h > 0) setSize({ w, h });
-            }}
-          />
+          {src ? (
+            <img
+              className="ce-polaroid__img"
+              src={src}
+              alt=""
+              draggable={false}
+              decoding="async"
+              onLoad={(e) => {
+                const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+                if (w > 0 && h > 0) setSize({ w, h });
+              }}
+            />
+          ) : (
+            <span
+              className="ce-polaroid__note"
+              data-testid="polaroid-note"
+              data-quoted={note?.quote ? "" : undefined}
+            >
+              <span className="ce-polaroid__note-title">{note?.caption ?? "No picture yet"}</span>
+              {note?.quote ? (
+                <span className="ce-polaroid__note-quote" data-testid="polaroid-quote">
+                  “{note.quote}”
+                </span>
+              ) : null}
+            </span>
+          )}
           {ring && (
             <svg
               className="ce-polaroid__ring"
