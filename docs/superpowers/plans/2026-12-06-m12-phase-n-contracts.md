@@ -422,5 +422,5 @@ finding the user may waive after one fix attempt.
   Builder's exemption from `module` is explicit and does NOT exempt it from READ_ONLY_FOR_BOTS; add an end-to-end test
   where a coder and a builder each try to write `src/CE/index.ts` and both are refused.
 - **N1 review → Phase T:** S2's project reader must skip only the top-level `dist/` (not `src/dist/…`), and refuse (not
-  skip) `node_modules` anywhere; Windows long paths (200-char project path under AppData) need `\?\` or long-path
+  skip) `node_modules` anywhere; Windows long paths (200-char project path under AppData) need the `\\?\` prefix or long-path
   support for writes.
