@@ -2,15 +2,19 @@
 import {
   type AgentProvider,
   type Character,
+  type DatasetEntity,
+  type DatasetWorld,
   type DesignerOutput,
+  FactId,
   type LorekeeperOutput,
   ProviderError,
   type WorldPack,
   WriterOutput,
 } from "@ce/contracts";
-import { indexWorld } from "@ce/world";
+import { indexWorld, type RelatedEntry, related } from "@ce/world";
 import { runStage, type StageRunContext } from "./run-stage";
 import type { StageSpec } from "./spec";
+import { createWorldView, type WorldView } from "./world-view";
 import writerInstructions from "./writer.md?raw";
 
 export const writerSpec: StageSpec<WriterOutput> = {
@@ -26,7 +30,10 @@ export interface WriterInput {
   answers: { questionId: string; answer: string }[];
   selection: LorekeeperOutput;
   design: DesignerOutput;
-  world: WorldPack;
+  /** Legacy path: the world pack. Ignored when `dataset` is set. */
+  world?: WorldPack;
+  /** Dataset path: when set, the stage uses only this and ignores `world`. */
+  dataset?: DatasetWorld;
 }
 
 const MAX_NODES = 8;
@@ -35,6 +42,12 @@ const MIN_NODES = 3;
 const MAX_LINE_WORDS = 30;
 const MAX_EVENTS = 14;
 const MAX_RULES = 10;
+/** Dataset path: relationship lines and participates_in events shown (and citable) per character. */
+const MAX_REL_LINES = 8;
+const MAX_EVENT_CITES = 4;
+/** Dataset path: cap on each piece of voice material, in characters. */
+const MAX_VOICE_CHARS = 320;
+const MAX_LORE_ENTRIES = 3;
 
 const wordCount = (line: string) => line.trim().split(/\s+/).filter(Boolean).length;
 
@@ -47,8 +60,8 @@ function speakers(design: DesignerOutput): string[] {
 }
 
 /** Ids the Writer may cite: the cast, the rooms, the placed objects, the Lorekeeper's picks, and relevant events and rules. */
-function citableIds(input: WriterInput): Set<string> {
-  const { design, selection, world } = input;
+function citableIds(input: WriterInput, world: WorldPack): Set<string> {
+  const { design, selection } = input;
   const cast = new Set(design.cast.map((c) => c.characterId));
   const places = new Set(design.rooms.map((r) => r.placeId));
   const objects = new Set(design.objects.map((o) => o.objectId));
@@ -97,13 +110,137 @@ function describeCharacter(c: Character, cast: Set<string>): string {
   ].join("\n");
 }
 
+const clip = (text: string, max: number): string => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max - 1).replace(/[\s,;:.!?-]+$/, "")}…`;
+};
+
+function dataSection(e: DatasetEntity, key: string): Record<string, unknown> {
+  const v = (e.data as Record<string, unknown>)[key];
+  return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+}
+
+const textOf = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+/** What a dataset character may be cited alongside: itself, its capped 1-hop neighbours, its events. */
+type DatasetContext = {
+  record: string;
+  /** Slugs the character's dialogue may cite. */
+  allowed: Set<string>;
+};
+
+function relationLabel(type: string): string {
+  return type.replace(/_/g, " ");
+}
+
+function datasetContext(
+  dataset: DatasetWorld,
+  view: WorldView,
+  slug: string,
+  cast: Set<string>,
+): DatasetContext {
+  const name = (ref: string) => view.nameOf(ref) ?? ref;
+  const entity = dataset.characters.find((c) => c.slug === slug);
+
+  const seen = new Set<string>();
+  const hops = related(dataset, slug)
+    .filter(
+      (r): r is RelatedEntry & { entity: DatasetEntity } =>
+        r.entity !== undefined && r.entity.slug !== slug,
+    )
+    .filter((r) => {
+      const key = `${r.relationship.fromSlug}|${r.relationship.type}|${r.relationship.toSlug}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        Number(cast.has(b.entity.slug)) - Number(cast.has(a.entity.slug)) ||
+        a.relationship.type.localeCompare(b.relationship.type) ||
+        name(a.entity.slug).localeCompare(name(b.entity.slug)) ||
+        a.entity.slug.localeCompare(b.entity.slug),
+    )
+    .slice(0, MAX_REL_LINES);
+
+  const events = related(dataset, slug, { types: ["participates_in"] })
+    .filter((r) => r.entity?.type === "event")
+    .map((r) => r.entity as DatasetEntity)
+    .sort((a, b) => name(a.slug).localeCompare(name(b.slug)) || a.slug.localeCompare(b.slug))
+    .slice(0, MAX_EVENT_CITES);
+
+  const allowed = new Set<string>([
+    slug,
+    ...hops.map((h) => h.entity.slug),
+    ...events.map((e) => e.slug),
+  ]);
+
+  const lines: string[] = [`## ${slug} — ${name(slug)}`];
+  if (entity) {
+    const overview = dataSection(entity, "characterOverview");
+    const role = textOf(overview.occupationRole);
+    const description = textOf(overview.characterDescription);
+    const social = textOf(dataSection(entity, "personalityTraits").socialDynamics);
+    const look = textOf(dataSection(entity, "visualIdentity").signatureLook);
+    const lore = Object.values(dataSection(entity, "loreHighlights"))
+      .map(textOf)
+      .filter(Boolean)
+      .slice(0, MAX_LORE_ENTRIES);
+    if (role) lines.push(`Role: ${clip(role, MAX_VOICE_CHARS)}`);
+    if (description) lines.push(`Description: ${clip(description, MAX_VOICE_CHARS)}`);
+    if (social)
+      lines.push(`Personality and how they deal with people: ${clip(social, MAX_VOICE_CHARS)}`);
+    if (look) lines.push(`Signature look: ${clip(look, MAX_VOICE_CHARS)}`);
+    if (lore.length > 0) {
+      lines.push(`Background: ${lore.map((l) => clip(l, MAX_VOICE_CHARS)).join(" | ")}`);
+    }
+  }
+  lines.push(`Relationships (as "A — relation — B"): ${hops.length > 0 ? "" : "(none)"}`.trimEnd());
+  for (const h of hops) {
+    const r = h.relationship;
+    lines.push(`- ${name(r.fromSlug)} — ${relationLabel(r.type)} — ${name(r.toSlug)}`);
+  }
+
+  const cited = [...allowed].sort();
+  lines.push(
+    `Citable facts for ${name(slug)} (cite only these slugs in their graph):`,
+    ...cited.map((id) => {
+      const card = view.card(id);
+      if (!card) return `- ${id}`;
+      return `- ${id} — ${card.name}${card.gist ? `: ${card.gist}` : ""}`;
+    }),
+  );
+  return { record: lines.join("\n"), allowed };
+}
+
+/** Per-speaker citable sets for the dataset path (also drives validation). */
+function datasetCitables(input: WriterInput, dataset: DatasetWorld) {
+  const view = createWorldView(dataset);
+  const cast = new Set(input.design.cast.map((c) => c.characterId));
+  const byCharacter = new Map<string, DatasetContext>();
+  for (const id of speakers(input.design)) {
+    byCharacter.set(id, datasetContext(dataset, view, id, cast));
+  }
+  return { view, byCharacter };
+}
+
+function legacyWorld(input: WriterInput): WorldPack {
+  if (!input.world) throw new Error("writer: input needs a dataset or a world");
+  return input.world;
+}
+
 /** The user message for the Writer: only the world records this game needs. */
 export function buildWriterPrompt(input: WriterInput): string {
-  const { design, world } = input;
-  const index = indexWorld(world);
+  const { design } = input;
+  const dataset = input.dataset ? datasetCitables(input, input.dataset) : undefined;
+  const world = dataset ? undefined : legacyWorld(input);
+  const index = world ? indexWorld(world) : undefined;
   const cast = new Set(design.cast.map((c) => c.characterId));
   const castOrder = speakers(design);
-  const name = (id: string) => (index.byId(id) as { name?: string } | undefined)?.name ?? id;
+  const name = (id: string) =>
+    dataset
+      ? (dataset.view.nameOf(id) ?? id)
+      : ((index?.byId(id) as { name?: string } | undefined)?.name ?? id);
   const out: string[] = [];
 
   out.push(`# Game request\n\n${input.prompt}`);
@@ -137,12 +274,22 @@ export function buildWriterPrompt(input: WriterInput): string {
   );
 
   out.push(`# Write one graph for each of these characters\n\n${castOrder.join("\n")}`);
+  if (dataset) {
+    out.push(
+      `# Character records (use their voice)\n\n${castOrder
+        .map((id) => dataset.byCharacter.get(id)?.record)
+        .filter((r): r is string => r !== undefined)
+        .join("\n\n")}`,
+    );
+    return out.join("\n\n");
+  }
+  if (!world || !index) throw new Error("writer: no world");
   const records = world.characters.filter((c) => cast.has(c.id) && c.id !== design.playerCharacter);
   out.push(
     `# Character records (use their voice)\n\n${records.map((c) => describeCharacter(c, cast)).join("\n\n")}`,
   );
 
-  const ids = citableIds(input);
+  const ids = citableIds(input, world);
   const factLine = (id: string): string | undefined => {
     const f = index.byId(id);
     if (!f) return undefined;
@@ -165,8 +312,21 @@ export function buildWriterPrompt(input: WriterInput): string {
 
 /** Everything the schema cannot say: ids, graph shape, clue wiring, line length. Empty means valid. */
 export function validateWriting(output: WriterOutput, input: WriterInput): string[] {
-  const { design, world } = input;
-  const index = indexWorld(world);
+  const { design } = input;
+  const dataset = input.dataset ? datasetCitables(input, input.dataset) : undefined;
+  const index = dataset ? undefined : indexWorld(legacyWorld(input));
+  /** Why a cite is not allowed in `who`'s graph, or undefined when it is fine. */
+  const citeProblem = (who: string, id: string): string | undefined => {
+    if (dataset) {
+      if (dataset.byCharacter.get(who)?.allowed.has(id)) return undefined;
+      if (FactId.safeParse(id).success) {
+        return `cites "${id}", a legacy id; cite dataset slugs from the character's citable facts`;
+      }
+      if (!dataset.view.slugs.has(id)) return `cites "${id}", which does not exist in the world`;
+      return `cites "${id}", which is not among ${who}'s citable facts`;
+    }
+    return index?.byId(id) ? undefined : `cites "${id}", which does not exist in the world`;
+  };
   const problems: string[] = [];
   const wanted = speakers(design);
   const clueIds = new Set(design.mystery.clues.map((c) => c.id));
@@ -204,8 +364,8 @@ export function validateWriting(output: WriterOutput, input: WriterInput): strin
         if (t !== undefined && !ids.has(t)) problems.push(`${at}: points to missing node "${t}"`);
       }
       for (const id of node.cites) {
-        if (!index.byId(id))
-          problems.push(`${at}: cites "${id}", which does not exist in the world`);
+        const problem = citeProblem(who, id);
+        if (problem) problems.push(`${at}: ${problem}`);
       }
       for (const choice of node.choices ?? []) {
         for (const effect of choice.effects ?? []) {
