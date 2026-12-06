@@ -45,7 +45,7 @@ interface StageContext {
   signal: AbortSignal;
   /** Forwards a provider event as an engine event tagged with the stage that is running. */
   onProviderEvent: (e: ProviderEvent) => void;
-  /** Reports what a finished provider call cost; the cache token counts become `usage.updated`. */
+  /** Reports what a finished provider call cost; the cost and cache token counts become `usage.updated`. */
   onUsage: (u: StageUsage) => void;
 }
 
@@ -401,10 +401,12 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
         onUsage: (u) => {
           const read = u.usage?.cacheReadTokens;
           const created = u.usage?.cacheCreationTokens;
-          if (read === undefined && created === undefined) return;
+          if (read === undefined && created === undefined && u.costUsd === undefined) return;
           emit({
             type: "usage.updated",
             status: "ok",
+            stage: u.stage,
+            ...(u.costUsd !== undefined && { costUsd: u.costUsd }),
             ...(read !== undefined && { cacheReadTokens: read }),
             ...(created !== undefined && { cacheCreationTokens: created }),
           });

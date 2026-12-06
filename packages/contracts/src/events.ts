@@ -151,6 +151,9 @@ export const EngineEvent = z.discriminatedUnion("type", [
     resetsAt: z.number().optional(),
     cacheReadTokens: z.number().int().nonnegative().optional(),
     cacheCreationTokens: z.number().int().nonnegative().optional(),
+    /** What one provider call cost; set on the per-call events, with the stage that made it. */
+    costUsd: z.number().nonnegative().optional(),
+    stage: StageId.optional(),
   }),
   z.object({
     ...base,

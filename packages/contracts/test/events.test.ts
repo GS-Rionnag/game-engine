@@ -360,4 +360,10 @@ describe("Burrow events", () => {
       EngineEvent.safeParse({ ...b, cacheReadTokens: 10, cacheCreationTokens: 0 }).success,
     ).toBe(true);
   });
+  it("usage.updated parses costUsd and stage, and rejects a negative cost", () => {
+    const b = { ...base, seq: 1, type: "usage.updated", status: "ok" };
+    expect(EngineEvent.safeParse({ ...b, costUsd: 0.12, stage: "writer" }).success).toBe(true);
+    expect(EngineEvent.safeParse({ ...b, costUsd: -1 }).success).toBe(false);
+    expect(EngineEvent.safeParse({ ...b, stage: "nope" }).success).toBe(false);
+  });
 });
