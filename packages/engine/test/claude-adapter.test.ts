@@ -404,6 +404,131 @@ describe("ClaudeProvider.run", () => {
   });
 });
 
+describe("ClaudeProvider per account", () => {
+  const SECRET = "sk-test-not-a-real-key-7f3a";
+
+  /** Runs the fake CLI with FAKE_CLAUDE_DUMP_ENV and returns the env the child received. */
+  async function childEnvOf(provider: ClaudeProvider): Promise<Record<string, string>> {
+    const events: ProviderEvent[] = [];
+    await provider.run({ ...base, prompt: "x", output: Mystery, onEvent: (e) => events.push(e) });
+    const dump = texts(events).find((t) => t.startsWith("env:"));
+    return JSON.parse((dump ?? "env:{}").slice(4)) as Record<string, string>;
+  }
+  const dumpEnv = (extra: Record<string, string> = {}) =>
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
+      FAKE_CLAUDE_DUMP_ENV: "1",
+      ...extra,
+    });
+
+  it("gives the child the account env and CLAUDE_CONFIG_DIR", async () => {
+    dumpEnv();
+    const env = await childEnvOf(
+      new ClaudeProvider({
+        env: { ANTHROPIC_API_KEY: SECRET, MY_ACCOUNT_FLAG: "on" },
+        configDir: join(root, "cfg dir"),
+      }),
+    );
+    expect(env.MY_ACCOUNT_FLAG).toBe("on");
+    expect(env.ANTHROPIC_API_KEY).toBe(SECRET);
+    expect(env.CLAUDE_CONFIG_DIR).toBe(join(root, "cfg dir"));
+    expect(env.PATH ?? env.Path).toBeDefined();
+  });
+
+  it("drops denied account names and keeps the process env's secrets out", async () => {
+    dumpEnv({ ANTHROPIC_AUTH_TOKEN: "from-process", CLAUDE_CONFIG_DIR: join(root, "process-cfg") });
+    const env = await childEnvOf(
+      new ClaudeProvider({
+        env: { NODE_OPTIONS: "--no-warnings", electron_run_as_node: "1", KEPT: "1" },
+        configDir: "",
+      }),
+    );
+    const names = Object.keys(env).map((k) => k.toUpperCase());
+    expect(names).not.toContain("ANTHROPIC_AUTH_TOKEN");
+    expect(names).not.toContain("NODE_OPTIONS");
+    expect(names).not.toContain("ELECTRON_RUN_AS_NODE");
+    expect(names).not.toContain("CLAUDE_CONFIG_DIR");
+    expect(env.KEPT).toBe("1");
+  });
+
+  it("without options behaves as before: process CLAUDE_CONFIG_DIR passes, no account vars", async () => {
+    dumpEnv({ CLAUDE_CONFIG_DIR: join(root, "process-cfg"), ANTHROPIC_API_KEY: "from-process" });
+    const env = await childEnvOf(new ClaudeProvider());
+    expect(env.CLAUDE_CONFIG_DIR).toBe(join(root, "process-cfg"));
+    expect(Object.keys(env).map((k) => k.toUpperCase())).not.toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("uses the executable option when CE_CLAUDE_PATH is not set", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    vi.stubEnv("CE_CLAUDE_PATH", "");
+    const provider = new ClaudeProvider({ executable: fake });
+    expect(await provider.detect()).toMatchObject({ installed: true, path: fake });
+    const r = await provider.run({ ...base, prompt: "x", output: Mystery });
+
+  });
+
+  it("lets CE_CLAUDE_PATH win over the executable option (dev and e2e)", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    const provider = new ClaudeProvider({ executable: join(root, "nope", "claude.exe") });
+    expect(await provider.detect()).toMatchObject({ installed: true, path: fake });
+    const r = await provider.run({ ...base, prompt: "x", output: Mystery });
+
+  });
+
+  it("names the executable option in not-installed when nothing overrides it", async () => {
+    vi.stubEnv("CE_CLAUDE_PATH", "");
+    const missing = join(root, "nope", "claude.exe");
+    const err = await failure(
+      new ClaudeProvider({ executable: missing }).run({ ...base, prompt: "x", output: Mystery }),
+    );
+    expect(err.kind).toBe("not-installed");
+    expect(err.message).toContain(missing);
+  });
+
+  it("never puts a sensitive value in a not-installed error", async () => {
+    vi.stubEnv("CE_CLAUDE_PATH", "");
+    const err = await failure(
+      new ClaudeProvider({
+        executable: join(root, "nope", "claude.exe"),
+        env: { ANTHROPIC_API_KEY: SECRET },
+      }).run({ ...base, prompt: "x", output: Mystery }),
+    );
+    expect(JSON.stringify({ m: err.message, d: err.detail })).not.toContain(SECRET);
+  });
+
+  it("never puts a sensitive value in the error when spawn itself throws", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+    // Node rejects a NUL byte in an env value and may quote the value in its own message.
+    const err = await failure(
+      new ClaudeProvider({ env: { ANTHROPIC_API_KEY: `${SECRET}\0tail` } }).run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+      }),
+    );
+    expect(JSON.stringify({ m: err.message, d: err.detail, s: String(err.stack) })).not.toContain(
+      SECRET,
+    );
+  });
+
+  it("never puts a sensitive value in an exited error", async () => {
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "malformed.jsonl"),
+      FAKE_CLAUDE_EXIT_CODE: "3",
+      FAKE_CLAUDE_STDERR: "fatal: something broke",
+    });
+    const err = await failure(
+      new ClaudeProvider({ env: { ANTHROPIC_API_KEY: SECRET } }).run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+      }),
+    );
+    expect(err.kind).toBe("exited");
+    expect(JSON.stringify({ m: err.message, d: err.detail })).not.toContain(SECRET);
+  });
+});
+
 describe("ClaudeProvider.detect", () => {
   it("reports the installed version from --version", async () => {
     useFake();

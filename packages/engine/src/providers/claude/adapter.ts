@@ -12,6 +12,7 @@ import {
   type ProviderStatus,
 } from "@ce/contracts";
 import { z } from "zod";
+import { mergeAccountEnv } from "./account-env";
 import { buildClaudeArgs } from "./args";
 import { type ClaudeExecutable, resolveClaudeExecutable } from "./resolve";
 import { toCliJsonSchema } from "./schema";
@@ -153,6 +154,7 @@ function execute(
   args: string[],
   cwd: string,
   req: AgentRunRequest<unknown>,
+  env: NodeJS.ProcessEnv,
 ): Promise<Parsed> {
   return new Promise<Parsed>((resolve, reject) => {
     let settled = false;
@@ -173,13 +175,17 @@ function execute(
       child = spawn(exe.command, [...exe.argsPrefix, ...args], {
         cwd,
         shell: false,
-        env: childEnv(process.env),
+        env,
         windowsHide: true,
         detached: !isWin,
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (e) {
-      fail(notInstalled(`${e instanceof Error ? e.message : String(e)} (command: ${exe.command})`));
+      // Node's own message can quote an env value (e.g. a NUL byte in a secret), so report only
+      // the error code, never `e.message`.
+      const code =
+        e instanceof Error && "code" in e ? String((e as { code: unknown }).code) : "error";
+      fail(notInstalled(`spawn failed: ${code} (command: ${exe.command})`));
       return;
     }
     const { stdin, stdout, stderr } = child;
@@ -271,16 +277,39 @@ function execute(
 export class ClaudeProvider implements AgentProvider {
   readonly id = "claude" as const;
   readonly #executable: string | undefined;
+  /** Set only for an account-scoped provider; a plain `new ClaudeProvider()` keeps today's env. */
+  readonly #account: { env: Record<string, string>; configDir: string | undefined } | undefined;
 
-  /** `executable` overrides env CE_CLAUDE_PATH and PATH lookup. */
-  constructor(opts: { executable?: string } = {}) {
+  /**
+   * `executable` overrides PATH lookup and well-known locations. Precedence for the binary:
+   * env `CE_CLAUDE_PATH` (non-empty; dev/e2e fakes) > `executable` > PATH > well-known locations.
+   * `env` and `configDir` are the account's: they are merged over the allowlisted process env
+   * (see `mergeAccountEnv`). Their values are never logged or put in an error.
+   */
+  constructor(
+    opts: { executable?: string; env?: Record<string, string>; configDir?: string } = {},
+  ) {
     this.#executable = opts.executable;
+    this.#account =
+      opts.env === undefined && opts.configDir === undefined
+        ? undefined
+        : { env: { ...opts.env }, configDir: opts.configDir };
+  }
+
+  #envOverride(): string | undefined {
+    const v = process.env.CE_CLAUDE_PATH;
+    return v === undefined || v === "" ? undefined : v;
+  }
+
+  #childEnv(): NodeJS.ProcessEnv {
+    const base = childEnv(process.env);
+    return this.#account === undefined ? base : mergeAccountEnv(base, this.#account);
   }
 
   #resolve(): Promise<ClaudeExecutable | null> {
-    return resolveClaudeExecutable(
-      this.#executable === undefined ? {} : { override: this.#executable },
-    );
+    // With CE_CLAUDE_PATH set, resolve() reads it itself, so pass no override.
+    const override = this.#envOverride() === undefined ? this.#executable : undefined;
+    return resolveClaudeExecutable(override === undefined ? {} : { override });
   }
 
   async detect(): Promise<ProviderStatus> {
@@ -305,7 +334,7 @@ export class ClaudeProvider implements AgentProvider {
     const workKey = req.workKey === undefined ? undefined : checkWorkKey(req.workKey);
     const exe = await this.#resolve();
     if (!exe) {
-      const wanted = this.#executable ?? process.env.CE_CLAUDE_PATH;
+      const wanted = this.#envOverride() ?? this.#executable;
       throw wanted
         ? notInstalled(
             "Check CE_CLAUDE_PATH",
@@ -326,7 +355,7 @@ export class ClaudeProvider implements AgentProvider {
       : await mkdtemp(path.join(tmpdir(), "ce-claude-"));
     try {
       await writeFiles(dir, req.files);
-      const r = await execute(exe, args, dir, req);
+      const r = await execute(exe, args, dir, req, this.#childEnv());
       const checked = req.output.safeParse(r.structured);
       if (!checked.success) {
         throw new ProviderError(
