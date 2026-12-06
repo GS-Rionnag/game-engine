@@ -207,7 +207,12 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | S5 AI-audio survey (reject → S5-fix → re-review: 2 citation slips, fixed by the orchestrator) | done (this commit) — first: ElevenLabs (`eleven_text_to_sound_v3` SFX + music, one key; free plan non-commercial); fallback: Stability Stable Audio 2.5 (seed, flat 8 credits). Owner picks + supplies the key in Phase P |
 | 0b-2a engine-client account requests (review: accept, Opus) | done e1e336d — check 2356 |
 | X-2 main/preload/frame/e2e (review: accept, Opus) | done 29ea9d6 — check 2339; e2e 4/4 (covers 0b-2a, X-3a) |
-| WO10.4a Settings screen shell + General (Opus) · S3b | running |
+| X-4 engine old pipeline deleted, 64 files (review: accept, Opus) | done 5f9bf09 — check 2105 |
+| 0b-2c main accounts wiring + e2e isolation (review: accept, Opus) | done 0d0c049 — check 2118; e2e 5/5 (temp userData + temp home per test; first-run discovery test) |
+| X-5 @ce/player deleted; AGENTS.md + depcruise updated (review: accept, Sonnet) | done 7038947 — check 1958; e2e 5/5 |
+| WO10.4a Settings shell (review: REJECT — section list mixed nav/tab keyboard patterns) | fix sent back to the implementer (option A: nav list, every section tabbable, arrows extra) |
+| S3b · Phase N contracts design doc (Opus) · WO10.4a-fix | running |
+| X-6 contracts · X-7 WorldPack | queued (X-6 brief ready) |
 | Phase X deletion inventory (read-only, Sonnet) | running |
 | 0b host wiring, rest: 0b-2a (after X-1; supersede rule added from the 0b-1 review) engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
 - Note (0a review): `kill9.test.ts` still cites a removed `SPAWN_TOLERANCE_MS` and a symmetric ±2 s helper window; harmless (stricter), tidy with the next engine-test order.
@@ -229,3 +234,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - X-3b review carry-forwards: canon no longer lore-checks the assembled game (checkBlueprint gone) — Phase T/Q re-add a
   check over the built files (strings.extract + run-time capture); when the Burrow engine is wired (Phase R), a missing
   tester should read "no tester configured", not "the tester has not run yet".
+- 0b-2c review notes: first-run discovery holds the accounts store lock (builds started meanwhile queue up to ~10 s+
+  with no UI progress) — the Settings/Studio UI should show "checking accounts…"; a relative CE_USER_DATA_DIR throws
+  (dev/test only).
+- X-5 review note: AGENTS.md still calls the frame "sandboxed player frame" — reword to "game frame" when Phase U/F lands.
