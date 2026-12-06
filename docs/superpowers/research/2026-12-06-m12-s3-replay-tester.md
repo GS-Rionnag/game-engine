@@ -253,3 +253,118 @@ for (let i = 0; i < 12; i++) { const img = await wc.capturePage(undefined, { sta
 8. **Parallel tool calls** may arrive concurrently in other CLI versions. Serialise on the server whatever the client does.
 9. **Very long sessions.** Context grew to ~104k cache-read tokens in 23 turns with 9 images. A 100+ turn session would
    need image pruning: return an image only on `look`, and maybe downscale to 640 px.
+
+## S3b addendum: tight timing and unwinnable levels
+
+WO12.S3b, 2026-12-06. Same host, CLI flags and hidden-window rules as Part B, with `--max-budget-usd 1` and `--max-turns 80`.
+Prototypes are in `%TEMP%\ce-m12-spikes\s3b`: `game/`, `main.cjs`, `prove.mjs`, `mcp.mjs`, `run-b.mjs` and `smoke.mjs`,
+with outputs in `out-a/` and `out-b/<run>/`. All runs used seed 12345, and the game and prompts are synthetic. Total spend was **$0.85** of
+the $6 cap.
+
+### Verdict against the fixed criteria
+
+| Criterion | Result |
+|---|---|
+| Stress level won within 80 turns and $1, using player inputs only, and the route replays headless to the win (same final hash at batch 60 and batch 1) | **PASS, 3/3**: 20–32 turns, $0.13–$0.22. Every route replayed to the win with an identical hash at batch 60 and batch 1, and the live checkpoints matched the replay. |
+| Deliberately unwinnable variant reported unwinnable within 40 turns | **PASS, 2/2 (prompt-primed; see the caveat below)**: 22 and 26 turns, each with the correct cause. On the winnable level the tester never reported "unwinnable" (0/3). |
+
+### Stress level (same engine as S3: fixed 60 Hz, seeded RNG, frame-keyed input queue)
+
+- **Moving platform** over a 200 px pit. Its speed (1–2 px/frame), start position and direction, and the pause at each end
+  (10–40 frames) are seeded, and it picks a new speed at each end.
+- **Laser gate**, floor to ceiling: off for 18 frames in every 120, with a seeded phase. Crossing it takes ≥10 frames, so the
+  slack is ≤8 frames.
+- **Chaser** that tracks the player's x at 2 px/frame. The player runs at 3 px/frame. The player must lure it while on the
+  key ledge.
+- **Final pit** of 137 px. The widest pit any take-off clears is **143 px**, measured with an analysis-only sweep of every
+  take-off x in 0.25 px steps (gap 143: 3 take-offs work; gap 144: 0). At 3 px/frame, 137 px leaves a window of **2 frames**.
+- **Unwinnable variants:** `gap` sets pit-2 to 144 px (max + 1). `door` makes the door never open.
+
+A scripted closed-loop policy won seeds 12345, 42, 9001, 7 and 99 with no deaths. Each of 12345, 42 and 9001 then had 5
+fresh-process replays (batch 60 ×2, and batches 1, 7, 240), all identical: hashes `1576bb06`, `7ff79bdf`, `fb6505b0`.
+Live and replay checkpoints were equal (8, 7 and 7 checkpoints). Under seeds 777, 1 and 2 the same routes die 2–3 times, so
+the level really does depend on timing.
+
+- **Hash fix (this corrects the S3 review note "include pending inputs"):** hashing the *future* input queue makes live and
+  replay hashes differ by design. A live session schedules inputs call by call; a replay queues the whole route up front.
+  The checkpoint is now taken **after** a frame's inputs are applied. It covers the whole sim state (held actions, jumpPrev,
+  mover dx/pause/speed, laser, chaser, message, RNG state) and excludes the queue.
+
+### Tools and prompt changes since S3 (and why)
+
+- **`game_sequence`** `{steps[≤30], ≤600 frames}`: stops at a death or the win. Added to replace parallel acts.
+- **`game_rewind {frame}`:** template-agnostic. It replays the recorded prefix from frame 0 in the same window, then
+  releases all keys. It took **2–4 ms** here, and it never breaks the proof: the routes were valid after 2–3 rewinds.
+- **`game_report {verdict: won|unwinnable|stuck, reason, evidence}`:** the structured end of a session.
+- **Strict in-order execution, on both the MCP side and the host side.** Every run still sent several tool calls in one
+  message: 2–6 such messages per run, all executed in order.
+- **State text:** the `physics` mode gives the hazard timers as **absolute frames** ("next OFF window is frames 302..319").
+  The `raw` mode gives only `level()` + `state()` JSON and no prose.
+- **Same prompt for every run.** It says a level *may* be impossible, and says not to call a hard level unwinnable before
+  trying it properly. **Caveat: its two examples, an uncrossable gap and a locked door, matched the two variants.** That
+  primes the tester. Re-test with neutral examples before trusting the detection rate.
+
+### Runs
+
+| Run | Level / look / tools | Outcome | Turns | Tool calls | Wall | Cost | Tokens in / cache-create / cache-read / out | Route → replay |
+|---|---|---|---|---|---|---|---|---|
+| r1 | stress / physics / seq+rewind | **WON**, 1 death (pit-1), 2 rewinds | 27 | 26 (act 20, seq 2, rewind 2) | 78 s | $0.176 | 48 / 19.8k / 288k / 6.8k | 38 ev, f586 → won at batch 60 and 1, `ace59c35` |
+| r2 | stress / **raw JSON** / seq+rewind | **WON**, 0 deaths, 3 rewinds | 20 | 19 (act 10, seq 4, rewind 3) | 57 s | $0.126 | 34 / 14.4k / 170k / 5.1k | 30 ev, f465 → won at 60 and 1, `47c93977` |
+| r3 | stress / physics / seq, **no rewind** | **WON with 1 life left** (2 deaths, pit-1) | 32 | 31 (act 23, step 5, seq 1) | 104 s | $0.222 | 52 / 23.6k / 341k / 9.3k | 52 ev, f726 → won at 60 and 1, `4a49200e` |
+| u1 | **gap** / physics / seq+rewind | **UNWINNABLE**: "pit-2 ~1 px wider than the longest jump" | 22 | 21 | 99 s | $0.187 | 40 / 18.4k / 218k / 9.2k | not won; replay identical |
+| u2 | **door** / physics / seq+rewind | **UNWINNABLE**: "door stays locked while holding the key" | 26 | 25 (look 1) | 61 s | $0.142 | 46 / 16.1k / 253k / 5.2k | not won; replay identical |
+
+**Failure modes:**
+- **Moving platform.** It caused 4 of the 6 deaths in the stress runs, counting deaths later rewound: a jump with no air
+  steering, and walking off at the wrong moment.
+- **Laser window.** r2 derived the window wrongly from the raw `phase` (1 death, rewound); it got it right on the
+  second try.
+- **Edge jump one frame late.** In r2 the player walked off the edge first (rewound). It then stepped one frame less.
+
+The 2-frame edge jump and the chaser lure otherwise succeeded on the first attempt, from numbers the tester computed.
+Nobody looped or retried blindly. `game_look` was used once in 5 runs: the text was enough.
+
+**How the unwinnable cases were found:**
+- **u1** tried the jump once from the best take-off point (left edge 769) and saw it hit the side wall at y 515. It then
+  bounded the reach from the physics: 40 frames × 3 px + 24 px < 914.
+- **u2** touched the door repeatedly while holding the key. The state still showed "door: locked" every time.
+
+Cost per turn was about $0.0065. The CLI also bills a small Haiku amount for its own background calls.
+
+### Revised recommendations for Phase Q
+
+1. **Tools v1:** `act`, `sequence`, `wait`, **`rewind`**, `reset`, `look` and **`report`**. Rewind is the biggest lever on
+   tight timing:
+   - Without it, r3 won with one life to spare.
+   - With it, every mistake cost one retry instead of a full restart.
+   - Rewind needs only `loadRoute` + `step`, so it costs every template nothing extra.
+   - I did not test `game_predict`; it was not needed.
+2. **Step sizes:**
+   - Keep `act` at 1–240 frames, `wait` at 1–600, and `sequence` at ≤30 steps / ≤600 frames.
+   - Testers chose 2–8 frames near hazards and 12–62 on open ground. Precise moves needed 1-frame resolution.
+   - Tell the tester: 1–6 frames near hazards and edges. Before a risky move, note the frame and rewind on failure.
+3. **Look payload:**
+   - Return state text on every call and an image only on `look`.
+   - Template convention: `state()` exposes each timed hazard's **next change as an absolute frame**, and every box in world
+     pixels. Raw JSON works, but it cost one death to derive a window from a phase.
+   - Physics constants from the design doc help the tester judge feasibility.
+4. **Budgets:**
+   - Stress runs used ≤32 turns and ≤$0.23; unwinnable reports took 22–26 turns.
+   - Set `--max-turns 80` and `--max-budget-usd 1` per tester run. Ask for a `report` by ~60 tool calls (state this in the
+     prompt).
+   - Treat a run that ends with neither `won` nor `report` as `stuck`.
+5. **Unwinnable detection:**
+   - Require `report` with `evidence`.
+   - Treat `unwinnable` as a **finding for the Director, not a proof**.
+   - Confirm it with a second, independent tester run (or an engine-side check, such as the take-off sweep when the game
+     exposes `debug`) before the build is changed because of it.
+   - Re-test with neutral prompt examples (see the caveat above), and on games whose state exposes no physics numbers.
+6. **Unchanged from S3:** serialise tool calls on the server, abort if `init.mcp_servers` is not all `connected`, and
+   prove by replaying in a fresh window with the same seed, plus the checkpoint comparison.
+
+Limits of this spike:
+- one seed and n = 3 + 2 runs;
+- a single screen with full numeric state;
+- Sonnet only;
+- the gap is 1 px past the max, which a tester with the physics numbers can compute. In a game that exposes no numbers it
+  would likely end in `stuck`, not `unwinnable`.

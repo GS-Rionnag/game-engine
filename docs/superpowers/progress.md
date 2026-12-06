@@ -250,3 +250,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   MAX_ORDERS, MAX_DIRECTOR_TURNS pause the crew with a needs-you card (continue / raise / stop). Brief edits approve only via
   "Approve with edits". Split keeps check green per order (additive contracts → engine beside slots → studio default →
   delete slots).
+- S3b (review: accept, Opus): stress level won 3/3 (20–32 turns, $0.13–0.22, 2-frame jump window), unwinnable variants
+  reported 2/2 (22/26 turns) — prompt-primed, so Phase Q re-tests detection with neutral examples and a game without
+  physics numbers. Phase Q carry-forwards: tools game_sequence / game_rewind (prefix replay, 2–4 ms) / game_report;
+  strict in-order execution; checkpoint hash after a frame's inputs apply (excludes the future queue); after a rewind,
+  report state with keys already released.
