@@ -10,8 +10,13 @@ const DEFAULTS: Settings = {
   accounts: [],
   crewSize: "medium",
   criticPanel: "full",
+  media: {},
 };
 
+/**
+ * What the renderer may change through `setSettings`. `media` stays out until Phase P adds the Settings UI; unknown
+ * keys (`media` included) are stripped, so it never changes through here.
+ */
 const Update = z.object({
   theme: Settings.shape.theme.optional(),
   motion: MotionPreference.optional(),
@@ -81,6 +86,7 @@ function parseLeniently(raw: unknown): Settings {
       : {}),
     crewSize: field("crewSize", CrewSize, DEFAULTS.crewSize),
     criticPanel: field("criticPanel", CriticPanel, DEFAULTS.criticPanel),
+    media: field("media", Settings.shape.media, DEFAULTS.media),
   };
 }
 
