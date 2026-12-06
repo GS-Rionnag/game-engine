@@ -142,3 +142,12 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - B2 notes: `reduce(wb, a, meta?: {seq, at})`; escalation = order stored `failed` with reason; `checkBudgets(wb, now,
   startedAt)`; MIN_CLUES 3; a critic fix = re-check marks the finding `dropped` ("fixed at v<N>"). Open for B2b5:
   `build.finish` has nowhere to store title/pitch/gameId and `finishRefused` isn't carried by an action.
+| B3a mailbox | done ed112b1 |
+| A3o1 first REAL dataset build (engine CLI, fixed pipeline) | done — see baseline below |
+- **B10 baseline #1 (fixed pipeline on the real dataset, 2026-12-06):** 166 s wall, $0.586, 8 calls (director 2,
+  lorekeeper 1, designer 2 incl. 1 repair, writer 3); cache read 25.0K / created 100.2K tokens (stages don't share a
+  prefix, so first calls per stage miss); 3 rooms, 5 clues, 7 cast, 24 dialogue nodes; canon v2 0 errors / 12
+  `unknown-name` warnings; tester solvable after one designer repair (2 unreachable clues on the first pass).
+- Privacy decision: fixtures, stories and e2e use the SYNTHETIC mystery world only. A3o2 re-records the dev replay
+  log + e2e fake-CLI stage fixtures from a real build over the synthetic world; A3p points e2e at a synthetic worlds dir
+  (`CE_WORLDS_DIR`) and flips the dataset pipeline on. The real-data game is only played/screenshotted (A3o3).
