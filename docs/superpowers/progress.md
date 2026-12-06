@@ -278,7 +278,11 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | A1a roles, orders, Director turn, critics (accept, Opus) | done (see git log) — check 2323 |
 | A1c IPC + settings (scope cut: no `Settings.bots`, see owner direction; review: accept with notes, Opus) | done (see git log) — check 2336; e2e 9/9 |
 | A1b events + `budget` pause (review: accept with notes → fix: `AssetSource` derived from Art/SoundSource, `order.queued.writes` 1–20, `design.updated.modules` ≥ 1) | done 4075e81 — check 2414; e2e 9/9. **Wave 4 complete** |
-| Wave 5: B0 types (Opus) ∥ C1 desktop state (Sonnet) ∥ C3 critics + phase rail (Sonnet) | running. Phase W+T design + split (Opus) running |
+| B0 engine types (+ `files.engine`, `importedFrom`, `budget.raise`; review: accept with notes) | done f76359e — check 2488; e2e 9/9 |
+| C1 desktop studio state (reject-lite: build staleness, stable empties → fixed) | done f60af10 — check 2536; e2e 9/9 |
+| C3 critics evidence + studio phase rail (fix: "Art & Sound" truncated) | done 6ac3e82 — check 2564; e2e 9/9. **Wave 5 complete** |
+| W6–W7: B1a file store (in review) · C2 Peek diff · B5 role reports + catalogue · B9 budgets pause + CLI pins | running |
+| Phase W+T design (rev. 1 → review: 5 must-changes → rev. 2 → verification: 3 wording fixes applied) | **frozen** bd97a5b — `plans/2026-12-06-m12-phase-wt.md`, 41 orders; first wave W0 (MCP spike), T1, W4, T16 |
 ### Phase 0c usage meter (owner request)
 - Research done (`research/2026-12-06-usage-meter.md`): CLI only — Claude `get_usage` control request, Codex
   `app-server` `account/rateLimits/read`; owner OK'd Codex CLI use for usage. U0 verification running (read-only).
@@ -299,7 +303,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | U5 view model (reject: stale dropped → fixed → accept; owner's numbers exact) | done 60801f5 |
 | U4a host usage command (accept) | done cdfe345 |
 | U4b main usage service (review: accept with notes → focus refresh fix) | done b89e237 — check 2462 |
-| U4c IPC/preload + e2e smoke · U6 widget (screenshots to the owner first) | queued (U4c briefed) |
+| U4c IPC/preload + e2e (fix: no startup probe, forced refresh on account change, push proven) | done 988543b — check 2583; e2e 10/10 |
+| U6 widget (screenshots to the owner first) | queued for the next writer slot |
 | H1 packaged builds ignore CLI overrides (reject: accounts store needed the gated env → fixed → accept) | done b852314 |
 | K2b/K2c three-core skills | done 068eb7b · 909cf3e |
 - Combined e2e after U2b + 10.4d + U3: 5/5.
@@ -352,3 +357,6 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   — register probe children in the PID ledger when it is wired to the host; main must never request usage for the
   `discovery` pseudo-account (dedupe keys on accountId); the host should replace `unavailable.message` with fixed
   per-reason text (U4b).
+- 2026-12-06 owner: delegates no longer run at extra-high effort — every new delegate gets `effort: high`.
+- Owner side thread "Bot style: dots" moved the bots to a particle-swarm look in Three.js (its branch; merge after
+  owner sign-off and review).
