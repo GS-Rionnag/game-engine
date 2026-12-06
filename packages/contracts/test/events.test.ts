@@ -360,6 +360,36 @@ describe("Burrow events", () => {
       EngineEvent.safeParse({ ...b, cacheReadTokens: 10, cacheCreationTokens: 0 }).success,
     ).toBe(true);
   });
+  it("order.completed carries the validated output per field path, bounded", () => {
+    const b = { ...base, seq: 1, type: "order.completed", orderId: "o-1", version: 2 };
+
+    expect(EngineEvent.parse({ ...b, output })).toEqual({ ...b, output });
+    expect(EngineEvent.safeParse(b).success).toBe(true);
+    expect(EngineEvent.safeParse({ ...b, output: { "/a": "x".repeat(8000) } }).success).toBe(true);
+    expect(EngineEvent.safeParse({ ...b, output: { "/a": "x".repeat(8001) } }).success).toBe(false);
+    const many = (n: number) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [`/f${i}`, "t"]));
+    expect(EngineEvent.safeParse({ ...b, output: many(200) }).success).toBe(true);
+    expect(EngineEvent.safeParse({ ...b, output: many(201) }).success).toBe(false);
+    expect(EngineEvent.safeParse({ ...b, output: { "/a": 1 } }).success).toBe(false);
+  });
+  it("bot.spawned carries an optional critic persona", () => {
+    const b = {
+      ...base,
+      seq: 1,
+      type: "bot.spawned",
+      botId: "critic-1",
+      botType: "critic",
+      name: "n",
+      variant: 1,
+    };
+    expect(EngineEvent.parse({ ...b, persona: "speedrunner" })).toEqual({
+      ...b,
+      persona: "speedrunner",
+    });
+    expect(EngineEvent.safeParse(b).success).toBe(true);
+    expect(EngineEvent.safeParse({ ...b, persona: "Not A Persona" }).success).toBe(false);
+  });
   it("usage.updated parses costUsd and stage, and rejects a negative cost", () => {
     const b = { ...base, seq: 1, type: "usage.updated", status: "ok" };
     expect(EngineEvent.safeParse({ ...b, costUsd: 0.12, stage: "writer" }).success).toBe(true);

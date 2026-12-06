@@ -181,6 +181,8 @@ export const EngineEvent = z.discriminatedUnion("type", [
     name: BotName,
     lead: z.boolean().optional(),
     variant: z.number().int().min(0).max(7),
+    /** A critic bot's persona: the screen keys the persona's quips to this bot. */
+    persona: Persona.optional(),
   }),
   z.object({
     ...base,
@@ -233,6 +235,13 @@ export const EngineEvent = z.discriminatedUnion("type", [
     orderId: OrderId,
     version: z.number().int().min(0),
     noop: z.string().max(300).optional(),
+    /** The validated output's text per string fieldPath (the paths `order.progress` uses); replaces the live text. */
+    output: z
+      .record(z.string().max(200), z.string().max(8000))
+      .refine((o) => Object.keys(o).length <= 200, {
+        message: "at most 200 fields",
+      })
+      .optional(),
   }),
   z.object({
     ...base,
