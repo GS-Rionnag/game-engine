@@ -121,10 +121,11 @@ export function drawDuration(from: Point, to: Point): number {
 
 /**
  * Knot offsets from the element's anchor, in screen px, by element kind (the key's prefix): on the rim of a 38 px
- * token or a 30 px object, up-left; on a clue's ring; beside the speech mark above a speaker.
+ * token or a 30 px object, up-left; on a clue's ring; beside the speech mark above a speaker; just above a room's top wall, so a
+ * thread arrives clear of the room's name (top-left, inside the wall) instead of running through it.
  */
 const KNOT_AT: Record<string, Point> = {
-  room: { x: 0, y: 14 },
+  room: { x: 0, y: -14 },
   cast: { x: -15, y: -15 },
   object: { x: -15, y: -15 },
   clue: { x: -20, y: -20 },

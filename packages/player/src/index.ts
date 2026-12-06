@@ -22,7 +22,7 @@ import { createScene } from "./view/scene";
 export { setReducedMotionOverride } from "./view/motion";
 export type { PlayerState };
 
-const MAX_SCALE = 2.4;
+const MAX_SCALE = 3.6;
 /** Keys that scroll a page: the game owns them while it has focus. */
 const SCROLL_KEYS = new Set([
   "ArrowUp",
@@ -195,6 +195,8 @@ export async function mountPlayer(
     const refresh = (snap = false) => {
       const resized = scene.sync(state, { snap });
       scene.setSpeaker(state.dialogue?.characterId ?? null);
+      // Names are drawn on the canvas, under every panel: show them only while the board is bare.
+      scene.setLabelsHidden(uiMode(state, panel) !== "world");
       dirty = true;
       if (resized) fit();
       else overlay.render(overlayModel());

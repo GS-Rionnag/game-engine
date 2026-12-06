@@ -227,12 +227,12 @@ export const BookPane = memo(function BookPane({
       data-testid="book-pane"
       className="relative flex min-h-0 flex-col rounded-l-lg border border-r-0 border-line-soft bg-surface"
     >
-      <h2 className="m-0 px-5 pt-[18px] pb-1 text-ui-sm font-medium text-muted">
+      <h2 className="m-0 px-5 pt-[18px] pb-2 text-ui-sm font-medium text-muted">
         Chosen by the Lorekeeper
       </h2>
       <div
         ref={scrollRef}
-        className="lb-book-scroll relative min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-14"
+        className="lb-book-scroll relative min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-14"
         onWheel={() => {
           userScrolledAt.current = performance.now();
         }}

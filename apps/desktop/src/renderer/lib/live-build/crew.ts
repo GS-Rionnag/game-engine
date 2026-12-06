@@ -1,7 +1,14 @@
 /** The crew rail (DESIGN.md 1.2, 5): each pipeline stage as a crew card with a cue light and plain words. */
 import { type CrewState, deriveStandby } from "../../components/CrewCard/crew-card";
-import { type BuildState, STAGE_ORDER, type StageStatus, type UiStageId } from "../build-state";
+import {
+  type BuildState,
+  factLabel,
+  STAGE_ORDER,
+  type StageStatus,
+  type UiStageId,
+} from "../build-state";
 import { RUNNING_LINE } from "../stage-progress";
+import type { LiveModel } from "./model";
 import { viewAt } from "./view";
 
 export interface CrewView {
@@ -65,7 +72,38 @@ function doneLine(id: UiStageId, build: BuildState): string | null {
   }
 }
 
-export function crewViews(build: BuildState): CrewView[] {
+/** Looks up a world name (character, place, object) by id; the app passes the world pack's names. */
+export type NameLookup = (id: string) => string | undefined;
+
+const ID = /\b(?:char|place|obj|clue|event|rule|fact)\.[a-z0-9]+(?:-[a-z0-9]+)*/g;
+const CLUE_WORDS_MAX = 34;
+
+/** A clue named by its own words: the first sentence, cut at a word to fit a status line. */
+function clueWords(text: string): string {
+  const first = (text.split(/(?<=[.!?])\s/)[0] ?? text).trim().replace(/[.!?]+$/, "");
+  if (first.length <= CLUE_WORDS_MAX) return first;
+  const cut = first.slice(0, CLUE_WORDS_MAX + 1);
+  const at = cut.lastIndexOf(" ");
+  return `${cut.slice(0, at > 12 ? at : CLUE_WORDS_MAX).replace(/[\s,;:]+$/, "")}…`;
+}
+
+/**
+ * Status words carry ids from the engine ("Planting a clue: clue.slate-absence"). Show people what they are: the
+ * piece's name from the plan or the world, a clue by its own words, else a plain label ("a clue" for an unknown one).
+ */
+function humanizeStatus(message: string, live: LiveModel, nameOf?: NameLookup): string {
+  const byId = new Map<string, LiveModel["elements"][string]>();
+  for (const e of Object.values(live.elements)) byId.set(e.id, e);
+  return message
+    .replace(ID, (id) => {
+      const el = byId.get(id);
+      if (id.startsWith("clue.")) return el?.text ? clueWords(el.text) : "a clue";
+      return el?.name ?? nameOf?.(id) ?? factLabel(id);
+    })
+    .replace(/\ba clue: a clue\b/, "a clue");
+}
+
+export function crewViews(build: BuildState, nameOf?: NameLookup): CrewView[] {
   const states = STAGE_ORDER.map((id) => STATE[build.stages[id].status]);
   const standby = deriveStandby(states);
   return STAGE_ORDER.map((id, i) => {
@@ -79,7 +117,7 @@ export function crewViews(build: BuildState): CrewView[] {
         break;
       case "working":
       case "repairing":
-        status = live.message ?? RUNNING_LINE[id] ?? "";
+        status = humanizeStatus(live.message ?? RUNNING_LINE[id] ?? "", build.live, nameOf);
         progress =
           live.total !== undefined && live.done !== undefined
             ? { done: live.done, total: live.total, unit: UNIT[id] }
@@ -89,7 +127,7 @@ export function crewViews(build: BuildState): CrewView[] {
         status = doneLine(id, build) ?? live.message ?? "Done";
         break;
       case "failed":
-        status = live.message ?? "Stopped here";
+        status = humanizeStatus(live.message ?? "Stopped here", build.live, nameOf);
         break;
     }
     return {

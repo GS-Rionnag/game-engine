@@ -2,7 +2,7 @@ import { Container, Graphics, Text } from "pixi.js";
 import type { GameState } from "../core";
 import { placeOf } from "../core/state";
 import type { Dir } from "../map";
-import { labelVisible, layoutLabels } from "./labels";
+import { type Blocker, labelVisible, layoutLabels, RING_CLEARANCE } from "./labels";
 import { lerpPoint, MOVE_MS, tweenStep } from "./motion";
 import { castInitials, nameIn } from "./names";
 import {
@@ -21,6 +21,11 @@ const PAD = 14;
 const SERIF =
   "'Newsreader Variable', Newsreader, 'Iowan Old Style', 'Palatino Linotype', Georgia, serif";
 const SANS = "'Schibsted Grotesk Variable', 'Schibsted Grotesk', system-ui, 'Segoe UI', sans-serif";
+/** Names are drawn at this on-screen size (px) whatever the room is scaled to. */
+const LABEL_PX = 12.5;
+const LABEL_FONT = 10.5;
+/** Names stay this far inside the room's outline (room px), so they never sit on the wall or outside it. */
+const LABEL_INSET = 4;
 const FACING_ROTATION: Record<Dir, number> = {
   right: 0,
   down: Math.PI / 2,
@@ -29,6 +34,7 @@ const FACING_ROTATION: Record<Dir, number> = {
 };
 
 type Pt = { x: number; y: number };
+const chebyshev = (a: Pt, b: Pt) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 type Token = { view: Container; label: Text | null; ring: Graphics | null };
 type Npc = { id: string; token: Token; tile: Pt };
 type Fx = { t: number; dur: number; step(p: number): void; done?(): void };
@@ -58,6 +64,8 @@ export interface Scene {
   setPalette(palette: Palette): void;
   /** Tells the scene how much the root is scaled, so text stays crisp. */
   setZoom(zoom: number): void;
+  /** Hides every name while a panel, dialogue or ending is open over the picture. */
+  setLabelsHidden(hidden: boolean): void;
   /** Rings the character who is speaking (thread colour), or clears the ring. */
   setSpeaker(characterId: string | null): void;
   /** A one-shot ring on an object in the current room; a clue was just taken from it. */
@@ -110,6 +118,8 @@ export function createScene(
   let npcs: Npc[] = [];
   let lastState: GameState | undefined;
   let speakerId: string | null = null;
+  let labelsHidden = false;
+  let furnitureBlockers: Blocker[] = [];
 
   function text(
     value: string,
@@ -129,6 +139,11 @@ export function createScene(
     texts.add(t);
     t.on("destroyed", () => texts.delete(t));
     return t;
+  }
+
+  /** Keeps a name the same size on screen: the room is scaled up, so the text is scaled back down. */
+  function labelScale(): number {
+    return Math.min(1.2, Math.max(0.3, LABEL_PX / (LABEL_FONT * zoom)));
   }
 
   function makeToken(id: string, isPlayer: boolean): Token {
@@ -171,10 +186,11 @@ export function createScene(
       view.addChild(ring);
       label = text(
         nameIn(bp, id),
-        { fontFamily: SANS, fontSize: 10.5, fontWeight: "500", fill: palette.label },
+        { fontFamily: SANS, fontSize: LABEL_FONT, fontWeight: "500", fill: palette.label },
         palette.floor,
       );
       label.anchor.set(0.5, 0);
+      label.scale.set(labelScale());
       view.addChild(label);
     }
     return { view, label, ring };
@@ -201,6 +217,7 @@ export function createScene(
     for (const child of room.removeChildren()) child.destroy({ children: true });
     objectViews = [];
     npcs = [];
+    furnitureBlockers = [];
     const place = placeOf(bp, state.placeId);
     if (!place) throw new Error(`unknown place ${state.placeId}`);
     const here = bp.cast.filter((c) => c.role !== "player" && c.placeId === place.placeId);
@@ -274,6 +291,7 @@ export function createScene(
     room.addChild(rug, lattice, dots);
 
     // Furniture: blocked floor that is not wall, as porcelain pieces.
+    const pad0 = ts * 0.1;
     const castTiles = new Set(here.map((c) => `${c.tile.x},${c.tile.y}`));
     const furniture = new Graphics();
     const shadows = new Graphics();
@@ -283,6 +301,13 @@ export function createScene(
         if (!open(x, y) || place.collision[y]?.[x] !== true) return;
         if (castTiles.has(`${x},${y}`)) return;
         blocked.add(`${x},${y}`);
+        furnitureBlockers.push({
+          kind: "rect",
+          l: x * ts + pad0,
+          t: y * ts + pad0,
+          w: ts - pad0 * 2,
+          h: ts - pad0 * 2,
+        });
         const pad = ts * 0.1;
         shadows.roundRect(x * ts + pad, y * ts + pad + 2, ts - pad * 2, ts - pad * 2, ts * 0.2);
         furniture.roundRect(x * ts + pad, y * ts + pad, ts - pad * 2, ts - pad * 2, ts * 0.2);
@@ -418,25 +443,70 @@ export function createScene(
     }
   }
 
+  /** Everything a name must stay clear of, in the name layout space (the room, inset from its wall). */
+  function blockersFor(): Blocker[] {
+    const ox = grid.x - LABEL_INSET;
+    const oy = grid.y - LABEL_INSET;
+    const out: Blocker[] = furnitureBlockers.map((f) =>
+      f.kind === "rect" ? { ...f, l: f.l + ox, t: f.t + oy } : f,
+    );
+    const half = ts * 0.34 + 1;
+    for (const o of objectViews) {
+      out.push({
+        kind: "rect",
+        l: o.at.x + ox - half,
+        t: o.at.y + oy - half,
+        w: half * 2,
+        h: half * 2,
+      });
+    }
+    // The player's token is never named, but its ring and facing arrow must stay readable.
+    out.push({ kind: "circle", cx: target.x + ox, cy: target.y + oy, r: ts * 0.4 + 9 });
+    return out;
+  }
+
   function layoutNpcLabels(): void {
-    const shown = npcs.filter((n) => n.token.label?.visible);
-    const bounds = { w: worldW + PAD * 2, h: worldH + PAD * 2 };
+    const near = (n: Npc) =>
+      lastState ? chebyshev(n.tile, lastState.pos) : Number.POSITIVE_INFINITY;
+    const wanted = npcs
+      .filter(
+        (n) => n.token.label && !labelsHidden && lastState && labelVisible(n.tile, lastState.pos),
+      )
+      .sort((p, q) => near(p) - near(q));
+    for (const n of npcs) if (n.token.label) n.token.label.visible = false;
+    if (wanted.length === 0) return;
+    const bounds = { w: worldW - LABEL_INSET * 2, h: worldH - LABEL_INSET * 2 };
+    const ox = grid.x - LABEL_INSET;
+    const oy = grid.y - LABEL_INSET;
+    // Every other token is an obstacle, named or not.
+    const unnamed: Blocker[] = npcs
+      .filter((n) => !wanted.includes(n))
+      .map((n) => ({
+        kind: "circle",
+        cx: n.token.view.x + ox,
+        cy: n.token.view.y + oy,
+        r: ts * 0.4 + RING_CLEARANCE,
+      }));
     const placements = layoutLabels(
-      shown.map((n) => ({
-        cx: n.token.view.x + grid.x + PAD,
-        cy: n.token.view.y + grid.y + PAD,
+      wanted.map((n) => ({
+        cx: n.token.view.x + ox,
+        cy: n.token.view.y + oy,
         w: n.token.label?.width ?? 0,
         h: n.token.label?.height ?? 0,
+        // A name with no clear spot stays hidden, but shows once you stand right beside it.
+        force: near(n) <= 1,
       })),
       ts * 0.4,
       bounds,
+      [...blockersFor(), ...unnamed],
     );
-    shown.forEach((n, i) => {
+    wanted.forEach((n, i) => {
       const p = placements[i];
       const label = n.token.label;
       if (!p || !label) return;
-      label.x = p.cx - PAD - grid.x - n.token.view.x;
-      label.y = p.top - PAD - grid.y - n.token.view.y;
+      label.visible = true;
+      label.x = p.cx - ox - n.token.view.x;
+      label.y = p.top - oy - n.token.view.y;
     });
   }
 
@@ -463,9 +533,6 @@ export function createScene(
     facing.rotation = FACING_ROTATION[state.facing];
     for (const v of objectViews) {
       v.view.alpha = v.clueId !== undefined && state.clues.includes(v.clueId) ? 0.45 : 1;
-    }
-    for (const n of npcs) {
-      if (n.token.label) n.token.label.visible = labelVisible(n.tile, state.pos);
     }
     layoutNpcLabels();
     return before.w !== worldW || before.h !== worldH;
@@ -513,6 +580,13 @@ export function createScene(
       zoom = Math.max(0.5, z);
       const res = Math.min(4, (window.devicePixelRatio || 1) * zoom);
       for (const t of texts) t.resolution = res;
+      for (const n of npcs) n.token.label?.scale.set(labelScale());
+      layoutNpcLabels();
+    },
+    setLabelsHidden(hidden) {
+      if (hidden === labelsHidden) return;
+      labelsHidden = hidden;
+      layoutNpcLabels();
     },
     setSpeaker(id) {
       speakerId = id;

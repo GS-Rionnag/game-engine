@@ -39,6 +39,8 @@ export interface BoardElement {
   kind: ElementKind;
   id: string;
   name?: string;
+  /** Clues only: what the player learns (the Designer's words), for naming the clue in plain status lines. */
+  text?: string;
   placeId?: string;
   tile?: Tile;
   /** Rooms only, in tiles. */
@@ -255,6 +257,7 @@ function draftFromDesigner(model: LiveModel, output: unknown, seq: number): Live
     put(elementKey("clue", clue.id), {
       kind: "clue",
       id: clue.id,
+      text: clue.text,
       hostKey: at.objectId
         ? elementKey("object", at.objectId)
         : at.characterId
@@ -302,6 +305,7 @@ function applyPatch(model: LiveModel, event: Extract<EngineEvent, { type: "bluep
   if (el.kind === "cast" && value.role === "player") patch.role = "player";
   if (el.kind === "clue") {
     const at = record(value.foundAt);
+    patch.text = str(value.text);
     const objectId = str(at?.objectId);
     const characterId = str(at?.characterId);
     patch.hostKey = objectId
