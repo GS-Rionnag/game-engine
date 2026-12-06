@@ -12,7 +12,7 @@ license: MIT
 
 No row fits: scan [references/index.md](references/index.md) (sub-pages, long-tail keywords, error strings), then the project's local PixiJS docs.
 
-For a signature or option this skill doesn't cover, fetch the class's API page: `https://pixijs.download/release/docs/<module>.<Class>.html.md` (`app.Application`, `scene.Graphics`, `rendering.Texture`, `assets.Assets`). To find a class's module, look it up in `https://pixijs.download/release/docs/llms.txt`.
+For a signature or option this skill doesn't cover, look it up with the project's Context7 MCP server (PixiJS v8 docs).
 
 ## Pitfalls that fail silently
 

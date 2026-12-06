@@ -66,7 +66,7 @@
     },
     "pixijs": {
       "commit": "93784384269b1d8677fb2ae166c81d750cba4281",
-      "computedHash": "07c27f721df5b1ddf896548054022ded991da53d4e796b9c8c73c2221e6ac11e",
+      "computedHash": "8bdbcb84d113346a10b046103c09718c916a8d55c6dfe8d58f578ad66b9f29e7",
       "installMode": "copy",
       "skillPath": "skills/pixijs/SKILL.md",
       "source": "pixijs/pixijs-skills",
