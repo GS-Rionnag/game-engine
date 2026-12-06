@@ -77,7 +77,7 @@ export function createEngineClient(options: EngineClientOptions) {
       }
       if (message.kind === "event") {
         if (tracker.accept(message.event)) options.sendEvent(message.event);
-      } else {
+      } else if (message.kind === "status") {
         const waiting = pendingStatus.shift();
         if (waiting) {
           clearTimeout(waiting.timer);

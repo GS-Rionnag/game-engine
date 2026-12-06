@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { HostCommand, HostMessage } from "../src/main/host-protocol";
+
+const account = { accountId: "work", env: { FOO: "bar" } };
+const status = { installed: true, checkedAt: 1 };
+
+describe("HostCommand", () => {
+  const start = { kind: "start", buildId: "b1", prompt: "a game", worldId: "w" };
+
+  it("parses start without an account", () => {
+    expect(HostCommand.safeParse(start).success).toBe(true);
+  });
+
+  it("parses start with an account", () => {
+    const r = HostCommand.safeParse({
+      ...start,
+      account: { ...account, binaryPath: "C:\\bin\\claude.exe" },
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("rejects a bad env name", () => {
+    const r = HostCommand.safeParse({
+      ...start,
+      account: { accountId: "work", env: { "BAD NAME": "x" } },
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("bounds the number of env entries at 96", () => {
+    const env = (n: number) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [`V${i}`, "x"]));
+    const ok = HostCommand.safeParse({ ...start, account: { accountId: "work", env: env(96) } });
+    const bad = HostCommand.safeParse({ ...start, account: { accountId: "work", env: env(97) } });
+    expect(ok.success).toBe(true);
+    expect(bad.success).toBe(false);
+  });
+
+  it("round-trips the account commands", () => {
+    const cmds = [
+      { kind: "accountStatus", requestId: "r1", account },
+      { kind: "signIn", requestId: "r2", method: "claudeai", account },
+      { kind: "signInCancel", accountId: "work" },
+      { kind: "signOut", requestId: "r3", account },
+    ];
+    for (const cmd of cmds) expect(HostCommand.parse(cmd)).toEqual(cmd);
+  });
+
+  it("rejects signIn with an unknown method", () => {
+    const r = HostCommand.safeParse({
+      kind: "signIn",
+      requestId: "r2",
+      method: "magic",
+      account,
+    });
+    expect(r.success).toBe(false);
+  });
+});
+
+describe("HostMessage", () => {
+  it("round-trips the account replies", () => {
+    const msgs = [
+      { kind: "accountStatus", requestId: "r1", status },
+      {
+        kind: "signInProgress",
+        requestId: "r2",
+        progress: { id: "work", state: "waiting-for-browser", url: "https://claude.ai/login" },
+      },
+      { kind: "signOutResult", requestId: "r3", ok: false, error: "not implemented" },
+      { kind: "signOutResult", requestId: "r3", ok: true },
+    ];
+    for (const msg of msgs) expect(HostMessage.parse(msg)).toEqual(msg);
+  });
+
+  it("rejects extra keys such as env", () => {
+    const r = HostMessage.safeParse({
+      kind: "accountStatus",
+      requestId: "r1",
+      status,
+      env: { SECRET: "x" },
+    });
+    expect(r.success).toBe(false);
+  });
+});
