@@ -217,6 +217,24 @@ DirectorTurn = {
 The cheap deterministic checks also run after every Tinker assembly, not only at finish. A critic fix that touches
 lore re-triggers canon. On refusal, the engine itself schedules the missing check and tells the Director why.
 
+**Lore authority [C, 2026-12-06].** The Director plans with lore but never rules on it.
+- **What the Director knows:**
+  - a compact world map in its static prompt (`datasetSummary`: every entity with a one-liner);
+  - the locked case digest;
+  - the slugs of the lore cards in play.
+
+  That is enough to plan and to notice when something smells off, but not the full dataset.
+- **Hard contradictions never wait for the Director.** Canon v2 runs on every accepted write: claims are slug triples
+  checked against the dataset. Errors bounce automatically to the authoring bot with the issues verbatim.
+- **When the Director suspects something** (tone, a soft contradiction, a critic's lore complaint), it can:
+  - make a free `lookup` (deterministic Archivist query, no LLM run) to check a fact itself;
+  - or order the Inspector to rule on it.
+
+  Then it routes the fix or accepts the Inspector's ruling.
+- **The Director can't overrule lore.** Canon errors have no waiver. The Inspector's adjudication of warnings stands,
+  and the Director's note to it is only a hint. The Director can waive only critic findings that aren't lore, with a
+  reason shown to the customer.
+
 ### 4.5 Budgets, liveness, quota
 - **Per build:**
   - ≤ 16 Director turns, ≤ 30 orders;
