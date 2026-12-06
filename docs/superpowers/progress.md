@@ -129,3 +129,16 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | D2b crowd sim | applied, gating with D2a/D3a |
 | Running: D2a Bot, D3a Director chat, B2a2 workbench, B2b1 validate, B2d2 quota+cost, B2c2 PID ledger+memo, B2c1 retry+watchdog, B2d1-fix `crew` wait reason | dispatched |
 - Check now 1601 tests; e2e 10/10 after every merge.
+| D2a Bot (ink & wash, 20 at 60 fps) / D3a Director chat / D3b question card + needs-you + crowd strip / D4 dataset drawer | done 70a3c93, 9a9772c, f45afcd, 1074016 |
+| B2a2 workbench / B2b1 validate / B2d2 quota+cost / B2c1 retry+watchdog | done 5c54d93 |
+| B2c2 PID ledger + memo / `crew` wait reason / D2b crowd sim | done e6fdaa6, 2fd7b75, 4feaba8 |
+| A3k World Explorer on dataset (structural e2e) / A3l live-build data layer / A3n in-game dataset quotes | done 0e7c3a6, d0403e3, fd009bb |
+| B2a4 reducer / B2b3 gates + budgets | done dc1a952 |
+| flake fix (host dataset tests) / retry: not-installed fails | done 4f7c86f, d2966f3 |
+| Running: A3m drawer in Live Build, D5a peek, D5c controls + phase rail, D5b critics' corner, load-robust spawn tests, B2a4-fix (`consumedCustomer`), B3a mailbox | dispatched |
+- Check 1967 tests; e2e 10/10. Lesson: with ~9 agents running Vitest the machine saturates; spawn tests with fixed sleeps
+  flake — tests must wait for outcomes. Storybook's first run after new imports can fail on Vite dep re-optimisation
+  ("Failed to fetch dynamically imported module"); rerun passes — housekeeping: pin `optimizeDeps.include` for stories.
+- B2 notes: `reduce(wb, a, meta?: {seq, at})`; escalation = order stored `failed` with reason; `checkBudgets(wb, now,
+  startedAt)`; MIN_CLUES 3; a critic fix = re-check marks the finding `dropped` ("fixed at v<N>"). Open for B2b5:
+  `build.finish` has nowhere to store title/pitch/gameId and `finishRefused` isn't carried by an action.
