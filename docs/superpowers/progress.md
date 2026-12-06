@@ -162,3 +162,16 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | Running: B2c3 resume/kill-9, B2 seams (quota ms, build.completed title/pitch), A3q1a stage legacy removal, 10.3c accounts store, D6b Burrow screen, B4–B10 planning pass | dispatched |
 
   world sits under that folder name) — fix with D6. Inspector verdict format to be defined in B4.
+- **Disk-full incident (2026-12-06):** C: hit 0 bytes free mid-wave (≈99 worktrees × ~480 MB node_modules); T3 failed
+  with SQLITE_FULL and killed B2c3, D6b, A3q1a, B4-1, B4-2. Freed 34 GB by removing node_modules from 72 merged worktrees;
+  failed orders restarted in their own worktrees. Rules: ≤ 3 writers; check `df` before a wave (keep ≥ 10 GB); remove a
+  worktree's node_modules once its order is committed.
+| 10.3c accounts store (fix order queued: disabled default, mkdir-after-save, device-name ids, queue + log tests) | done 4c800de |
+| B4-0 provider flags (+fix: whitespace split for token redaction, loopback-only MCP URLs) | done f5f4424 |
+| B4-2 bot catalogue + schemas (fix order queued, see B4 split "Review carry-forwards") | done 9dc9949 |
+| A3q1a+b stages + run-build dataset-only (fix: restore writer/lorekeeper validation tests) / B2c3 resume + kill-9 (+fix: spawn log, ledger spawn gap) | in review |
+- Host wiring order (10.4) must pass the account's config dir as the adapter's `configDir` option: `mergeAccountEnv` drops
+  `CLAUDE_CONFIG_DIR` from env, so `resolveAccountEnv`'s `env.CLAUDE_CONFIG_DIR` must be split out or every account runs
+  against `~/.claude`. Legacy pack leftovers for the A3q1 world-pack order: `build/builder.ts` (`world?`, `namesOf`),
+  `pipeline/machine.ts` (`sourceOf`), `pipeline/focus.ts` (`char.` branch); A3q1c removes `CE_DATASET_PIPELINE=0` and
+  makes `RunBuildOptions.dataset` required.
