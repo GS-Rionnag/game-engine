@@ -23,7 +23,7 @@ import {
   READ_ONLY_FOR_BOTS,
   ROLE_WRITE_ROOTS,
 } from "@ce/contracts";
-import type { PathLease, PathLeases, Workbench } from "./types";
+import type { OrderRecord, PathLease, PathLeases, Workbench } from "./types";
 
 // ── leases ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -228,6 +228,24 @@ function moduleWrites(type: string, spec: WriteSpec, wb: Pick<Workbench, "design
     }
   }
   return { ok: true, globs: [...globs], module: mod.id };
+}
+
+/**
+ * The shared resolver (B3a §8): the write check of one order as `order.admit` will run it — its record's `module` and
+ * `writes`, else its spec's. The scheduler, the duplicate guard and the notices call it BEFORE journaling an admit, so a
+ * refused order is failed instead of throwing at the reducer.
+ */
+export function resolveOrderWrites(
+  o: Pick<OrderRecord, "botType" | "spec" | "module" | "writes">,
+  wb: Pick<Workbench, "design" | "build">,
+): WriteCheck {
+  const module = o.module ?? o.spec.module;
+  const writes = o.writes ?? o.spec.writes;
+  return checkWrites(
+    o.botType,
+    { ...(writes !== undefined ? { writes } : {}), ...(module !== undefined ? { module } : {}) },
+    wb,
+  );
 }
 
 /**
