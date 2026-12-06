@@ -39,17 +39,53 @@
  *   `tester.report` store their record and emit its event (`tester.report` has none: `proof.result` carries the run).
  *   `gate.result` / `canon.result` store `key`.
  * - **Host-only.** `budget.raise` is refused unless the record's origin is "host".
+ * - **Roles without write roots** (director, archivist, inspector, tester, critic) complete with a report or a noop.
+ *
+ * Question rounds and the brief (WO12.B2, Phase N §2.2–§2.3; the checks live in the pure `brief-gate.ts`):
+ * - **Rounds.** `questions.ask` appends the round as built (the engine builds cards from its `CardContext`; replay
+ *   never rebuilds) → `questions.asked`. The studio `answers` variant answers the open round → `questions.answered`.
+ *   The legacy variant still applies as before.
+ * - **Brief.** `brief.propose` records the next version as `proposed` (an older pending proposal becomes
+ *   `superseded`) → `brief.proposed`, with a diff against the approved version. `brief.approve` (host origin only)
+ *   approves the pending proposal → `brief.approved`; with edits it records a new `by: "customer"` version, approved,
+ *   with `editedFields` (each edited field `decided: "user"`), emitted first as `brief.proposed` (so the UI has the
+ *   edited text) and then as `brief.approved`. The record comes first; `brief.md` / `game.json` follow through
+ *   `files.engine { reason: "brief" }` (Phase W+T A1). Past `MAX_BRIEF_RECORDS` the oldest superseded records go —
+ *   never the approved one or the latest proposal; versions keep counting.
+ * - **Host only.** The studio `answers` variant, `brief.approve` and `project.import` (a bot never decides for the user).
+ * - **Remix.** `project.import` is the first action after `build.start`: the parent's files (paths and limits checked
+ *   like engine writes; never `src/ce/**`, `dist/**`, `brief.md` or `game.json`, which the engine re-makes; all
+ *   stamped with one version ≥ 1), its approved brief (`roundsAtApproval: 0`), design and `game.json`, and
+ *   `wb.importedFrom`. After any approval a proposal is checked against the approved brief plus the rounds answered
+ *   after that version was proposed (`roundsAt`); a customer's edits outrank answers given before the approval.
+ * Every refusal throws `IllegalAction`: the engine must not journal it.
  */
 import {
+  type BriefRecord,
+  BriefRecord as BriefRecordSchema,
   BuildFailReason,
+  briefDiff,
+  DesignMeta,
+  FILE_LIMITS,
   foldKey,
+  GameJson,
   globCovers,
   type OrderId,
   type OrderState,
+  ProjectRef,
   READ_ONLY_FOR_BOTS,
   ROLE_WRITE_ROOTS,
   type Slot,
 } from "@ce/contracts";
+import {
+  answerProblems,
+  approvedBrief,
+  type BriefGateReason,
+  canApprove,
+  canPropose,
+  mergeEdits,
+  roundProblems,
+} from "./brief-gate";
 import {
   applyEngineWrites,
   type CommitResult,
@@ -57,7 +93,9 @@ import {
   checkRole,
   type FileChange,
   type FileRefusal,
+  type FileTable,
   MAX_STALE_PATHS,
+  MAX_WRITES,
 } from "./files";
 import { checkCompletion, dupGuard, transition } from "./order-machine";
 import { acquire, releaseAll, resolveReads } from "./slots";
@@ -65,6 +103,7 @@ import type {
   BotRecord,
   BurrowAction,
   EventBody,
+  FileRecord,
   FileWrite,
   JournalOrigin,
   JournalRecord,
@@ -404,7 +443,7 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
   if (d.wb.config.studio && applyStudio(d, a)) return;
   switch (a.t) {
     case "answers": {
-      if ("round" in a) return; // studio answers: ignored until B2 applies them
+      if ("round" in a) return; // studio answers: a mystery build ignores them
       const ids = new Set(a.answers.map((x) => x.questionId));
       d.wb.request = {
         ...d.wb.request,
@@ -640,6 +679,10 @@ function studioComplete(d: Draft, a: Extract<BurrowAction, { t: "order.complete"
     end(d, paid, "failed", "empty-without-noop: the run changed nothing and gave no noop reason");
     return;
   }
+  if (writes.length === 0 && !makesFiles(paid) && a.report === undefined && a.noop === undefined) {
+    end(d, paid, "failed", "empty-without-report: the run gave no report and no noop reason");
+    return;
+  }
   const role = checkRole(paid.botType, writes);
   const r: CommitResult = role
     ? { ok: false, refusal: role }
@@ -727,12 +770,325 @@ function filesEngine(d: Draft, a: Extract<BurrowAction, { t: "files.engine" }>):
   emitChanges(d, r.changes);
 }
 
+// ── question rounds and the brief (WO12.B2) ─────────────────────────────────────────────────────
+
+/** `wb.brief` keeps at most this many records (the journal keeps all of them). */
+export const MAX_BRIEF_RECORDS = 20;
+/** `BriefRecord.version`'s upper bound. */
+const MAX_BRIEF_VERSION = 9999;
+
+type BriefState = NonNullable<Workbench["brief"]>;
+
+function refuseIf(t: BurrowAction["t"], reasons: readonly BriefGateReason[]): void {
+  if (reasons.length > 0) {
+    throw new IllegalAction(t, reasons.map((r) => `${r.code}: ${r.message}`).join("; "));
+  }
+}
+
+/** The record's time as ISO (the epoch when absent or out of range, so replay stays equal and never throws). */
+function isoAt(d: Draft): string {
+  const t = d.at;
+  return new Date(
+    t !== undefined && Number.isFinite(t) && Math.abs(t) <= 8.64e15 ? t : 0,
+  ).toISOString();
+}
+
+function nextBriefVersion(t: BurrowAction["t"], b: BriefState | undefined): number {
+  const v = b?.nextVersion ?? 1;
+  if (v > MAX_BRIEF_VERSION)
+    throw new IllegalAction(t, `brief versions stop at ${MAX_BRIEF_VERSION}`);
+  return v;
+}
+
+const supersedeIf =
+  (pred: (r: BriefRecord) => boolean) =>
+  (r: BriefRecord): BriefRecord =>
+    pred(r) ? { ...r, status: "superseded" } : r;
+
 /**
- * The studio actions; true when `a` was one (handled here). B2 adds `answers` (studio), `questions.ask`,
- * `brief.propose`, `brief.approve` and `project.import`; until then they fall through and stay ignored.
+ * Past `MAX_BRIEF_RECORDS`, drops the oldest `superseded` records — never the approved one, the newest record, or the
+ * latest Director/engine proposal (the one a customer edit came from).
  */
+function compactBrief(b: BriefState): BriefState {
+  let excess = b.records.length - MAX_BRIEF_RECORDS;
+  if (excess <= 0) return b;
+  const newest = (rs: readonly BriefRecord[]) => rs.reduce((m, r) => Math.max(m, r.version), 0);
+  const keep = new Set([newest(b.records), newest(b.records.filter((r) => r.by !== "customer"))]);
+  if (b.approved !== undefined) keep.add(b.approved);
+  const drop = new Set<number>();
+  for (const r of [...b.records].sort((x, y) => x.version - y.version)) {
+    if (excess === 0) break;
+    if (r.status === "superseded" && !keep.has(r.version)) {
+      drop.add(r.version);
+      excess -= 1;
+    }
+  }
+  const roundsAt = Object.fromEntries(
+    Object.entries(b.roundsAt ?? {}).filter(([v]) => !drop.has(Number(v))),
+  );
+  return {
+    ...b,
+    records: b.records.filter((r) => !drop.has(r.version)),
+    ...(b.roundsAt !== undefined ? { roundsAt } : {}),
+  };
+}
+
+function askRound(d: Draft, a: Extract<BurrowAction, { t: "questions.ask" }>): void {
+  refuseIf(a.t, roundProblems(d.wb, a.round));
+  d.wb.questions = { rounds: [...(d.wb.questions?.rounds ?? []), a.round] };
+  d.events.push({ type: "questions.asked", round: a.round.n, questions: a.round.questions });
+}
+
+/** Only the customer answers a round or imports a parent (B2-fix): a bot could otherwise decide for the user. */
+function requireHost(d: Draft, t: BurrowAction["t"], what: string): void {
+  if (d.origin !== "host")
+    throw new IllegalAction(t, `not-host: only the customer ${what} (host origin)`);
+}
+
+/** The highest answered round's number: what `roundsAt` and `editsAt` store (later rounds' answers count again). */
+function answeredRounds(wb: Workbench): number {
+  return (wb.questions?.rounds ?? []).reduce(
+    (m, r) => (r.answers !== undefined ? Math.max(m, r.n) : m),
+    0,
+  );
+}
+
+function answerRound(d: Draft, a: Extract<BurrowAction, { t: "answers"; round: number }>): void {
+  requireHost(d, a.t, "answers a question round");
+  refuseIf(a.t, answerProblems(d.wb, a.round, a.answers));
+  d.wb.questions = {
+    rounds: (d.wb.questions?.rounds ?? []).map((r) =>
+      r.n === a.round ? { ...r, answers: [...a.answers] } : r,
+    ),
+  };
+  d.events.push({ type: "questions.answered", round: a.round, answers: [...a.answers] });
+}
+
+function proposeBrief(d: Draft, a: Extract<BurrowAction, { t: "brief.propose" }>): void {
+  refuseIf(a.t, canPropose(d.wb, a.brief));
+  const cur = d.wb.brief;
+  const version = nextBriefVersion(a.t, cur);
+  const record: BriefRecord = {
+    version,
+    brief: a.brief,
+    status: "proposed",
+    by: a.by,
+    at: isoAt(d),
+  };
+  const approved = approvedBrief(d.wb);
+  d.wb.brief = compactBrief({
+    ...cur,
+    records: [...(cur?.records ?? []).map(supersedeIf((r) => r.status === "proposed")), record],
+    nextVersion: version + 1,
+    roundsAt: { ...cur?.roundsAt, [version]: answeredRounds(d.wb) },
+  });
+  d.events.push({
+    type: "brief.proposed",
+    record,
+    ...(approved ? { diff: briefDiff(approved, record) } : {}),
+  });
+}
+
+function approveBrief(d: Draft, a: Extract<BurrowAction, { t: "brief.approve" }>): void {
+  refuseIf(a.t, canApprove(d.wb, a.version, a.edits, d.origin));
+  const cur = d.wb.brief as BriefState; // canApprove found the pending proposal
+  const proposal = cur.records.find((r) => r.version === a.version) as BriefRecord;
+  const wasApproved = (r: BriefRecord) => r.status === "approved";
+  // Rounds answered after the proposal was made (while it waited) still count for the next proposal.
+  const proposedAt = cur.roundsAt?.[a.version] ?? 0;
+  if (a.edits === undefined) {
+    const { editsAt: _e, ...rest } = cur;
+    d.wb.brief = {
+      ...rest,
+      approved: a.version,
+      roundsAtApproval: proposedAt,
+      records: cur.records.map((r) =>
+        r.version === a.version ? { ...r, status: "approved" } : supersedeIf(wasApproved)(r),
+      ),
+    };
+    d.events.push({ type: "brief.approved", version: a.version, editedFields: [] });
+    return;
+  }
+  const { brief, editedFields } = mergeEdits(proposal.brief, a.edits);
+  const version = nextBriefVersion(a.t, cur);
+  const record: BriefRecord = {
+    version,
+    brief,
+    status: "approved",
+    by: "customer",
+    at: isoAt(d),
+    editedFields,
+  };
+  d.wb.brief = compactBrief({
+    approved: version,
+    roundsAt: { ...cur.roundsAt, [version]: proposedAt },
+    roundsAtApproval: proposedAt,
+    editsAt: answeredRounds(d.wb),
+    records: [
+      ...cur.records.map(supersedeIf((r) => wasApproved(r) || r.version === a.version)),
+      record,
+    ],
+    nextVersion: version + 1,
+  });
+  // `brief.approved` names the edited fields only: the edited record goes out first as a proposal (C1/C3 review).
+  d.events.push({
+    type: "brief.proposed",
+    record: { ...record, status: "proposed" },
+    diff: briefDiff(proposal, record),
+  });
+  d.events.push({ type: "brief.approved", version, editedFields });
+}
+
+const designUpdated = (design: DesignMeta): EventBody => ({
+  type: "design.updated",
+  modules: design.modules.map((m) => ({ id: m.id, owner: m.owner, paths: [...m.paths] })),
+});
+
+/** Nothing has happened in the build yet: a remix imports before anything else. */
+function untouched(wb: Workbench): boolean {
+  return (
+    wb.version === 0 &&
+    Object.keys(wb.gates).length === 0 &&
+    wb.canon === undefined &&
+    wb.tester === undefined &&
+    wb.playtest === undefined &&
+    wb.findings.length === 0 &&
+    wb.waivers.length === 0 &&
+    wb.design === undefined &&
+    wb.game === undefined &&
+    wb.build === undefined &&
+    wb.strings === undefined &&
+    wb.proof === undefined &&
+    wb.fuzz === undefined &&
+    wb.testerReports === undefined &&
+    wb.messages.length === 0 &&
+    Object.keys(wb.files ?? {}).length === 0 &&
+    wb.questions === undefined &&
+    wb.brief === undefined &&
+    wb.importedFrom === undefined &&
+    Object.keys(wb.orders).length === 0 &&
+    wb.turns.length === 0
+  );
+}
+
+/**
+ * Engine-owned files a remix never copies: the engine re-seeds the kit (`src/ce/**`), rebuilds `dist/`, and
+ * re-renders `brief.md` / `game.json` from the imported records through `files.engine`. Lore (rendered from cards
+ * the import doesn't carry) is kept.
+ */
+const NOT_IMPORTED: readonly string[] = ["src/ce/**", "dist/**", "brief.md", "game.json"];
+
+/**
+ * The parent's files go through the engine-write checks (`refusePath` against the files so far, limits, folded
+ * duplicates) in commit-sized chunks, then all take one version (≥ 1) so a later delete is visible to readers.
+ */
+function importFiles(d: Draft, a: Extract<BurrowAction, { t: "project.import" }>): void {
+  if (a.files.length > FILE_LIMITS.files) {
+    throw new IllegalAction(
+      a.t,
+      `too-many-files: a project has at most ${FILE_LIMITS.files} files`,
+    );
+  }
+  const seen = new Map<string, string>();
+  for (const f of a.files) {
+    if ("deleted" in f)
+      throw new IllegalAction(a.t, `an import carries no deletions ("${f.path}")`);
+    if (NOT_IMPORTED.some((g) => coversSafe(g, f.path))) {
+      throw new IllegalAction(
+        a.t,
+        `engine-owned: "${f.path}" is re-made by the engine, never imported`,
+      );
+    }
+    const key = foldKey(f.path);
+    const first = seen.get(key);
+    if (first !== undefined) {
+      throw new IllegalAction(
+        a.t,
+        `folded-duplicate: "${f.path}" and "${first}" are the same file`,
+      );
+    }
+    seen.set(key, f.path);
+  }
+  let files: FileTable = {};
+  let version = 0;
+  for (let i = 0; i < a.files.length; i += MAX_WRITES) {
+    const r = applyEngineWrites({ files, version, writes: a.files.slice(i, i + MAX_WRITES) });
+    if (!r.ok) throw new IllegalAction(a.t, why(r.refusal));
+    files = r.files;
+    version = r.version;
+  }
+  if (a.files.length === 0) return;
+  const stamp = d.wb.version + 1;
+  const table: Record<string, FileRecord> = {};
+  const changes: FileChange[] = [];
+  for (const [key, rec] of Object.entries(files)) {
+    const { path, ...entry } = { ...rec, version: stamp };
+    table[key] = { path, ...entry };
+    changes.push({ path, entry, created: true });
+  }
+  d.wb.files = table;
+  d.wb.version = stamp;
+  emitChanges(d, changes);
+}
+
+function importProject(d: Draft, a: Extract<BurrowAction, { t: "project.import" }>): void {
+  requireHost(d, a.t, "remixes a game");
+  if (!untouched(d.wb)) {
+    throw new IllegalAction(a.t, "a remix imports its parent first, right after build.start");
+  }
+  const from = ProjectRef.safeParse(a.from);
+  const brief = BriefRecordSchema.safeParse(a.brief);
+  const game = GameJson.safeParse(a.game);
+  const design = a.design === undefined ? undefined : DesignMeta.safeParse(a.design);
+  if (!from.success) throw new IllegalAction(a.t, "the parent is not a project reference");
+  if (!brief.success) throw new IllegalAction(a.t, "the parent's brief record is not valid");
+  if (brief.data.status !== "approved") {
+    throw new IllegalAction(a.t, "the parent's brief must be its approved one");
+  }
+  if (!game.success) throw new IllegalAction(a.t, "the parent's game.json is not valid");
+  if (design && !design.success) throw new IllegalAction(a.t, "the parent's design is not valid");
+  importFiles(d, a);
+  d.wb.importedFrom = from.data;
+  d.wb.game = game.data;
+  d.events.push({ type: "game.updated", game: game.data });
+  if (design?.success) {
+    d.wb.design = design.data;
+    d.events.push(designUpdated(design.data));
+  }
+  const rec = brief.data;
+  d.wb.brief = {
+    records: [rec],
+    approved: rec.version,
+    nextVersion: rec.version + 1,
+    roundsAtApproval: 0,
+  };
+  d.events.push({ type: "brief.proposed", record: { ...rec, status: "proposed" } });
+  d.events.push({
+    type: "brief.approved",
+    version: rec.version,
+    editedFields: rec.editedFields ?? [],
+  });
+}
+
+/** The studio actions; true when `a` was one (handled here). The legacy `answers` variant falls through. */
 function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): boolean {
   switch (a.t) {
+    case "questions.ask":
+      askRound(d, a);
+      return true;
+    case "answers":
+      if (!("round" in a)) return false;
+      answerRound(d, a);
+      return true;
+    case "brief.propose":
+      proposeBrief(d, a);
+      return true;
+    case "brief.approve":
+      approveBrief(d, a);
+      return true;
+    case "project.import":
+      importProject(d, a);
+      return true;
     case "order.rerun": {
       const o = orderOf(d, a.orderId, a.t);
       if (o.state !== "running") {
@@ -748,10 +1104,7 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     case "design.set":
       if (a.orderId !== undefined) orderOf(d, a.orderId, a.t);
       d.wb.design = a.design;
-      d.events.push({
-        type: "design.updated",
-        modules: a.design.modules.map((m) => ({ id: m.id, owner: m.owner, paths: [...m.paths] })),
-      });
+      d.events.push(designUpdated(a.design));
       return true;
     case "game.write":
       d.wb.game = a.game;

@@ -358,9 +358,22 @@ export interface Workbench {
   questions?: { rounds: QuestionRound[] };
   /**
    * At most 20 records (past that the oldest `superseded` go, never the approved one or the latest proposal; the
-   * journal keeps all). `approved` is the approved version; `nextVersion` keeps counting.
+   * journal keeps all). `approved` is the approved version; `nextVersion` keeps counting. A later proposal is
+   * checked against the approved brief plus only the answers of rounds it did not already include (WO12.B2-fix2):
+   * - `roundsAt`: version → the highest round answered when that version was proposed (a customer's edited version
+   *   inherits its proposal's); kept beside the records because `BriefRecord` is a frozen strict contract.
+   * - `roundsAtApproval`: the approved version's `roundsAt` (0 after `project.import`).
+   * - `editsAt`: the highest round answered when the approval with edits was made; answers to the edited fields'
+   *   topics from rounds up to it never override the customer's edit. Absent for a plain approval.
    */
-  brief?: { records: BriefRecord[]; approved?: number; nextVersion: number };
+  brief?: {
+    records: BriefRecord[];
+    approved?: number;
+    nextVersion: number;
+    roundsAt?: Record<string, number>;
+    roundsAtApproval?: number;
+    editsAt?: number;
+  };
   design?: DesignMeta;
   game?: GameJson;
   build?: { test?: BuildResult; play?: BuildResult };
