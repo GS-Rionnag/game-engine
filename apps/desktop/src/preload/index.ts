@@ -19,6 +19,7 @@ const api: CeApi = {
     };
   },
   getWorld: (worldId) => ipcRenderer.invoke(IpcChannels.getWorld, { worldId }),
+  getDataset: (worldId) => ipcRenderer.invoke(IpcChannels.getDataset, { worldId }),
   getPassage: (request) => ipcRenderer.invoke(IpcChannels.getPassage, request),
   getSettings: () => ipcRenderer.invoke(IpcChannels.getSettings),
   setSettings: (settings) => ipcRenderer.invoke(IpcChannels.setSettings, settings),

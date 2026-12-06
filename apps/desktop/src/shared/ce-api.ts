@@ -1,5 +1,6 @@
 import type {
   EngineEvent,
+  GetDatasetResponse,
   GetGameResponse,
   GetPassageRequest,
   GetPassageResponse,
@@ -26,6 +27,8 @@ export interface CeApi {
   listGames(): Promise<ListGamesResponse>;
   getGame(worldId: string, gameId: string): Promise<GetGameResponse>;
   getWorld(worldId: string): Promise<GetWorldResponse>;
+  /** A world's validated dataset (cached in main). Rejects with a plain message if the world has none. */
+  getDataset(worldId: string): Promise<GetDatasetResponse>;
   /** A source passage with surrounding text, clamped to its chapter (for quote cards). */
   getPassage(request: GetPassageRequest): Promise<GetPassageResponse>;
   getSettings(): Promise<Settings>;

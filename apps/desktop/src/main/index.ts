@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { IpcChannels } from "@ce/contracts";
+import { GetDatasetRequest, GetDatasetResponse, IpcChannels } from "@ce/contracts";
 import {
   app,
   BrowserWindow,
@@ -14,6 +14,7 @@ import {
   utilityProcess,
 } from "electron";
 import { PLAYER_FRAME_URL } from "../shared/player-protocol";
+import { createDatasetService } from "./dataset-service";
 import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { createGamesService } from "./games-service";
@@ -93,6 +94,7 @@ const worldsDir = resolveWorldsDir({
 });
 const getWorld = createWorldService(worldsDir);
 const getPassage = createPassageService(worldsDir);
+const datasets = createDatasetService(worldsDir);
 const settings = createSettingsStore(path.join(app.getPath("userData"), "settings.json"));
 
 // Finished games live under userData; only dev and tests may redirect them.
@@ -163,6 +165,13 @@ function registerIpc(): void {
   ipcMain.handle(
     IpcChannels.getWorld,
     guarded((payload: unknown) => getWorld(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.getDataset,
+    guarded(async (payload: unknown) => {
+      const { worldId } = GetDatasetRequest.parse(payload);
+      return GetDatasetResponse.parse(await datasets.get(worldId));
+    }),
   );
   ipcMain.handle(
     IpcChannels.getPassage,
