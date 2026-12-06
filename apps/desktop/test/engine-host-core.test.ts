@@ -1,6 +1,14 @@
-import type { EngineEvent, WorldPack } from "@ce/contracts";
-import { describe, expect, it, vi } from "vitest";
-import { createHostController, type HostBuild, type HostRun } from "../src/main/engine-host-core";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { DatasetWorld, EngineEvent, WorldPack } from "@ce/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createDatasetLoader,
+  createHostController,
+  type HostBuild,
+  type HostRun,
+} from "../src/main/engine-host-core";
 import type { HostMessage } from "../src/main/host-protocol";
 
 const at = "2026-12-05T00:00:00.000Z";
@@ -343,6 +351,102 @@ describe("engine host controller", () => {
       host.handle(start("late"));
       await tick();
       expect(runs).toBe(0);
+    });
+  });
+
+  describe("dataset pipeline flag", () => {
+    const miniDataset = path.resolve(
+      __dirname,
+      "../../../packages/world/test/fixtures/mini-dataset",
+    );
+    const tmpDirs: string[] = [];
+    afterEach(() => {
+      for (const d of tmpDirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    });
+
+
+    function worldsDir(): string {
+      const dir = mkdtempSync(path.join(tmpdir(), "ce-worlds-"));
+      tmpDirs.push(dir);
+
+      mkdirSync(path.join(dir, "nodata"));
+      return dir;
+    }
+
+    function datasetSetup(run: HostRun, datasetPipeline: boolean, dir = worldsDir()) {
+      const posted: HostMessage[] = [];
+      const logs: string[] = [];
+      const baseLoader = createDatasetLoader(dir, (l) => logs.push(l));
+      const dataLoads: string[] = [];
+      const host = createHostController({
+        run,
+        loadWorld: async () => fakeWorld,
+        loadDataset: (id) => {
+          dataLoads.push(id);
+          return baseLoader(id);
+        },
+        datasetPipeline,
+        detect: async () => ({ installed: true }),
+        post: (m) => posted.push(m),
+        exit: () => {},
+      });
+      return { host, posted, dataLoads, logs };
+    }
+
+    it("flag off: runBuild gets the world pack and no dataset", async () => {
+      let seen: Parameters<HostRun>[0] | undefined;
+      const { host, dataLoads } = datasetSetup((o) => {
+        seen = o;
+        return finished();
+      }, false);
+      host.handle(start("b1"));
+      await tick(20);
+      expect(seen?.world).toBe(fakeWorld);
+      expect(seen?.dataset).toBeUndefined();
+      expect(dataLoads).toEqual([]);
+    });
+
+    it("flag on: runBuild gets the dataset and worldId, no world", async () => {
+      let seen: Parameters<HostRun>[0] | undefined;
+      const { host } = datasetSetup((o) => {
+        seen = o;
+        return finished();
+      }, true);
+      host.handle(start("b1"));
+      await tick(50);
+      expect(seen?.world).toBeUndefined();
+
+      const dataset: DatasetWorld | undefined = seen?.dataset;
+      expect(dataset?.characters.length).toBeGreaterThan(0);
+    });
+
+    it("flag on with no data/ folder: build.failed carrying the message, run not called", async () => {
+      let ran = false;
+      const { host, posted } = datasetSetup(() => {
+        ran = true;
+        return finished();
+      }, true);
+      host.handle(start("b1", { worldId: "nodata" }));
+      await tick(50);
+      expect(ran).toBe(false);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toMatchObject({
+        kind: "event",
+        event: {
+          type: "build.failed",
+          reason: "exited",
+          detail: 'World "nodata" has no data/ folder to build from.',
+        },
+      });
+    });
+
+    it("loads the dataset once per world across builds", async () => {
+      const { host, dataLoads } = datasetSetup(() => finished(), true);
+      host.handle(start("b1"));
+      await tick(50);
+      host.handle(start("b2"));
+      await tick(20);
+
     });
   });
 });

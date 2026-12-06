@@ -1,16 +1,25 @@
+import { stat } from "node:fs/promises";
+import path from "node:path";
 import type {
   BuildFailReason,
+  DatasetWorld,
   EngineEvent,
   ProviderStatus,
   SubmitAnswersRequest,
   WorldPack,
 } from "@ce/contracts";
+import { type DatasetIssue, loadDataset } from "@ce/world";
 import { HostCommand, type HostMessage } from "./host-protocol";
 import { isTerminalEvent } from "./ipc-routing";
 
 interface HostRunOptions {
   prompt: string;
-  world: WorldPack;
+  /** Legacy world pack; absent when the build runs on the dataset. */
+  world?: WorldPack;
+  /** The dataset world; present only when `datasetPipeline` is on (then `world` is absent). */
+  dataset?: DatasetWorld;
+  /** Only passed with `dataset`; the legacy path derives it from the pack. */
+  worldId?: string;
   buildId: string;
   signal: AbortSignal;
   onEvent: (event: EngineEvent) => void;
@@ -28,6 +37,10 @@ export interface HostControllerOptions {
   run: HostRun;
   /** Loads the world pack for an id that has already been validated as a safe slug. */
   loadWorld: (worldId: string) => Promise<WorldPack>;
+  /** Loads `<worldsDir>/<worldId>/data/` for a validated slug; rejects with a plain message. */
+  loadDataset?: (worldId: string) => Promise<DatasetWorld>;
+  /** Run builds on the dataset instead of the legacy world pack (needs `loadDataset`). */
+  datasetPipeline?: boolean;
   detect: () => Promise<ProviderStatus>;
   post: (message: HostMessage) => void;
   /** Ends the host process. */
@@ -42,9 +55,38 @@ interface TrackedBuild {
 }
 
 /** The engine host's command handling, free of Electron so it can be unit-tested. */
+/**
+ * Dataset loader for the host: reads `<worldsDir>/<worldId>/data/`, logs data issues here (dataset
+ * content goes nowhere else) and throws a plain message when the world has no `data/` folder.
+ */
+export function createDatasetLoader(
+  worldsDir: string,
+  log: (line: string) => void = (line) => console.warn(line),
+): (worldId: string) => Promise<DatasetWorld> {
+  return async (worldId) => {
+    const dir = path.join(worldsDir, worldId);
+    const hasData = await stat(path.join(dir, "data")).then(
+      (s) => s.isDirectory(),
+      () => false,
+    );
+    if (!hasData) throw new Error(`World "${worldId}" has no data/ folder to build from.`);
+    const { world, issues } = await loadDataset(dir);
+    for (const issue of issues) log(`dataset ${worldId}: ${describeIssue(issue)}`);
+    return world;
+  };
+}
+
+function describeIssue(issue: DatasetIssue): string {
+  return issue.kind === "duplicate-slug"
+    ? `duplicate slug ${issue.slug}`
+    : `dangling ${issue.type} ${issue.fromSlug} -> ${issue.toSlug} (missing ${issue.missing.join(", ")})`;
+}
+
 export function createHostController({
   run,
   loadWorld,
+  loadDataset: loadDatasetWorld,
+  datasetPipeline = false,
   detect,
   post,
   exit,
@@ -54,7 +96,20 @@ export function createHostController({
   /** Every in-flight build pipeline (world load + run), so shutdown can wait for them. */
   const pipelines = new Set<Promise<unknown>>();
   const worlds = new Map<string, Promise<WorldPack>>();
+  const datasets = new Map<string, Promise<DatasetWorld>>();
   let shuttingDown = false;
+
+  function dataset(worldId: string): Promise<DatasetWorld> {
+    let cached = datasets.get(worldId);
+    if (!cached) {
+      cached = loadDatasetWorld
+        ? loadDatasetWorld(worldId)
+        : Promise.reject(new Error("The engine host has no dataset loader."));
+      datasets.set(worldId, cached);
+      cached.catch(() => datasets.delete(worldId));
+    }
+    return cached;
+  }
 
   function world(worldId: string): Promise<WorldPack> {
     let cached = worlds.get(worldId);
@@ -81,7 +136,7 @@ export function createHostController({
     };
     // The engine reports its own failures as build.failed before rejecting; synthesize one
     // only if it did not (a failed world load, a crash, cancellation before the engine ran).
-    const fail = (reason: BuildFailReason): void => {
+    const fail = (reason: BuildFailReason, detail?: string): void => {
       if (closed) return;
       onEvent({
         type: "build.failed",
@@ -89,17 +144,22 @@ export function createHostController({
         seq: lastSeq + 1,
         at: new Date().toISOString(),
         reason,
+        ...(detail ? { detail } : {}),
       });
     };
 
-    const pipeline = world(worldId)
+    const source: Promise<Pick<HostRunOptions, "world" | "dataset" | "worldId">> = datasetPipeline
+      ? dataset(worldId).then((loaded) => ({ dataset: loaded, worldId }))
+      : world(worldId).then((loaded) => ({ world: loaded }));
+    const pipeline = source
       .then(
         (loaded) => {
           if (signal.aborted) return fail("cancelled");
-          tracked.handle = run({ prompt, world: loaded, buildId, signal, onEvent });
+          tracked.handle = run({ prompt, ...loaded, buildId, signal, onEvent });
           return tracked.handle.done;
         },
-        () => fail("exited"),
+        (error: unknown) =>
+          fail("exited", datasetPipeline && error instanceof Error ? error.message : undefined),
       )
       .catch(() => fail(signal.aborted ? "cancelled" : "exited"))
       .finally(() => {
