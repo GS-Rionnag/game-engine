@@ -48,3 +48,6 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 
 - UX issues from the live run (next wave): stage cards show raw streamed JSON; "New clue" toast overlaps the dialogue box; default white scrollbar in notebook; room renders small in the frame; some clue text clips; adjacent token labels overlap.
 - Still open from M2: World explorer screen (T6); Director options constrained to world ids (T7).
+- M7: tokens/theme done (localStorage persistence; swap to settings IPC in T7). Carry-forward: BrowserWindow.backgroundColor per theme to avoid flash; existing screens use neutral-* until T7.
+- M7 T4A done. Wiring notes: PromptInput maxLength must come from contracts (2000, not 1000); knip needs src/**/*.stories.tsx as desktop entry once screens consume components.
+
