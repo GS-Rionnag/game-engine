@@ -277,3 +277,6 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   re-review, the K2b vetting); the other Claude account was already at 0 %. Resumed in their own threads (same
   worktrees, partial work kept) right after the 12:50 pm ET reset. Lesson: pace Opus-xhigh reviews; check the usage
   meter before a wave once it exists.
+- Queued hardening order H1 (from the U3 review): packaged builds must ignore the dev/test CLI overrides
+  `CE_CLAUDE_PATH` and `CE_CODEX_PATH` (main strips them from the engine host's env when `app.isPackaged`), and the
+  `FAKE_CLAUDE_*` / `FAKE_CODEX_*` env prefixes stay test-only. Both providers today honour the overrides always.
