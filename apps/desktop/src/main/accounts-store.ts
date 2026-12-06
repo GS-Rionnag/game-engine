@@ -396,8 +396,13 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
     return { accountId: account.id, ...(binaryPath !== undefined ? { binaryPath } : {}), env: out };
   }
 
+  // The first-run seeding in flight (discovery takes ~10 s). `list` waits for it so Settings never shows an empty
+  // list that is about to fill; a failed first run just leaves what is stored.
+  let firstRun: Promise<void> = Promise.resolve();
+
   return {
     async list() {
+      await firstRun;
       const s = await settings.get();
       return {
         accounts: s.accounts,
@@ -407,7 +412,11 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
     upsert: (input) => exclusive(() => upsert(input)),
     remove: (id, opts) => exclusive(() => remove(id, opts)),
     setDefault: (id) => exclusive(() => setDefault(id)),
-    ensureFirstRun: () => exclusive(ensureFirstRun),
+    ensureFirstRun() {
+      const run = exclusive(ensureFirstRun);
+      firstRun = run.catch(() => undefined);
+      return run;
+    },
     rescan,
     // Queued behind mutations: a spawn never reads a secret an in-flight upsert later rolls back.
     resolveAccountEnv: (id) => exclusive(() => resolveAccountEnv(id)),

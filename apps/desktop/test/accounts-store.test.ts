@@ -527,6 +527,61 @@ describe("accounts store: discovery", () => {
   });
 });
 
+describe("accounts store: list during first run", () => {
+  /** A discovery whose `find` waits until the test releases it (or fails it). */
+  function gate() {
+    let release!: (c: FoundCandidate[]) => void;
+    let fail!: (e: Error) => void;
+    const found = new Promise<FoundCandidate[]>((res, rej) => {
+      release = res;
+      fail = rej;
+    });
+    // `find` runs a microtask after `ensureFirstRun`, so a failure can land before anyone awaits it.
+    found.catch(() => undefined);
+    return { found, release, fail };
+  }
+
+  it("waits for an in-flight first run and returns the seeded accounts", async () => {
+    const { store, discovery } = await setup();
+    const g = gate();
+    discovery.find.mockImplementation(() => g.found);
+    const seeding = store.ensureFirstRun();
+    let listed = false;
+    const list = store.list().then((r) => {
+      listed = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(listed).toBe(false);
+    g.release([{ configDir: WORK_DIR, displayName: "Claude Work", source: "scan" }]);
+    await seeding;
+    const { accounts, defaultAccountId } = await list;
+    expect(accounts.map((a) => a.id)).toEqual(["claude-default"]);
+    expect(defaultAccountId).toBe("claude-default");
+  });
+
+  it("still resolves after a failed first run, with what is stored", async () => {
+    const { store, discovery } = await setup();
+    const g = gate();
+    discovery.find.mockImplementation(() => g.found);
+    const seeding = store.ensureFirstRun().then(
+      () => "ok",
+      (e: Error) => e.message,
+    );
+    const list = store.list();
+    g.fail(new Error("discovery broke"));
+    await expect(seeding).resolves.toBe("discovery broke");
+    await expect(list).resolves.toEqual({ accounts: [] });
+    await expect(store.list()).resolves.toEqual({ accounts: [] });
+  });
+
+  it("resolves at once when no first run is in flight", async () => {
+    const { store, discovery } = await setup();
+    await expect(store.list()).resolves.toEqual({ accounts: [] });
+    expect(discovery.find).not.toHaveBeenCalled();
+  });
+});
+
 describe("accounts store: resolveAccountEnv", () => {
   it("resolves the default with decrypted secrets and the account's config dir", async () => {
     const { store } = await setup({ env: { CLAUDE_CONFIG_DIR: HOME_DIR } });

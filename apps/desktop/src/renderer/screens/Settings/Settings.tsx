@@ -7,6 +7,7 @@ import { type ClaudeStatus, describeClaudeStatus } from "../../lib/status";
 import { MotionToggle } from "../../theme/MotionToggle";
 import { ThemeToggle } from "../../theme/ThemeToggle";
 import { useMotionReduced } from "../../theme/use-motion-reduced";
+import { AccountsSection } from "./accounts/AccountsSection";
 import { moveSection, SETTINGS_SECTIONS, type SettingsSection } from "./settings-nav";
 
 /** DESIGN.md 4: the screen enters on the ui token (240 ms), a section on quick (180 ms); both ease-out-strong. */
@@ -170,7 +171,7 @@ export function Settings({
               {label}
             </h2>
             {section === "general" && <General />}
-            {section === "accounts" && <Accounts />}
+            {section === "accounts" && <Accounts headingId={headingId} />}
             {section === "bots" && (
               <Later
                 testId="settings-bots"
@@ -248,16 +249,12 @@ function General() {
   );
 }
 
-function Accounts() {
+function Accounts({ headingId }: { headingId: string }) {
   return (
     <>
       <Lede>The Claude accounts your bots run on.</Lede>
-      <section
-        data-testid="settings-accounts"
-        aria-label="Accounts"
-        className="mt-5 rounded-lg border border-line-soft border-dashed px-5 py-6"
-      >
-        <p className="m-0 text-ui-sm text-muted">Accounts load here.</p>
+      <section data-testid="settings-accounts" aria-label="Accounts" className="mt-5">
+        <AccountsSection headingId={headingId} />
       </section>
     </>
   );

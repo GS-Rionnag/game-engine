@@ -1,6 +1,12 @@
 import type { StatusResponse } from "@ce/contracts";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, waitFor } from "storybook/test";
+import {
+  FIXTURE_ACCOUNTS as A,
+  installAccounts,
+  mockAccounts,
+  FIXTURE_STATUS as S,
+} from "./accounts/mock-accounts";
 import { Settings } from "./Settings";
 
 const found = (): Promise<StatusResponse> =>
@@ -14,6 +20,15 @@ const meta = {
   component: Settings,
   parameters: { layout: "fullscreen" },
   args: { onBack: fn(), onSectionChange: fn(), version: "0.4.0", loadStatus: found },
+  // Accounts reads `window.ce.accounts`: three accounts (signed in default, signed out, CLI missing).
+  beforeEach: () =>
+    installAccounts(
+      mockAccounts({
+        accounts: [A.personal, A.work, A.lab],
+        defaultAccountId: A.personal.id,
+        statuses: { [A.personal.id]: S.signedIn, [A.work.id]: S.signedOut, [A.lab.id]: S.missing },
+      }),
+    ),
   decorators: [
     (Story) => (
       <div className="min-h-screen bg-canvas">
@@ -49,14 +64,18 @@ export const GeneralDark: Story = {
   },
 };
 
-/** The empty frame the accounts work order fills: no fake accounts. */
+/** Accounts with three cards: signed in (default), signed out and CLI missing. */
 export const AccountsLight: Story = {
   globals: light,
   args: { defaultSection: "accounts" },
   play: async ({ canvas }) => {
-    await expect(canvas.getByTestId("settings-accounts")).toHaveTextContent("Accounts load here.");
-    // No controls yet, so focus lands on the section heading.
+    // The list is still loading on the first frame, so focus lands on the section heading.
     await expect(canvas.getByRole("heading", { level: 2, name: "Accounts" })).toHaveFocus();
+    const first = await canvas.findByTestId("account-card-claude-default");
+    await waitFor(() => expect(first).toBeVisible());
+    await waitFor(() =>
+      expect(canvas.getByTestId("settings-accounts")).toHaveTextContent("CLI missing"),
+    );
   },
 };
 export const AccountsDark: Story = { globals: dark, args: { defaultSection: "accounts" } };
