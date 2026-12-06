@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { BotType } from "@ce/contracts";
 import { z } from "zod";
+import { UnknownRoleError } from "../../burrow/slots";
 import type { SlotKind } from "../../burrow/types";
 import { toCliJsonSchema } from "../../providers/claude/schema";
 import raw from "./catalogue.json";
@@ -81,8 +82,29 @@ export const CatalogueEntry = z
   });
 export type BotEntry = z.infer<typeof CatalogueEntry>;
 
-/** One entry per bot type, keyed by type. */
-export type Catalogue = Record<BotType, BotEntry>;
+/** One entry per bot type that has one, keyed by type. A role with none is refused (`entryOf`). */
+export type Catalogue = Partial<Record<BotType, BotEntry>>;
+
+/** The roles `catalogue.json` must have an entry for; later waves add theirs (a role may have none yet). */
+export const SHIPPED_ROLES = [
+  "director",
+  "archivist",
+  "planner",
+  "scribe",
+  "artist",
+  "tinker",
+  "tuner",
+  "inspector",
+  "critic",
+] as const satisfies readonly BotType[];
+export type ShippedRole = (typeof SHIPPED_ROLES)[number];
+
+/** The catalogue entry of `type`; throws `UnknownRoleError` ("role not available yet") when it has none. */
+export function entryOf(catalogue: Catalogue, type: BotType): BotEntry {
+  const entry = Object.hasOwn(catalogue, type) ? catalogue[type] : undefined;
+  if (entry === undefined) throw new UnknownRoleError(type);
+  return entry;
+}
 
 const CatalogueFile = z.array(CatalogueEntry).transform((entries, ctx): Catalogue => {
   const byType = new Map<BotType, BotEntry>();
@@ -92,7 +114,7 @@ const CatalogueFile = z.array(CatalogueEntry).transform((entries, ctx): Catalogu
     }
     byType.set(e.type, e);
   }
-  for (const type of BotType.options) {
+  for (const type of SHIPPED_ROLES) {
     if (!byType.has(type)) {
       ctx.addIssue({ code: "custom", message: `no catalogue entry for ${type}` });
     }
@@ -176,7 +198,7 @@ export function promptPin(
   schemas: Readonly<Record<string, z.ZodType>> = BOT_SCHEMAS,
   minimums: Minimums = ZOD_ONLY_MINIMUMS,
 ): string {
-  const entry = catalogue[type];
+  const entry = entryOf(catalogue, type);
   const prompts: Record<string, string> = {};
   for (const file of promptFiles(entry)) {
     const text = promptTexts[file];
@@ -197,7 +219,7 @@ export function promptPin(
 }
 
 /**
- * The pins (see `promptPin`) of every type whose prompt texts, all variants included, are present in
+ * The pins (see `promptPin`) of every type with an entry whose prompt texts, all variants included, are present in
  * `promptTexts`. Types with a missing text are omitted rather than throwing: some prompts arrive in later waves,
  * and the types that are ready must still be pinnable. Use `promptPin` for a type that must be complete.
  */
@@ -209,7 +231,9 @@ export function promptPins(
 ): Partial<Record<BotType, string>> {
   const pins: Partial<Record<BotType, string>> = {};
   for (const type of BotType.options) {
-    if (promptFiles(catalogue[type]).some((file) => promptTexts[file] === undefined)) continue;
+    const entry = catalogue[type];
+    if (entry === undefined) continue;
+    if (promptFiles(entry).some((file) => promptTexts[file] === undefined)) continue;
     pins[type] = promptPin(catalogue, type, promptTexts, schemas, minimums);
   }
   return pins;

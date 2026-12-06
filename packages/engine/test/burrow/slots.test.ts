@@ -4,12 +4,16 @@ import {
   acquire,
   canAcquire,
   deriveSlot,
+  hasRole,
   LeaseHeld,
   READ_SLOTS,
+  readSlotsOf,
   releaseAll,
   resolveReads,
   type SlotEntry,
+  UnknownRoleError,
   WRITE_SLOTS,
+  writeSlotsOf,
 } from "../../src/burrow";
 import { makeWb } from "./helpers";
 
@@ -39,7 +43,7 @@ describe("WRITE_SLOTS", () => {
 
   it("never lets a type read its own write kinds through READ_SLOTS", () => {
     for (const [type, kinds] of Object.entries(WRITE_SLOTS)) {
-      const reads = READ_SLOTS[type as MakerBotType].map((p) => p.replace("/*", ""));
+      const reads = readSlotsOf(type as MakerBotType).map((p) => p.replace("/*", ""));
       for (const k of kinds ?? []) expect(reads).not.toContain(k);
     }
   });
@@ -133,7 +137,7 @@ describe("deriveSlot", () => {
 describe("READ_SLOTS / resolveReads", () => {
   it("documents a read set for every maker type", () => {
     expect(Object.keys(READ_SLOTS).sort()).toEqual(Object.keys(WRITE_SLOTS).sort());
-    expect(READ_SLOTS.archivist).toEqual([]);
+    expect(readSlotsOf("archivist")).toEqual([]);
   });
 
   it("resolves exact kinds and patterns against existing slots only", () => {
@@ -198,5 +202,32 @@ describe("leases", () => {
     expect(r.writers).toEqual({ board: "o-2" });
     expect(canAcquire(r, "lore")).toBe(true);
     expect(releaseAll(r, "o-9")).toEqual(r);
+  });
+});
+
+describe("roles with no table entry yet", () => {
+  const coder = "coder" as MakerBotType;
+
+  it("hasRole knows exactly the roles in both tables", () => {
+    for (const t of Object.keys(WRITE_SLOTS)) expect(hasRole(t)).toBe(true);
+    expect(hasRole("coder")).toBe(false);
+    expect(hasRole("toString")).toBe(false);
+  });
+
+  it("the accessors give the tables' values for a known role", () => {
+    expect(writeSlotsOf("planner")).toEqual(["case", "board"]);
+    expect(writeSlotsOf("critic")).toBeNull();
+    expect(readSlotsOf("planner")).toEqual(["lore"]);
+  });
+
+  it("the accessors refuse an unknown role with a typed error", () => {
+    expect(() => writeSlotsOf(coder)).toThrow(UnknownRoleError);
+    expect(() => readSlotsOf(coder)).toThrow(/role not available yet: coder/);
+    expect(() => writeSlotsOf("toString" as MakerBotType)).toThrow(UnknownRoleError);
+  });
+
+  it("deriveSlot and resolveReads refuse it rather than crash on a missing entry", () => {
+    expect(() => deriveSlot(coder, spec(), makeWb())).toThrow(UnknownRoleError);
+    expect(() => resolveReads(coder, makeWb())).toThrow(UnknownRoleError);
   });
 });

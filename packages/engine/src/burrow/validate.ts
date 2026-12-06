@@ -18,7 +18,7 @@ import type {
 } from "@ce/contracts";
 import { CREW_CAPS, MAX_ORDERS, MAX_QUESTION_CARDS, slotKind } from "./constants";
 import { isTerminal } from "./order-machine";
-import { deriveSlot, resolveReads, WRITE_SLOTS } from "./slots";
+import { deriveSlot, hasRole, resolveReads, UnknownRoleError } from "./slots";
 import type { BotRecord, DatasetIndex, OrderRecord, Rejection, Workbench } from "./types";
 
 /**
@@ -49,7 +49,7 @@ function castOf(wb: Workbench): { id: string; player: boolean }[] | null {
 const need = (reason: string, ...by: string[]): Need => ({ reason, by });
 const has = (wb: Workbench, slot: string): boolean => wb.slots[slot] !== undefined;
 
-const NEEDS: Record<MakerBotType, NeedsOf> = {
+export const NEEDS: Partial<Record<MakerBotType, NeedsOf>> = {
   archivist: () => [],
   planner: (_s, wb) => {
     const cards = wb.slots.lore?.value.cards;
@@ -110,9 +110,8 @@ const NEEDS: Record<MakerBotType, NeedsOf> = {
  * dependency doesn't count (it already ran and left the slot missing). A scribe slug outside a locked
  * cast can't be met by any dependency.
  */
-export const PRECONDITIONS: Record<
-  MakerBotType,
-  (spec: OrderSpec, wb: Workbench, slot: Slot | null) => string | null
+export const PRECONDITIONS: Partial<
+  Record<MakerBotType, (spec: OrderSpec, wb: Workbench, slot: Slot | null) => string | null>
 > = Object.fromEntries(
   Object.entries(NEEDS).map(([type, needs]) => [
     type,
@@ -121,7 +120,23 @@ export const PRECONDITIONS: Record<
         .map((n) => n.reason)
         .join("; ") || null,
   ]),
-) as Record<MakerBotType, (spec: OrderSpec, wb: Workbench, slot: Slot | null) => string | null>;
+);
+
+/** `type`'s precondition check; throws `UnknownRoleError` for a role with no entry. */
+export function preconditionOf(
+  type: MakerBotType,
+): (spec: OrderSpec, wb: Workbench, slot: Slot | null) => string | null {
+  const check = Object.hasOwn(PRECONDITIONS, type) ? PRECONDITIONS[type] : undefined;
+  if (check === undefined) throw new UnknownRoleError(type);
+  return check;
+}
+
+/** `type`'s unmet needs; throws `UnknownRoleError` for a role with no entry. */
+function needsOf(type: MakerBotType): NeedsOf {
+  const needs = Object.hasOwn(NEEDS, type) ? NEEDS[type] : undefined;
+  if (needs === undefined) throw new UnknownRoleError(type);
+  return needs;
+}
 
 export interface TurnValidation {
   /** The turn with every rejected item removed (an emptied list is dropped). */
@@ -137,7 +152,13 @@ const IN_FLIGHT: readonly OrderState[] = ["admitted", "running", "input-required
 /** Existing orders that will never complete. */
 const DEAD: readonly OrderState[] = ["failed", "canceled", "rejected"];
 
-const isMaker = (t: string): t is MakerBotType => Object.hasOwn(WRITE_SLOTS, t);
+/** Whether every engine table (write/read slots, needs, preconditions) has an entry for `type`. */
+export const isKnownRole = (type: string): boolean =>
+  hasRole(type) && Object.hasOwn(NEEDS, type) && Object.hasOwn(PRECONDITIONS, type);
+
+const isMaker = (t: string): t is MakerBotType => t !== "director";
+/** The plain reason for a role the engine has no table entry for yet. */
+const notYet = (type: string) => `role not available yet (${type})`;
 const nameKey = (n: string) => n.trim().toLowerCase();
 
 /** Why an item is rejected: `at` is appended to the item's path (`""`, `.to`, `.refs[1]`). */
@@ -213,6 +234,7 @@ export function validateTurn(
   const spawned = sift("spawn", turn.spawn, (s) => {
     const name = s.name.trim();
     if (!isMaker(s.type)) return bad(".type", `${s.type} can't be spawned`);
+    if (!isKnownRole(s.type)) return bad(".type", notYet(s.type));
     if (name.length === 0 || name.length > 32) {
       return bad(".name", "a bot name must be 1 to 32 characters");
     }
@@ -304,6 +326,7 @@ function checkOrder(
   if (!bot) return bad(".to", `there is no bot ${spec.to}`);
   if (!bot.alive) return bad(".to", `bot ${spec.to} is retired`);
   if (!isMaker(bot.type)) return bad(".to", `${bot.type} ${spec.to} takes no orders`);
+  if (!isKnownRole(bot.type)) return bad(".to", notYet(bot.type));
   const r = (spec.refs ?? []).findIndex((s) => !idx.bySlug.has(s));
   if (r !== -1) return bad(`.refs[${r}]`, `unknown dataset slug ${spec.refs?.[r]}`);
   const derived = deriveSlot(bot.type, spec, wb);
@@ -422,7 +445,7 @@ function decide(
     );
   }
   const producers = producersFor(c.spec, wb, accepted);
-  const unmet = NEEDS[c.type](c.spec, wb, c.slot).filter(
+  const unmet = needsOf(c.type)(c.spec, wb, c.slot).filter(
     (n) => !producers.some((s) => n.by.includes(s) || n.by.includes(slotKind(s))),
   );
   if (unmet.length === 0) return null;

@@ -1,12 +1,18 @@
-import type { DirectorTurn, FindingRecord, OrderSpec } from "@ce/contracts";
+import type { DirectorTurn, FindingRecord, MakerBotType, OrderSpec } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   type BotRecord,
   type DatasetIndex,
+  isKnownRole,
+  NEEDS,
   PRECONDITIONS,
+  preconditionOf,
+  READ_SLOTS,
   type SlotEntry,
+  UnknownRoleError,
   validateTurn,
   type Workbench,
+  WRITE_SLOTS,
 } from "../../src/burrow";
 import { makeBot, makeConfig, makeOrder, makeWb } from "./helpers";
 
@@ -96,60 +102,62 @@ describe("PRECONDITIONS", () => {
   const s = order("o-1", "x-1");
 
   it("archivist: none", () => {
-    expect(PRECONDITIONS.archivist(s, makeWb(), "lore")).toBeNull();
+    expect(preconditionOf("archivist")(s, makeWb(), "lore")).toBeNull();
   });
 
   it("planner: a lore slot with at least one card", () => {
-    expect(PRECONDITIONS.planner(s, makeWb(), "case")).toMatch(/lore/);
+    expect(preconditionOf("planner")(s, makeWb(), "case")).toMatch(/lore/);
     expect(
-      PRECONDITIONS.planner(s, makeWb({ slots: { lore: entry({ cards: [] }) } }), "case"),
+      preconditionOf("planner")(s, makeWb({ slots: { lore: entry({ cards: [] }) } }), "case"),
     ).toMatch(/lore/);
-    expect(PRECONDITIONS.planner(s, wbWith(), "case")).toBeNull();
+    expect(preconditionOf("planner")(s, wbWith(), "case")).toBeNull();
   });
 
   it("scribe: a locked case whose cast has the slug", () => {
-    expect(PRECONDITIONS.scribe(s, makeWb(), "dialogue/owl")).toMatch(/case/);
+    expect(preconditionOf("scribe")(s, makeWb(), "dialogue/owl")).toMatch(/case/);
     const unlocked = makeWb({ slots: { case: entry({ cast: CAST }) } });
-    expect(PRECONDITIONS.scribe(s, unlocked, "dialogue/owl")).toMatch(/locked/);
-    expect(PRECONDITIONS.scribe(s, wbWith(), "dialogue/stranger")).toMatch(/cast/);
-    expect(PRECONDITIONS.scribe(s, wbWith(), "dialogue/owl")).toBeNull();
+    expect(preconditionOf("scribe")(s, unlocked, "dialogue/owl")).toMatch(/locked/);
+    expect(preconditionOf("scribe")(s, wbWith(), "dialogue/stranger")).toMatch(/cast/);
+    expect(preconditionOf("scribe")(s, wbWith(), "dialogue/owl")).toBeNull();
   });
 
   it("artist: a case", () => {
-    expect(PRECONDITIONS.artist(s, makeWb(), "art/owl")).toMatch(/case/);
-    expect(PRECONDITIONS.artist(s, wbWith(), "art/owl")).toBeNull();
+    expect(preconditionOf("artist")(s, makeWb(), "art/owl")).toMatch(/case/);
+    expect(preconditionOf("artist")(s, wbWith(), "art/owl")).toBeNull();
   });
 
   it("tinker: case, board and dialogue for every non-player cast member", () => {
-    expect(PRECONDITIONS.tinker(s, makeWb(), "blueprint")).toMatch(/case/);
+    expect(preconditionOf("tinker")(s, makeWb(), "blueprint")).toMatch(/case/);
     const noBoard = fullSlots();
     delete noBoard.board;
-    expect(PRECONDITIONS.tinker(s, makeWb({ slots: noBoard }), "blueprint")).toMatch(/board/);
+    expect(preconditionOf("tinker")(s, makeWb({ slots: noBoard }), "blueprint")).toMatch(/board/);
     const noOwl = fullSlots();
     delete noOwl["dialogue/owl"];
-    expect(PRECONDITIONS.tinker(s, makeWb({ slots: noOwl }), "blueprint")).toMatch(/dialogue\/owl/);
+    expect(preconditionOf("tinker")(s, makeWb({ slots: noOwl }), "blueprint")).toMatch(
+      /dialogue\/owl/,
+    );
     // The player character (cat) needs no dialogue.
-    expect(PRECONDITIONS.tinker(s, wbWith(), "blueprint")).toBeNull();
+    expect(preconditionOf("tinker")(s, wbWith(), "blueprint")).toBeNull();
   });
 
   it("tuner: a blueprint", () => {
-    expect(PRECONDITIONS.tuner(s, makeWb(), "tuning")).toMatch(/blueprint/);
-    expect(PRECONDITIONS.tuner(s, wbWith(), "tuning")).toBeNull();
+    expect(preconditionOf("tuner")(s, makeWb(), "tuning")).toMatch(/blueprint/);
+    expect(preconditionOf("tuner")(s, wbWith(), "tuning")).toBeNull();
   });
 
   it("inspector: at least one content slot", () => {
-    expect(PRECONDITIONS.inspector(s, makeWb(), "report")).toMatch(/content/);
-    expect(PRECONDITIONS.inspector(s, makeWb({ slots: { report: entry() } }), "report")).toMatch(
-      /content/,
-    );
+    expect(preconditionOf("inspector")(s, makeWb(), "report")).toMatch(/content/);
     expect(
-      PRECONDITIONS.inspector(s, makeWb({ slots: { lore: entry({ cards: [] }) } }), "report"),
+      preconditionOf("inspector")(s, makeWb({ slots: { report: entry() } }), "report"),
+    ).toMatch(/content/);
+    expect(
+      preconditionOf("inspector")(s, makeWb({ slots: { lore: entry({ cards: [] }) } }), "report"),
     ).toBeNull();
   });
 
   it("critic: a blueprint", () => {
-    expect(PRECONDITIONS.critic(s, makeWb(), null)).toMatch(/blueprint/);
-    expect(PRECONDITIONS.critic(s, wbWith(), null)).toBeNull();
+    expect(preconditionOf("critic")(s, makeWb(), null)).toMatch(/blueprint/);
+    expect(preconditionOf("critic")(s, wbWith(), null)).toBeNull();
   });
 });
 
@@ -673,5 +681,48 @@ describe("validateTurn other items", () => {
     const r = validateTurn(t, wbWith(), idx, NOW);
     expect(r.rejections).toEqual([]);
     expect(r.accepted).toEqual(t);
+  });
+});
+
+// ── roles with no table entry yet ───────────────────────────────────────────────────────────────
+
+describe("a role the engine has no entry for yet", () => {
+  const coder = "coder" as MakerBotType;
+  const withCoder = () =>
+    wbWith({ bots: crew([makeBot({ id: "coder-1", type: coder, name: "The coder" })]) });
+
+  it("rejects an order to such a bot: role not available yet", () => {
+    const r = validateTurn(
+      turn({ orders: [order("o-1", "coder-1"), order("o-2", "archivist-1")] }),
+      withCoder(),
+      idx,
+      NOW,
+    );
+    expect(r.rejections).toEqual([
+      { path: "orders[0].to", reason: expect.stringMatching(/role not available yet/) },
+    ]);
+    expect(r.orders.map((o) => o.id)).toEqual(["o-2"]);
+  });
+
+  it("rejects spawning one", () => {
+    const r = validateTurn(turn({ spawn: [{ type: coder, name: "Cody" }] }), wbWith(), idx, NOW);
+    expect(r.rejections).toEqual([
+      { path: "spawn[0].type", reason: expect.stringMatching(/role not available yet/) },
+    ]);
+    expect(r.bots).toEqual([]);
+  });
+
+  it("the four role tables have identical key sets, so isKnownRole can't pass a half-wired role", () => {
+    const keys = (o: object) => Object.keys(o).sort();
+    expect(keys(NEEDS)).toEqual(keys(WRITE_SLOTS));
+    expect(keys(READ_SLOTS)).toEqual(keys(WRITE_SLOTS));
+    expect(keys(PRECONDITIONS)).toEqual(keys(WRITE_SLOTS));
+    for (const t of keys(WRITE_SLOTS)) expect(isKnownRole(t)).toBe(true);
+    expect(isKnownRole("coder")).toBe(false);
+  });
+
+  it("preconditionOf refuses it with a typed error; PRECONDITIONS has no entry", () => {
+    expect(() => preconditionOf(coder)).toThrow(UnknownRoleError);
+    expect(Object.hasOwn(PRECONDITIONS, coder)).toBe(false);
   });
 });

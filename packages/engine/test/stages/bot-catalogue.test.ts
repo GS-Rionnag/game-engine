@@ -1,17 +1,21 @@
-import { BotType } from "@ce/contracts";
+import type { BotType } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { WRITE_SLOTS } from "../../src/burrow/slots";
+import { UnknownRoleError, WRITE_SLOTS } from "../../src/burrow/slots";
 import { MERGE_RULES } from "../../src/burrow/workbench";
 import { toCliJsonSchema } from "../../src/providers/claude/schema";
 import {
+  type BotEntry,
   type Catalogue,
   CatalogueEntry,
+  entryOf,
   loadCatalogue,
   promptFiles,
   promptPin,
   promptPins,
   resolveRun,
+  SHIPPED_ROLES,
+  type ShippedRole,
 } from "../../src/stages/bots/catalogue";
 import {
   ArchivistSelect,
@@ -27,6 +31,15 @@ import {
   TunerTuning,
   ZOD_ONLY_MINIMUMS,
 } from "../../src/stages/bots/schemas";
+
+/** The shipped catalogue with every `SHIPPED_ROLES` entry present (roles added later may have none yet). */
+const loadAll = (): Record<ShippedRole, BotEntry> => {
+  const cat = loadCatalogue();
+  return Object.fromEntries(SHIPPED_ROLES.map((t) => [t, entryOf(cat, t)])) as Record<
+    ShippedRole,
+    BotEntry
+  >;
+};
 
 
 const clue = (n: number) => ({
@@ -177,20 +190,21 @@ type Json = any;
 const OWN = Object.keys(examples);
 
 describe("bot catalogue", () => {
-  it("parses and covers every bot type exactly once", () => {
-    const cat = loadCatalogue();
-    expect(Object.keys(cat).sort()).toEqual([...BotType.options].sort());
-    for (const type of BotType.options) expect(cat[type].type).toBe(type);
+  it("parses and covers exactly the shipped roles, once each", () => {
+    const cat = loadAll();
+    expect(Object.keys(cat).sort()).toEqual([...SHIPPED_ROLES].sort());
+    expect(Object.keys(loadCatalogue()).sort()).toEqual([...SHIPPED_ROLES].sort());
+    for (const type of SHIPPED_ROLES) expect(cat[type].type).toBe(type);
   });
 
   it("rejects a missing or duplicated type", () => {
-    const entries = BotType.options.map((t) => loadCatalogue()[t]);
+    const entries = SHIPPED_ROLES.map((t) => loadAll()[t]);
     expect(() => loadCatalogue(entries.slice(1))).toThrow(/no catalogue entry for director/);
     expect(() => loadCatalogue([...entries, entries[0]])).toThrow(/duplicate catalogue entry/);
   });
 
   it("every entry names a known schema, has maxTurns >= 3 and matches the model table", () => {
-    const cat = loadCatalogue();
+    const cat = loadAll();
     const models = {
       director: "sonnet",
       planner: "sonnet",
@@ -202,7 +216,7 @@ describe("bot catalogue", () => {
       inspector: "haiku",
       tuner: "haiku",
     } as const;
-    for (const type of BotType.options) {
+    for (const type of SHIPPED_ROLES) {
       const e = cat[type];
       expect(e.model).toBe(models[type]);
       for (const run of [
@@ -216,8 +230,8 @@ describe("bot catalogue", () => {
   });
 
   it("matches the studio-kit allowlist: plugins, tools, mcp", () => {
-    const cat = loadCatalogue();
-    const plugins = Object.fromEntries(BotType.options.map((t) => [t, cat[t].plugin]));
+    const cat = loadAll();
+    const plugins = Object.fromEntries(SHIPPED_ROLES.map((t) => [t, cat[t].plugin]));
     expect(plugins).toEqual({
       director: undefined,
       archivist: undefined,
@@ -229,7 +243,7 @@ describe("bot catalogue", () => {
       inspector: "inspector",
       critic: "critic",
     });
-    for (const t of BotType.options) {
+    for (const t of SHIPPED_ROLES) {
       expect(cat[t].tools).toBe(cat[t].plugin === undefined ? "" : "Skill,Read");
     }
     expect(cat.scribe.mcp).toEqual(["consult"]);
@@ -244,15 +258,15 @@ describe("bot catalogue", () => {
   });
 
   it("writes the same slot kinds as the lease table", () => {
-    const cat = loadCatalogue();
-    for (const t of BotType.options) {
+    const cat = loadAll();
+    for (const t of SHIPPED_ROLES) {
       if (t === "director") expect(cat[t].writes).toEqual([]);
       else expect([...cat[t].writes]).toEqual([...(WRITE_SLOTS[t] ?? [])]);
     }
   });
 
   it("planner picks its schema by slot kind, critic by phase", () => {
-    const cat = loadCatalogue();
+    const cat = loadAll();
     expect(resolveRun(cat.planner, "case").schema).toBe("PlannerCase");
     expect(resolveRun(cat.planner, "board").schema).toBe("PlannerBoard");
     expect(resolveRun(cat.critic, "report").schema).toBe("CriticReport");
@@ -263,7 +277,7 @@ describe("bot catalogue", () => {
   });
 
   it("rejects bad entries", () => {
-    const ok = loadCatalogue().scribe;
+    const ok = loadAll().scribe;
     const bad = (patch: Record<string, unknown>) => CatalogueEntry.safeParse({ ...ok, ...patch });
     expect(bad({}).success).toBe(true);
     expect(bad({ maxTurns: 1 }).success).toBe(false);
@@ -578,10 +592,10 @@ describe("schema fields line up with the slot merge rules", () => {
 });
 
 describe("promptPins", () => {
-  const cat = loadCatalogue();
+  const cat = loadAll();
   const texts = (): Record<string, string> => {
     const out: Record<string, string> = {};
-    for (const t of BotType.options) for (const f of promptFiles(cat[t])) out[f] = `prompt of ${f}`;
+    for (const t of SHIPPED_ROLES) for (const f of promptFiles(cat[t])) out[f] = `prompt of ${f}`;
     return out;
   };
   const base = promptPins(cat, texts());
@@ -589,8 +603,8 @@ describe("promptPins", () => {
   it("is stable and gives each type its own sha256", () => {
     expect(promptPins(cat, texts())).toEqual(base);
     expect(promptPins(loadCatalogue(), texts())).toEqual(base);
-    for (const t of BotType.options) expect(base[t]).toMatch(/^[0-9a-f]{64}$/);
-    expect(new Set(Object.values(base)).size).toBe(BotType.options.length);
+    for (const t of SHIPPED_ROLES) expect(base[t]).toMatch(/^[0-9a-f]{64}$/);
+    expect(new Set(Object.values(base)).size).toBe(SHIPPED_ROLES.length);
   });
 
   it("does not depend on entry key order", () => {
@@ -604,7 +618,7 @@ describe("promptPins", () => {
 
   it("changes only that type's pin when its prompt text changes", () => {
     const next = promptPins(cat, { ...texts(), "scribe.md": "a different scribe prompt" });
-    for (const t of BotType.options) {
+    for (const t of SHIPPED_ROLES) {
       if (t === "scribe") expect(next[t]).not.toBe(base[t]);
       else expect(next[t]).toBe(base[t]);
     }
@@ -625,10 +639,10 @@ describe("promptPins", () => {
   });
 
   it("changes when a limit, tool or schema name in the entry changes", () => {
-    const edited: Catalogue = structuredClone(cat);
+    const edited = structuredClone(cat);
     edited.tuner.maxTurns = 4;
     expect(promptPins(edited, texts()).tuner).not.toBe(base.tuner);
-    const other: Catalogue = structuredClone(cat);
+    const other = structuredClone(cat);
     other.archivist.schema = "TunerTuning";
     expect(promptPins(other, texts()).archivist).not.toBe(base.archivist);
   });
@@ -651,7 +665,7 @@ describe("promptPins", () => {
     expect(pins.inspector).toBeUndefined();
     expect(pins.critic).toBeUndefined();
     expect(Object.keys(pins).sort()).toEqual(
-      BotType.options.filter((x) => x !== "inspector" && x !== "critic").sort(),
+      SHIPPED_ROLES.filter((x) => x !== "inspector" && x !== "critic").sort(),
     );
     for (const x of Object.keys(pins) as BotType[]) expect(pins[x]).toBe(base[x]);
   });
@@ -672,9 +686,35 @@ describe("promptPins", () => {
     const pinsWith = (m: Record<string, Record<string, number>>) =>
       promptPins(cat, texts(), BOT_SCHEMAS, m);
     const changed = (m: Record<string, Record<string, number>>) =>
-      BotType.options.filter((t) => pinsWith(m)[t] !== base[t]);
+      SHIPPED_ROLES.filter((t) => pinsWith(m)[t] !== base[t]);
     expect(changed(edit("PlannerCase", "clues", 4))).toEqual(["planner"]);
     expect(changed(edit("ScribeDialogue", "nodes", 4))).toEqual(["scribe"]);
     expect(changed(ZOD_ONLY_MINIMUMS)).toEqual([]);
+  });
+});
+
+describe("a role with no catalogue entry yet", () => {
+  const coder = "coder" as BotType;
+
+  it("entryOf gives the entry, and refuses a missing one with a typed error", () => {
+    const cat = loadCatalogue();
+    expect(entryOf(cat, "planner").type).toBe("planner");
+    expect(() => entryOf(cat, coder)).toThrow(UnknownRoleError);
+    expect(() => entryOf(cat, coder)).toThrow(/role not available yet: coder/);
+    expect(() => entryOf(cat, "toString" as BotType)).toThrow(UnknownRoleError);
+  });
+
+  it("promptPin refuses it; promptPins skips it", () => {
+    const cat: Catalogue = loadCatalogue();
+    const all = loadAll();
+    const { planner, ...rest } = all;
+    expect(planner.type).toBe("planner");
+    const partial: Catalogue = rest;
+    expect(() => promptPin(partial, "planner", {})).toThrow(UnknownRoleError);
+    const texts: Record<string, string> = {};
+    for (const t of SHIPPED_ROLES) for (const f of promptFiles(all[t])) texts[f] = `prompt ${f}`;
+    const pins = promptPins(partial, texts);
+    expect(pins.planner).toBeUndefined();
+    expect(pins.scribe).toBe(promptPins(cat, texts).scribe);
   });
 });

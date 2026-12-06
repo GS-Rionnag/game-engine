@@ -1,7 +1,8 @@
-import type { DirectorTurn, FindingRecord } from "@ce/contracts";
+import type { DirectorTurn, FindingRecord, MakerBotType } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   type BurrowAction,
+  botNameOf,
   type DatasetIndex,
   type DatasetLookup,
   type DirectorTurnDeps,
@@ -640,5 +641,18 @@ describe("Director lookups (WO11.B4-1)", () => {
     const actions = await runDirectorTurn(ready(), deps(d.run, { lookup }), false);
     expect(kinds(actions)).toEqual(["director.turn", "build.finish"]);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("botNameOf", () => {
+  it("keeps the fallback names of the current roles", () => {
+    expect(botNameOf("archivist")).toBe("Archivist");
+    expect(botNameOf("inspector")).toBe("Inspector");
+  });
+
+  it("falls back to the title-cased type for a role with no name yet", () => {
+    expect(botNameOf("coder" as MakerBotType)).toBe("Coder");
+    expect(botNameOf("level-designer" as MakerBotType)).toBe("Level Designer");
+    expect(botNameOf("toString" as MakerBotType)).toBe("ToString");
   });
 });

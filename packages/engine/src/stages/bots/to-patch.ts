@@ -37,7 +37,7 @@ import type { BotType, CanonClaim } from "@ce/contracts";
 import { z } from "zod";
 import { slotKind } from "../../burrow/constants";
 import type { FieldOp, OrderRecord, Patch, SlotKind } from "../../burrow/types";
-import { loadCatalogue, resolveRun } from "./catalogue";
+import { type BotEntry, entryOf, loadCatalogue, resolveRun } from "./catalogue";
 import {
   ArtistArt,
   InspectorReport,
@@ -82,7 +82,7 @@ export class NotASlotWriterError extends Error {
  */
 export class ToPatchCallerError extends Error {
   constructor(
-    readonly problem: "no-slot" | "unknown-variant" | "wrong-slot-kind",
+    readonly problem: "no-slot" | "unknown-variant" | "unknown-role" | "wrong-slot-kind",
     message: string,
   ) {
     super(message);
@@ -258,10 +258,19 @@ export function toPatch(
   }
 
   let schemaName: string;
-  try {
-    schemaName = type === "archivist" ? "LoreCards" : resolveRun(catalogue[type], variant).schema;
-  } catch (e) {
-    throw new ToPatchCallerError("unknown-variant", e instanceof Error ? e.message : String(e));
+  if (type === "archivist") schemaName = "LoreCards";
+  else {
+    let entry: BotEntry;
+    try {
+      entry = entryOf(catalogue, type);
+    } catch (e) {
+      throw new ToPatchCallerError("unknown-role", e instanceof Error ? e.message : String(e));
+    }
+    try {
+      schemaName = resolveRun(entry, variant).schema;
+    } catch (e) {
+      throw new ToPatchCallerError("unknown-variant", e instanceof Error ? e.message : String(e));
+    }
   }
   const m = Object.hasOwn(MAPPINGS, schemaName) ? MAPPINGS[schemaName] : undefined;
   if (m === undefined) throw new NotASlotWriterError(type);

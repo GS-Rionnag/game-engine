@@ -6,8 +6,11 @@ import { type MakerBotType, type OrderId, type OrderSpec, Slot } from "@ce/contr
 import { slotKind } from "./constants";
 import type { LeaseTable, SlotKind, Workbench } from "./types";
 
-/** The slot kinds each maker type may write. Critics write none (decision 6: findings are engine-owned). */
-export const WRITE_SLOTS: Record<MakerBotType, readonly SlotKind[] | null> = {
+/**
+ * The slot kinds each maker type may write. Critics write none (decision 6: findings are engine-owned).
+ * Partial: a role the engine has no entry for yet is refused (`hasRole`, `writeSlotsOf`), never guessed at.
+ */
+export const WRITE_SLOTS: Partial<Record<MakerBotType, readonly SlotKind[] | null>> = {
   archivist: ["lore"],
   planner: ["case", "board"],
   scribe: ["dialogue"],
@@ -33,7 +36,7 @@ export type SlotPattern = Exclude<SlotKind, "dialogue" | "art"> | "dialogue/*" |
  * - inspector: every content slot (it audits all of it; its own write is `report`).
  * - critic: the playable result: case, board, dialogue, art, blueprint, tuning, and the Inspector's report.
  */
-export const READ_SLOTS: Record<MakerBotType, readonly SlotPattern[]> = {
+export const READ_SLOTS: Partial<Record<MakerBotType, readonly SlotPattern[]>> = {
   archivist: [],
   planner: ["lore"],
   scribe: ["lore", "case", "board"],
@@ -43,6 +46,32 @@ export const READ_SLOTS: Record<MakerBotType, readonly SlotPattern[]> = {
   inspector: ["lore", "case", "board", "dialogue/*", "art/*", "blueprint", "tuning"],
   critic: ["case", "board", "dialogue/*", "art/*", "blueprint", "tuning", "report"],
 };
+
+/** A bot type the engine has no table entry for yet (roles arrive in waves). Refused, never guessed at. */
+export class UnknownRoleError extends Error {
+  constructor(readonly role: string) {
+    super(`role not available yet: ${role}`);
+    this.name = "UnknownRoleError";
+  }
+}
+
+/** Whether the engine's slot tables know `type`. A type with no entry is refused ("role not available yet"). */
+export const hasRole = (type: string): boolean =>
+  Object.hasOwn(WRITE_SLOTS, type) && Object.hasOwn(READ_SLOTS, type);
+
+/** The slot kinds `type` may write (`null` = none); throws `UnknownRoleError` for a role with no entry. */
+export function writeSlotsOf(type: MakerBotType): readonly SlotKind[] | null {
+  const kinds = Object.hasOwn(WRITE_SLOTS, type) ? WRITE_SLOTS[type] : undefined;
+  if (kinds === undefined) throw new UnknownRoleError(type);
+  return kinds;
+}
+
+/** The read set of `type`; throws `UnknownRoleError` for a role with no entry. */
+export function readSlotsOf(type: MakerBotType): readonly SlotPattern[] {
+  const reads = Object.hasOwn(READ_SLOTS, type) ? READ_SLOTS[type] : undefined;
+  if (reads === undefined) throw new UnknownRoleError(type);
+  return reads;
+}
 
 export type DerivedSlot = { slot: Slot | null } | { error: string };
 
@@ -71,7 +100,7 @@ function castIds(wb: Workbench): Set<string> | null {
  * from the hint, else its one ref, else the order id. Critics write nothing.
  */
 export function deriveSlot(type: MakerBotType, spec: OrderSpec, wb: Workbench): DerivedSlot {
-  const kinds = WRITE_SLOTS[type];
+  const kinds = writeSlotsOf(type);
   const hint = spec.slot;
   if (kinds === null) {
     return hint === undefined ? { slot: null } : { error: `${type} writes no slot, hint ${hint}` };
@@ -107,7 +136,7 @@ export function deriveSlot(type: MakerBotType, spec: OrderSpec, wb: Workbench): 
 export function resolveReads(type: MakerBotType, wb: Workbench): Slot[] {
   const existing = Object.keys(wb.slots).sort();
   const out: Slot[] = [];
-  for (const p of READ_SLOTS[type]) {
+  for (const p of readSlotsOf(type)) {
     if (p.endsWith("/*")) {
       const prefix = p.slice(0, -1);
       for (const s of existing) if (s.startsWith(prefix)) out.push(s);

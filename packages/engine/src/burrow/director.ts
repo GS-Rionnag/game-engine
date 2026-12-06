@@ -277,7 +277,7 @@ function settle(wb: Workbench, turn: DirectorTurn, o: SettleOpts): BurrowAction[
 const LIVE = (wb: Workbench, slot: Slot): boolean =>
   Object.values(wb.orders).some((x) => x.slot === slot && !isTerminal(x.state));
 
-const BOT_NAMES: Record<MakerBotType, string> = {
+const BOT_NAMES: Partial<Record<MakerBotType, string>> = {
   archivist: "Archivist",
   planner: "Planner",
   scribe: "Scribe",
@@ -287,6 +287,19 @@ const BOT_NAMES: Record<MakerBotType, string> = {
   inspector: "Inspector",
   critic: "Critic",
 };
+
+/** The fallback's name for a hired bot: the table's, else the type title-cased (`ui-designer` → `Ui Designer`). */
+export function botNameOf(type: MakerBotType): string {
+  const known = Object.hasOwn(BOT_NAMES, type) ? BOT_NAMES[type] : undefined;
+  return (
+    known ??
+    type
+      .split(/[-_\s]+/)
+      .filter((w) => w !== "")
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ")
+  );
+}
 
 const TASKS: Record<string, (wb: Workbench, slot: Slot) => string> = {
   lore: (wb) =>
@@ -378,8 +391,9 @@ function botFor(wb: Workbench, type: MakerBotType): { bot: BotRecord; hire?: { n
       .filter((b) => b.alive)
       .map((b) => b.name.trim().toLowerCase()),
   );
-  let name = BOT_NAMES[type];
-  for (let k = 2; taken.has(name.toLowerCase()); k++) name = `${BOT_NAMES[type]} ${k}`;
+  const base = botNameOf(type);
+  let name = base;
+  for (let k = 2; taken.has(name.toLowerCase()); k++) name = `${base} ${k}`;
   let n = 1;
   while (wb.bots[`${type}-${n}`]) n++;
   const bot: BotRecord = {
