@@ -116,6 +116,31 @@ async function tapIpc(): Promise<void> {
   });
 }
 
+/**
+ * Records, in main, every `show` and `focus` of every window (the ones that exist now and any made
+ * later), so each test can prove the window stayed hidden and unfocused for its whole run.
+ */
+async function watchWindowEvents(): Promise<void> {
+  await app.evaluate(({ app: electronApp, BrowserWindow }) => {
+    const events = { shown: [] as string[], focused: [] as string[] };
+    (globalThis as { __ceWindowEvents?: typeof events }).__ceWindowEvents = events;
+    const watch = (win: Electron.BrowserWindow): void => {
+      win.on("show", () => events.shown.push(`window ${win.id}`));
+      win.on("focus", () => events.focused.push(`window ${win.id}`));
+    };
+    for (const win of BrowserWindow.getAllWindows()) watch(win);
+    electronApp.on("browser-window-created", (_event, win) => watch(win));
+  });
+}
+
+function readWindowEvents(): Promise<{ shown: string[]; focused: string[] }> {
+  return app.evaluate(
+    () =>
+      (globalThis as { __ceWindowEvents?: { shown: string[]; focused: string[] } })
+        .__ceWindowEvents ?? { shown: ["watcher missing"], focused: ["watcher missing"] },
+  );
+}
+
 function readTap(): Promise<TapEntry[]> {
   return app.evaluate(() => (globalThis as { __ceTap?: TapEntry[] }).__ceTap ?? []);
 }
@@ -186,8 +211,16 @@ test.beforeAll(async () => {
   page = await app.firstWindow();
   page.on("console", (message) => consoleLines.push(message.text()));
   page.on("pageerror", (error) => consoleLines.push(String(error)));
+  await watchWindowEvents();
   await expectHidden();
   await tapIpc();
+});
+
+test.afterEach(async () => {
+  // The app runs hidden: no window was shown or focused at any point of the test.
+  expect(await readWindowEvents()).toEqual({ shown: [], focused: [] });
+  // The window is `focusable: false`, so `focus` may never fire: the real state must agree too.
+  await expectHidden();
 });
 
 test.afterAll(async () => {
@@ -342,18 +375,32 @@ test("a secret env var reaches the fake CLI and appears nowhere else", async () 
   expect(settingsText).not.toContain(SENTINEL);
   expect(settingsText).toContain(SECRET_NAME);
   expect(readdirSync(path.join(userData, "secrets"))).toEqual([`${BOT.id}.${SECRET_NAME}.bin`]);
+  // Files Chromium holds open can't be read and are skipped, but never the app's own data:
+  // settings.json and everything under secrets/ must be read, or the scan proves nothing.
+  const skipped: string[] = [];
   for (const file of filesUnder(userData)) {
     let bytes: Buffer;
     try {
       bytes = readFileSync(file);
-    } catch {
-      continue; // held open by Chromium
+    } catch (error) {
+      const relative = path.relative(userData, file);
+      expect(
+        relative === "settings.json" || relative.split(path.sep)[0] === "secrets",
+        `${relative} could not be read: ${String(error)}`,
+      ).toBe(false);
+      // Only Chromium's LevelDB/Extension State lock files may be skipped; anything else is named.
+      expect(path.basename(file), `${relative} could not be read: ${String(error)}`).toBe("LOCK");
+      skipped.push(relative);
+      continue;
     }
     expect(bytes.includes(Buffer.from(SENTINEL)), `${file} holds the secret`).toBe(false);
     expect(bytes.includes(Buffer.from(SENTINEL, "utf16le")), `${file} holds the secret`).toBe(
       false,
     );
   }
+  console.log(
+    `leak scan skipped ${skipped.length} unreadable file(s): ${skipped.join(", ") || "none"}`,
+  );
 });
 
 test("removing the account with its folder deletes the folder, its secret and the default", async () => {
@@ -368,7 +415,16 @@ test("removing the account with its folder deletes the folder, its secret and th
   await expect(bot).toHaveCount(0);
 
   await expect.poll(() => existsSync(path.join(userData, "accounts", BOT.id))).toBe(false);
-  expect(readdirSync(path.join(userData, "secrets"))).toEqual([]);
+  // The main-process delete can land a moment after the card goes away.
+  await expect
+    .poll(
+      () => {
+        const secrets = path.join(userData, "secrets");
+        return existsSync(secrets) ? readdirSync(secrets) : [];
+      },
+      { timeout: 10_000 },
+    )
+    .toEqual([]);
   // The default falls back to the other account.
   await expect(card(FIRST_RUN.id).getByTestId("account-default-badge")).toBeVisible();
   await expect(page.getByTestId("account-default-badge")).toHaveCount(1);
