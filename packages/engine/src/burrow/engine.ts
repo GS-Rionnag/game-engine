@@ -24,7 +24,7 @@
 import { Blueprint, type EngineEvent } from "@ce/contracts";
 import { checkBudgets } from "./budgets";
 import type { ChecksRunner } from "./checks-runner";
-import { runDirectorTurn } from "./director";
+import { type DatasetLookup, runDirectorTurn } from "./director";
 import { createOrderLoop } from "./engine-loop";
 import { evaluateFinish } from "./gates";
 import { needsSync } from "./journal-codec";
@@ -63,6 +63,8 @@ export interface BurrowDataset {
   worldSummary: string;
   /** The Director's rules, catalogue and playbook; the ledger's default otherwise. */
   staticRules?: string;
+  /** Answers the Director's free `lookup`s (deterministic; no bot run). Without it they answer nothing. */
+  lookup?: DatasetLookup;
 }
 
 /** Engine tuning and debug hooks. @public */
@@ -264,6 +266,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
       {
         runner: deps.director,
         idx: deps.dataset.index,
+        ...(deps.dataset.lookup !== undefined ? { lookup: deps.dataset.lookup } : {}),
         worldSummary: deps.dataset.worldSummary,
         ...(deps.dataset.staticRules !== undefined
           ? { staticRules: deps.dataset.staticRules }

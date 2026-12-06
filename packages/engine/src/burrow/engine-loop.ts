@@ -20,8 +20,23 @@
  *   resume timer at the reset (`quota.onRateEvent` enforces ≤ 2 waits and ≤ 24 h); to-director and
  *   fail → `order.end failed` (the failure wakes the Director); `not-installed` fails the build.
  * - The running set draining wakes the Director.
+ * - **Executor profile** (WO11.B4-1, `executor.profile?(type)`): `usesTools` picks the watchdog idle
+ *   (`WATCHDOG_IDLE_MS.tools` vs `.noTools`); `usesMcp` puts the type's live orders into the
+ *   scheduler's `mcpOrders` (the MCP memory term). Without a profile: critics and Inspectors use
+ *   tools, nothing uses MCP.
+ * - **Rate events** (`onRateLimit`): a non-rejected reading goes to `quota.onRateEvent` (utilization
+ *   ≥ 0.8 halves the throttle, AIMD); a `rejected` one is left to the run's error, which pauses the
+ *   crew as before (so a rejection is never counted twice).
+ * - **Dataset glow:** an Archivist completion whose patch appends lore `cards` emits one ephemeral
+ *   `dataset.opened` per card id that is a dataset slug.
  */
-import type { BotId, OrderId, OrderState } from "@ce/contracts";
+import {
+  type BotId,
+  DatasetSlug,
+  type MakerBotType,
+  type OrderId,
+  type OrderState,
+} from "@ce/contracts";
 import type { ChecksRunner } from "./checks-runner";
 import { CREW_CAPS, START_WINDOW_MS, WATCHDOG_IDLE_MS } from "./constants";
 import { mailFor } from "./mailbox";
@@ -39,6 +54,7 @@ import type {
   Clock,
   EventBody,
   OrderRecord,
+  Patch,
   Workbench,
 } from "./types";
 import { createWatchdog, type Watchdog } from "./watchdog";
@@ -94,6 +110,7 @@ interface Run {
 /** Inspector verdicts that pass the lore (case-insensitive). */
 const PASSING = new Set(["pass", "passed", "approve", "approved", "ok"]);
 const NO_MCP: ReadonlySet<OrderId> = new Set();
+const NO_PROFILE = { usesTools: false, usesMcp: false } as const;
 const LIVE_STATES: readonly OrderState[] = ["queued", "admitted", "running"];
 
 const clip = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
@@ -104,6 +121,17 @@ const isAbort = (e: unknown): boolean =>
 
 const errorKind = (e: unknown): unknown =>
   typeof e === "object" && e !== null ? (e as { kind?: unknown }).kind : undefined;
+
+/** The dataset slugs an Archivist's patch appends as lore cards (deduped, in order). */
+function cardSlugs(patch: Patch | undefined): string[] {
+  if (patch?.slot !== "lore") return [];
+  const out = new Set<string>();
+  for (const op of patch.ops) {
+    if (op.op !== "append" || op.field !== "cards") continue;
+    for (const item of op.items) if (DatasetSlug.safeParse(item?.id).success) out.add(item.id);
+  }
+  return [...out];
+}
 
 /** The `gate.result inspector` an Inspector completion implies, at the version its run read. */
 function inspectorGate(wb: Workbench, id: OrderId, atVersion: number): BurrowAction {
@@ -134,6 +162,25 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
   let cancelResume: (() => void) | undefined;
 
   const cap = (wb: Workbench): number => CREW_CAPS[wb.config.crew].running;
+
+  /** The executor's profile of `type`, else the default rule (critics and Inspectors use tools). */
+  function profileOf(type: MakerBotType): { usesTools: boolean; usesMcp: boolean } {
+    const p = host.executor.profile?.(type);
+    if (p) return p;
+    return type === "critic" || type === "inspector"
+      ? { usesTools: true, usesMcp: false }
+      : NO_PROFILE;
+  }
+
+  /** Live orders whose runs also start an MCP server (the scheduler's 750 MB term). */
+  function mcpOrders(wb: Workbench): ReadonlySet<OrderId> {
+    if (!host.executor.profile) return NO_MCP;
+    const ids = new Set<OrderId>();
+    for (const o of Object.values(wb.orders)) {
+      if (LIVE_STATES.includes(o.state) && profileOf(o.botType).usesMcp) ids.add(o.id);
+    }
+    return ids.size === 0 ? NO_MCP : ids;
+  }
 
   /** The scheduler's view: backoff retries look running, attached orders are left out. */
   function view(wb: Workbench): Workbench {
@@ -182,7 +229,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         throttle: quota.throttle,
         prefix,
         ...(lastSpawnAt !== undefined ? { lastSpawnAt } : {}),
-        mcpOrders: NO_MCP,
+        mcpOrders: mcpOrders(wb),
       });
       for (const id of s.admit) host.commit({ t: "order.admit", orderId: id });
       for (const [id, reason] of Object.entries(s.waits)) {
@@ -247,7 +294,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         await host.flushed(); // write-ahead: `order.start` is on disk before the process exists
         if (run.ctl.signal.aborted)
           throw Object.assign(new Error("aborted"), { name: "AbortError" });
-        const tools = o.botType === "critic" || o.botType === "inspector";
+        const tools = profileOf(o.botType).usesTools;
         run.watchdog = createWatchdog(
           clock,
           {
@@ -287,6 +334,14 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
               fieldPath: clip(fieldPath, 200),
               textDelta: clip(textDelta, 4000),
             });
+          },
+          onRateLimit: (e) => {
+            // A rejection reaches the engine as the run's error (and pauses there): never twice.
+            if (!runs.has(id) || !host.live() || e.status === "rejected") return;
+            const w = host.wb();
+            const before = quota?.throttle;
+            quota = onRateEvent(quota ?? initialQuota(cap(w)), e, clock.now(), cap(w)).q;
+            if (quota.throttle !== before) host.kick();
           },
           onUsage: (u) => {
             if (!runs.has(id) || !host.live()) return;
@@ -362,6 +417,11 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     if (!ok || after.orders[o.id]?.state !== "completed") return;
     if (putKey !== undefined) host.memo.put(putKey, outcome).catch(noop);
     if (o.botType === "inspector") host.commit(inspectorGate(after, o.id, run.startVersion));
+    if (o.botType === "archivist") {
+      for (const slug of cardSlugs(outcome.patch)) {
+        host.ephemeral({ type: "dataset.opened", botId: o.botId, slug });
+      }
+    }
     if (outcome.patch && after.version !== before) {
       const actions = await host.checks.afterWrite(after, outcome.patch.slot, o.id);
       for (const a of actions) {

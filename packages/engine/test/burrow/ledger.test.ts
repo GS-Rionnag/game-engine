@@ -393,3 +393,86 @@ describe("buildDirectorSummary: cap", () => {
     );
   });
 });
+
+describe("buildDirectorSummary: lookup answers", () => {
+  const director = makeBot({ id: "director-1", type: "director" });
+  const lookup = (seq: number, text: string): LogMessage =>
+    msg(seq, { from: "engine", to: "director-1", kind: "result", text });
+
+  it("carries a lookup answer over 160 chars whole in the next delta", () => {
+    const summary = `A moth-winged keeper of the fen lanterns who ${"trims every wick by night and ".repeat(8)}never sleeps.`;
+    const text = `lookup moth-warden: Moth Warden (character) — ${summary}`;
+    expect(text.length).toBeGreaterThan(160);
+    expect(text.length).toBeLessThanOrEqual(600);
+    const wb = makeWb({ seq: 5, bots: { "director-1": director }, messages: [lookup(5, text)] });
+    const s = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD });
+    expect(s.delta).toContain(text);
+  });
+
+  it("keeps every slug of a 5-result query answer intact", () => {
+    const slugs = [
+      "moth-warden-of-the-lantern-fen",
+      "the-lantern-fen-drowned-chapel",
+      "old-reed-ferryman-of-the-marsh",
+      "glowworm-choir-under-the-bridge",
+      "brass-lantern-of-the-first-keeper",
+    ];
+    const text = `lookup "lantern keepers of the fen": ${slugs.map((s) => `${s} (character)`).join(", ")}`;
+    expect(text.length).toBeGreaterThan(160);
+    const wb = makeWb({ seq: 5, bots: { "director-1": director }, messages: [lookup(5, text)] });
+    const s = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD });
+    for (const slug of slugs) expect(s.delta).toContain(`${slug} (character)`);
+  });
+
+  it("cuts an over-long query answer only at an entry boundary", () => {
+    const slugs = Array.from({ length: 12 }, (_, i) => `${"long-slug-".repeat(5)}${i}`);
+    const text = `lookup "q": ${slugs.map((s) => `${s} (place)`).join(", ")}`;
+    expect(text.length).toBeGreaterThan(600);
+    const wb = makeWb({ seq: 5, bots: { "director-1": director }, messages: [lookup(5, text)] });
+    const line = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD })
+      .delta.split("\n")
+      .find((l) => l.includes('lookup "q"'));
+    expect(line).toBeDefined();
+    const body = (line ?? "").split('lookup "q": ')[1] ?? "";
+    expect(body.length).toBeLessThanOrEqual(600);
+    const entries = body.replace(/, …$/, "").split(", ");
+    for (const e of entries) expect(slugs.map((s) => `${s} (place)`)).toContain(e);
+  });
+
+  it("trims a slug half-cut by the Director's own clip back to the last whole entry", () => {
+    const text = 'lookup "q": moth-warden (character), the-lantern-fen (place), brass-lan…';
+    const wb = makeWb({ seq: 5, bots: { "director-1": director }, messages: [lookup(5, text)] });
+    const s = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD });
+    expect(s.delta).toContain("moth-warden (character), the-lantern-fen (place)");
+    expect(s.delta).not.toContain("brass-lan");
+  });
+
+  it("survives a tight budget while ordinary droppable lines go", () => {
+    const text = `lookup moth-warden: Moth Warden (character) — ${"keeper of the fen lanterns ".repeat(12)}`;
+    const wb = makeWb({
+      seq: 30,
+      bots: { "director-1": director },
+      messages: [
+        ...Array.from({ length: 20 }, (_, i) => msg(i + 1, { text: `peer ${i + 1}: chatter` })),
+        lookup(25, text),
+      ],
+    });
+    const s = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD, capTokens: 1 });
+    expect(s.delta).not.toMatch(/peer \d+:/);
+    expect(s.delta).toContain(text.trim());
+  });
+
+  it("leaves other engine messages clipped and droppable", () => {
+    const long = `engine note ${"x".repeat(300)}`;
+    const wb = makeWb({
+      seq: 5,
+      bots: { "director-1": director },
+      messages: [msg(5, { from: "engine", to: "scribe-1", kind: "result", text: long })],
+    });
+    const full = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD });
+    expect(full.delta).not.toContain(long);
+    expect(full.delta).toContain("…");
+    const tight = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD, capTokens: 1 });
+    expect(tight.delta).not.toContain("engine note");
+  });
+});

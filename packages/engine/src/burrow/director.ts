@@ -4,7 +4,14 @@
  * by injection (runner, clock, signal); it journals nothing and reduces nothing into live state.
  *
  * Actions, in order: `director.turn` (the accepted turn, its rejections, `forced`, `consumedCustomer`),
- * `bot.spawn` per accepted spawn, `order.create` per accepted order, then at most one build ending.
+ * `bot.spawn` per accepted spawn, `order.create` per accepted order, one `message` per accepted lookup,
+ * then at most one build ending.
+ *
+ * Lookups (spec §4.4, WO11.B4-1): each accepted `lookup` is a free, deterministic Archivist query run
+ * right here through the injected `DatasetLookup` (no bot run, no cost): `{ slug }` → that card,
+ * `{ query }` → the best `LOOKUP_LIMIT` matches. The answer goes back as an engine `message` (kind
+ * `result`) to the Director, so the next summary's delta carries it. Without `deps.lookup`, or on a
+ * turn that ends the build, lookups are accepted and answer nothing.
  *
  * Finish: gates are evaluated on the workbench as this turn leaves it (its cancels, retires and waivers
  * applied). Passing → `build.finish`. Refused → the finish is dropped from the turn and each missing gate
@@ -56,9 +63,38 @@ import type {
 } from "./types";
 import { validateTurn } from "./validate";
 
+/**
+ * A dataset card as a lookup answers it. `DatasetEntity` has no `summary` field and `@ce/world` does not
+ * export its overview helper (`entityText`), so the wiring (WO11.B4-10) must map each entity to
+ * `{ slug, name, type, summary: <its overview text> }`, or `@ce/world` must export that helper first.
+ */
+export interface LookupCard {
+  slug: string;
+  name: string;
+  type: string;
+  summary?: string;
+}
+
+/**
+ * The deterministic dataset queries behind the Director's free `lookup` (e.g. `@ce/world`'s
+ * `bySlug` and `search` bound to the build's dataset). Pure reads: no LLM, no I/O.
+ */
+export interface DatasetLookup {
+  bySlug(slug: string): LookupCard | undefined;
+  /** Best matches first, at most `limit`. */
+  search(query: string, limit: number): readonly LookupCard[];
+}
+
+/** Most cards a `{ query }` lookup answers with. */
+export const LOOKUP_LIMIT = 5;
+/** Where lookup answers go when no live Director bot is on the workbench. */
+const DIRECTOR = "director";
+
 export interface DirectorTurnDeps {
   runner: DirectorRunner;
   idx: DatasetIndex;
+  /** Answers the turn's `lookup`s; without it they answer nothing. */
+  lookup?: DatasetLookup;
   /** The compact world map for the summary's static prefix. */
   worldSummary: string;
   /** The Director's rules, catalogue and playbook for the static prefix. */
@@ -115,7 +151,13 @@ export async function runDirectorTurn(
   const result = "turn" in first ? first : await attempt(deps.runner, summary, deps.signal);
   const now = deps.clock.now();
   if ("turn" in result) {
-    return settle(wb, result.turn, { idx: deps.idx, now, forced, consumedCustomer });
+    return settle(wb, result.turn, {
+      idx: deps.idx,
+      now,
+      forced,
+      consumedCustomer,
+      ...(deps.lookup !== undefined ? { lookup: deps.lookup } : {}),
+    });
   }
 
   const reason =
@@ -138,6 +180,42 @@ interface SettleOpts {
   now: number;
   forced: boolean;
   consumedCustomer: number;
+  lookup?: DatasetLookup;
+}
+
+/** The live Director bot's id (lowest first), else the plain `director` address. */
+function directorId(wb: Workbench): string {
+  const d = Object.values(wb.bots)
+    .filter((b) => b.alive && b.type === "director")
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
+  return d?.id ?? DIRECTOR;
+}
+
+const cardLine = (c: LookupCard): string =>
+  `${c.name} (${c.type})${c.summary?.trim() ? ` — ${c.summary}` : ""}`;
+
+/** One lookup's plain answer: the card, or the matching slugs. */
+function answerLookup(l: NonNullable<DirectorTurn["lookup"]>[number], ds: DatasetLookup): string {
+  if (l.slug !== undefined) {
+    const c = ds.bySlug(l.slug);
+    return c ? `lookup ${l.slug}: ${cardLine(c)}` : `lookup ${l.slug}: no such card in the dataset`;
+  }
+  const q = clip(l.query ?? "", 120);
+  const hits = ds.search(q, LOOKUP_LIMIT).slice(0, LOOKUP_LIMIT);
+  if (hits.length === 0) return `lookup "${q}": no matching cards`;
+  return `lookup "${q}": ${hits.map((c) => `${c.slug} (${c.type})`).join(", ")}`;
+}
+
+/** The engine messages that answer a turn's accepted lookups (none without a `DatasetLookup`). */
+function lookupAnswers(wb: Workbench, turn: DirectorTurn, ds?: DatasetLookup): BurrowAction[] {
+  if (!ds || !turn.lookup?.length) return [];
+  const to = directorId(wb);
+  return turn.lookup.map(
+    (l): BurrowAction => ({
+      t: "message",
+      msg: { from: "engine", to, kind: "result", text: clip(answerLookup(l, ds), 600) },
+    }),
+  );
 }
 
 /** Validates a turn (the Director's or the fallback's) and turns it into actions. */
@@ -190,6 +268,7 @@ function settle(wb: Workbench, turn: DirectorTurn, o: SettleOpts): BurrowAction[
     record(accepted),
     ...v.bots.map((bot): BurrowAction => ({ t: "bot.spawn", bot })),
     ...v.orders.map((order): BurrowAction => ({ t: "order.create", order })),
+    ...lookupAnswers(wb, accepted, o.lookup),
   ];
 }
 

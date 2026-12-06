@@ -219,7 +219,7 @@ function renderLedger(wb: Workbench, shape: LedgerShape): string {
 interface DeltaItem {
   seq: number;
   text: string;
-  /** Customer messages, failures, bounces, rejections: never dropped. */
+  /** Customer messages, failures, bounces, rejections, lookup answers: never dropped. */
   keep: boolean;
 }
 
@@ -230,13 +230,48 @@ function orderEventSeq(wb: Workbench, o: OrderRecord): number {
   return seq;
 }
 
-function messageItem(m: LogMessage): DeltaItem | undefined {
+/** A lookup answer renders whole up to this: the Director's own clip of the answer (director.ts). */
+const LOOKUP_MAX = 600;
+
+/** An engine `result` to the Director: a lookup answer (spec §4.4). */
+function isLookupAnswer(wb: Workbench, m: LogMessage): boolean {
+  return (
+    m.from === "engine" &&
+    m.kind === "result" &&
+    (m.to === "director" || wb.bots[m.to]?.type === "director")
+  );
+}
+
+/**
+ * A lookup answer on one line, at most `LOOKUP_MAX` characters, never cut mid-entry: a query answer
+ * (`lookup "q": slug (type), …`) keeps only whole `slug (type)` entries, so the Director never sees a
+ * half slug; a part already cut upstream (trailing `…`) is dropped the same way.
+ */
+function lookupText(text: string): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  const isQuery = t.startsWith('lookup "');
+  if (!isQuery) return oneLine(t, LOOKUP_MAX);
+  const cutUpstream = t.endsWith("…");
+  if (t.length <= LOOKUP_MAX && !cutUpstream) return t;
+  let body = cutUpstream ? t.slice(0, -1) : t;
+  const marker = ", …";
+  for (;;) {
+    const at = body.lastIndexOf(", ");
+    if (at < 0) return oneLine(t, LOOKUP_MAX); // a single entry: nothing whole to keep
+    body = body.slice(0, at);
+    if (body.length + marker.length <= LOOKUP_MAX) return `${body}${marker}`;
+  }
+}
+
+function messageItem(wb: Workbench, m: LogMessage): DeltaItem | undefined {
   const route = `${m.from} → ${m.to}${m.orderId ? ` (${m.orderId})` : ""}`;
   if (m.from === "customer")
     return { seq: m.seq, keep: true, text: `[#${m.seq}] CUSTOMER: ${m.text}` };
   if (m.kind === "bounce")
     return { seq: m.seq, keep: true, text: `[#${m.seq}] BOUNCE ${route}: ${m.text}` };
   if (m.kind === "task") return undefined; // the Director's own orders: it knows them
+  if (isLookupAnswer(wb, m))
+    return { seq: m.seq, keep: true, text: `[#${m.seq}] ${route} result: ${lookupText(m.text)}` };
   return {
     seq: m.seq,
     keep: false,
@@ -248,7 +283,7 @@ function deltaItems(wb: Workbench, sinceSeq: number): DeltaItem[] {
   const items: DeltaItem[] = [];
   for (const m of wb.messages) {
     if (m.seq <= sinceSeq) continue;
-    const item = messageItem(m);
+    const item = messageItem(wb, m);
     if (item) items.push(item);
   }
   for (const o of sortedOrders(wb)) {
@@ -314,8 +349,8 @@ function renderStatic(opts: DirectorSummaryOpts): string {
 /**
  * Build the Director's summary. Over the cap it shrinks in this order: (1) drop the oldest delta items
  * that are not protected, (2) collapse the order table to counts per state (failed orders stay listed),
- * (3) shorten the request, answers and case motive. Customer messages, failures, bounces, rejections
- * and open issues are never dropped, so `tokens` can exceed the cap; it is always the honest estimate.
+ * (3) shorten the request, answers and case motive. Customer messages, failures, bounces, rejections,
+ * lookup answers and open issues are never dropped, so `tokens` can exceed the cap; it is always honest.
  */
 export function buildDirectorSummary(wb: Workbench, opts: DirectorSummaryOpts): DirectorSummary {
   const cap = opts.capTokens ?? LEDGER_CAP_TOKENS;

@@ -4,10 +4,13 @@ import raw from "../../../player/test/fixtures/two-room-mystery.json";
 import {
   type BurrowAction,
   type DatasetIndex,
+  type DatasetLookup,
   type DirectorTurnDeps,
   fallbackTurn,
   type GateId,
   type GateRecord,
+  LOOKUP_LIMIT,
+  type LookupCard,
   MIN_CLUES,
   type OrderRecord,
   reduce,
@@ -535,5 +538,107 @@ describe("fallbackTurn", () => {
     const before = structuredClone(wb);
     expect(fallbackTurn(wb)).toEqual(fallbackTurn(structuredClone(wb)));
     expect(wb).toEqual(before);
+  });
+});
+
+describe("Director lookups (WO11.B4-1)", () => {
+  const CARDS: LookupCard[] = [
+    { slug: "owl", name: "Owl", type: "character", summary: "The night watch of the wood." },
+    { slug: "moth-warden", name: "Moth Warden", type: "character" },
+    { slug: "cat", name: "Cat", type: "character" },
+  ];
+  const fakeLookup = () => {
+    const calls: string[] = [];
+    const lookup: DatasetLookup = {
+      bySlug: (slug) => {
+        calls.push(`slug:${slug}`);
+        return CARDS.find((c) => c.slug === slug);
+      },
+      search: (query, limit) => {
+        calls.push(`query:${query}:${limit}`);
+        return query.includes("night") ? CARDS : [];
+      },
+    };
+    return { lookup, calls };
+  };
+  const messagesOf = (actions: readonly BurrowAction[]) =>
+    actions.flatMap((a) => (a.t === "message" ? [a.msg] : []));
+
+  it("answers a slug lookup and a query lookup with engine results to the Director", async () => {
+    const { lookup, calls } = fakeLookup();
+    const d = new ScriptedDirector([
+      {
+        assessment: assess(),
+        lookup: [{ slug: "owl" }, { query: "who keeps the night watch" }, { slug: "fox" }],
+      },
+    ]);
+    const wb = makeWb();
+    const actions = await runDirectorTurn(wb, deps(d.run, { lookup }), false);
+    expect(kinds(actions)).toEqual(["director.turn", "message", "message", "message"]);
+    expect(messagesOf(actions)).toEqual([
+      {
+        from: "engine",
+        to: "director",
+        kind: "result",
+        text: "lookup owl: Owl (character) — The night watch of the wood.",
+      },
+      {
+        from: "engine",
+        to: "director",
+        kind: "result",
+        text: 'lookup "who keeps the night watch": owl (character), moth-warden (character), cat (character)',
+      },
+      {
+        from: "engine",
+        to: "director",
+        kind: "result",
+        text: "lookup fox: no such card in the dataset",
+      },
+    ]);
+    expect(calls).toEqual([
+      "slug:owl",
+      `query:who keeps the night watch:${LOOKUP_LIMIT}`,
+      "slug:fox",
+    ]);
+    // The answers land after the turn, so the next summary's delta carries them; nothing runs, nothing costs.
+    const after = applyAll(wb, actions);
+    expect(Object.keys(after.orders)).toHaveLength(0);
+    expect(after.costUsd).toBe(0);
+    const d2 = new ScriptedDirector([{ assessment: assess() }]);
+    await runDirectorTurn(after, deps(d2.run), false);
+    expect(d2.summaries[0]?.delta).toContain(
+      "engine → director result: lookup owl: Owl (character)",
+    );
+    expect(d2.summaries[0]?.delta).toContain('lookup "who keeps the night watch": owl (character)');
+  });
+
+  it("addresses the live Director bot and caps a query at LOOKUP_LIMIT cards", async () => {
+    const many: LookupCard[] = Array.from({ length: 9 }, (_, i) => ({
+      slug: `c-${i}`,
+      name: `C ${i}`,
+      type: "object",
+    }));
+    const lookup: DatasetLookup = { bySlug: () => undefined, search: () => many };
+    const d = new ScriptedDirector([{ assessment: assess(), lookup: [{ query: "c" }] }]);
+    const wb = makeWb({ bots: { "director-1": makeBot({ id: "director-1", type: "director" }) } });
+    const [msg] = messagesOf(await runDirectorTurn(wb, deps(d.run, { lookup }), false));
+    expect(msg?.to).toBe("director-1");
+    expect(msg?.text).toBe(
+      'lookup "c": c-0 (object), c-1 (object), c-2 (object), c-3 (object), c-4 (object)',
+    );
+  });
+
+  it("answers nothing without a DatasetLookup or on a turn that ends the build", async () => {
+    const plain = new ScriptedDirector([{ assessment: assess(), lookup: [{ slug: "owl" }] }]);
+    expect(kinds(await runDirectorTurn(makeWb(), deps(plain.run), false))).toEqual([
+      "director.turn",
+    ]);
+    const { lookup, calls } = fakeLookup();
+    const d = new ScriptedDirector([
+      { assessment: assess(), lookup: [{ slug: "owl" }], finish: FINISH },
+    ]);
+    const actions = await runDirectorTurn(ready(), deps(d.run, { lookup }), false);
+    expect(kinds(actions)).toEqual(["director.turn", "build.finish"]);
+    expect(calls).toEqual([]);
   });
 });

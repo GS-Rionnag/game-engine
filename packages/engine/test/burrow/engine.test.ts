@@ -7,17 +7,19 @@ import {
   type PlaytestResult,
   ProviderError,
 } from "@ce/contracts";
-import { loadDataset } from "@ce/world";
+import { bySlug, loadDataset, search } from "@ce/world";
 import { beforeAll, describe, expect, it } from "vitest";
 import raw from "../../../player/test/fixtures/two-room-mystery.json";
 import {
   type BotExecutor,
   type BotRunOutcome,
+  type BotRunRequest,
   type BurrowAction,
   type BurrowConfig,
   type BurrowEngine,
   createBurrowEngine,
   createChecksRunner,
+  type DatasetLookup,
   fold,
   type JournalRecord,
   type Patch,
@@ -68,12 +70,20 @@ function harness(opts: {
   script?: Record<string, ScriptStep | ScriptStep[]>;
   byType?: Record<string, BotRunOutcome>;
   config?: Partial<BurrowConfig>;
+  /** The executor's per-type profile (absent: the engine's default rule). */
+  profile?: BotExecutor["profile"];
+  /** Called at the start of every run (e.g. to report rate events). */
+  onRun?: (req: BotRunRequest) => void;
+  freeMemMb?: number;
+  lookup?: DatasetLookup;
 }): Harness {
   const clock = new FakeClock(0);
   const scripted = new ScriptedExecutor(opts.script ?? {}, clock);
   const executor: BotExecutor = {
+    ...(opts.profile ? { profile: opts.profile } : {}),
     run(req) {
       req.onActivity();
+      opts.onRun?.(req);
       const fallback = opts.byType?.[req.order.botType];
       if (!opts.script?.[req.order.id] && fallback) {
         scripted.calls.push(req);
@@ -111,11 +121,17 @@ function harness(opts: {
       },
     },
     clock,
-    resources: { snapshot: () => ({ at: clock.now(), freeMemMb: 16_000, cpus: 8 }) },
+    resources: {
+      snapshot: () => ({ at: clock.now(), freeMemMb: opts.freeMemMb ?? 16_000, cpus: 8 }),
+    },
     memo,
     pidLedger: { record: async () => {}, remove: async () => {} },
     checks,
-    dataset: { index: indexDataset(mini), worldSummary: "The mini world: a bridge, a lantern." },
+    dataset: {
+      index: indexDataset(mini),
+      worldSummary: "The mini world: a bridge, a lantern.",
+      ...(opts.lookup ? { lookup: opts.lookup } : {}),
+    },
     onEvent: (e) => events.push(e),
     config: { newBuildId: () => "b-1", onDropped: (a, error) => dropped.push({ a, error }) },
   });
@@ -553,5 +569,193 @@ describe("createBurrowEngine", () => {
     await run(h, 20_000);
     expect(h.events).toHaveLength(count);
     expect(fold(h.records)).toEqual(h.engine.workbench());
+  });
+});
+
+describe("executor hooks (WO11.B4-1)", () => {
+  /** When each order started (ms), from the events. */
+  const startedAt = (h: Harness): Record<string, number> =>
+    Object.fromEntries(ofType(h, "order.started").map((e) => [e.orderId, Date.parse(e.at)]));
+  const gap = (h: Harness): number => {
+    const s = startedAt(h);
+    return (s["o-board"] ?? Number.NaN) - (s["o-case"] ?? Number.NaN);
+  };
+
+  const PLAN_SLOW = {
+    "o-lore": { outcome: LORE },
+    "o-case": { outcome: CASE, delayMs: 5_000 },
+    "o-board": { outcome: BOARD, delayMs: 5_000 },
+  };
+
+  it("a Director lookup runs no bot, costs nothing and reaches the next summary's delta", async () => {
+    const lookup: DatasetLookup = {
+      bySlug: (slug) => bySlug(mini, slug),
+      search: (q, limit) => search(mini, q, { limit }),
+    };
+    const h = harness({
+      turns: [
+        turn({ lookup: [{ slug: "old-bridge-landmark" }, { query: "lantern" }] }),
+        turn({ say: "Checked." }),
+      ],
+      lookup,
+    });
+    await run(h, 2_500);
+    expect(h.director.summaries).toHaveLength(2);
+    expect(h.calls).toHaveLength(0);
+    expect(h.engine.workbench()?.costUsd).toBe(0);
+    const answers = ofType(h, "message.sent").filter((m) => m.from === "engine");
+    expect(answers.map((m) => [m.to, m.kind])).toEqual([
+      ["director", "result"],
+      ["director", "result"],
+    ]);
+    expect(answers[0]?.text).toMatch(/^lookup old-bridge-landmark: .+ \(landmark\)/);
+    expect(answers[1]?.text).toContain('lookup "lantern": brass-lantern-object (object)');
+    const delta = h.director.summaries[1]?.delta ?? "";
+    expect(delta).toContain("engine → director result: lookup old-bridge-landmark:");
+    expect(delta).toContain('lookup "lantern": brass-lantern-object');
+    expect(h.dropped).toEqual([]);
+    h.engine.cancel();
+    await h.engine.done;
+  });
+
+  it("a 0.85 utilisation event halves the throttle: the second planner waits on the quota", async () => {
+    const control = harness({
+      turns: [T_LORE, T_PLAN],
+      script: PLAN_SLOW,
+      config: { crew: "small" },
+    });
+    await run(control, 3_000);
+    expect(gap(control)).toBe(300);
+    control.engine.cancel();
+    await control.engine.done;
+
+    const h = harness({
+      turns: [T_LORE, T_PLAN],
+      script: PLAN_SLOW,
+      config: { crew: "small" },
+      onRun: (req) => {
+        if (req.order.id === "o-lore") {
+          req.onRateLimit?.({ utilization: 0.85, status: "allowed_warning" });
+        }
+      },
+    });
+    await run(h, 3_000);
+    const wb = h.engine.workbench();
+    expect(wb?.orders["o-case"]?.state).toBe("running");
+    expect(wb?.orders["o-board"]).toMatchObject({ state: "queued", waitReason: "quota" });
+    await run(h, 6_000);
+    expect(gap(h)).toBeGreaterThanOrEqual(5_000);
+    expect(ofType(h, "crew.paused")).toEqual([]);
+    h.engine.cancel();
+    await h.engine.done;
+  });
+
+  it("a rejected rate event through the hook neither pauses nor throttles (the run's error does)", async () => {
+    const h = harness({
+      turns: [T_LORE, T_PLAN],
+      script: PLAN_SLOW,
+      config: { crew: "small" },
+      onRun: (req) => {
+        if (req.order.id === "o-lore") {
+          req.onRateLimit?.({ utilization: 1, status: "rejected", resetsAtMs: 60_000 });
+        }
+      },
+    });
+    await run(h, 3_000);
+    expect(ofType(h, "crew.paused")).toEqual([]);
+    expect(gap(h)).toBe(300);
+    h.engine.cancel();
+    await h.engine.done;
+  });
+
+  const hungLore = (profile?: BotExecutor["profile"]) =>
+    harness({
+      turns: [T_LORE],
+      script: {
+        "o-lore": [
+          { outcome: LORE, delayMs: 10_000_000 },
+          { outcome: LORE, delayMs: 10_000_000 },
+        ],
+      },
+      ...(profile ? { profile } : {}),
+    });
+  const retriedAt = (h: Harness): number[] =>
+    ofType(h, "order.retrying")
+      .filter((e) => e.kind === "watchdog")
+      .map((e) => Date.parse(e.at));
+
+  it("a tool-using profile gets the 300 s watchdog", async () => {
+    const h = hungLore(() => ({ usesTools: true, usesMcp: false }));
+    await run(h, 299_000, 1_000);
+    expect(retriedAt(h)).toEqual([]);
+    await run(h, 2_000, 1_000);
+    expect(retriedAt(h)).toEqual([300_000]);
+    h.engine.cancel();
+    await h.engine.done;
+  });
+
+  it("a no-tool profile gets the 90 s watchdog (and so does an archivist without a profile)", async () => {
+    for (const profile of [() => ({ usesTools: false, usesMcp: false }), undefined]) {
+      const h = hungLore(profile);
+      await run(h, 89_000, 1_000);
+      expect(retriedAt(h)).toEqual([]);
+      await run(h, 2_000, 1_000);
+      expect(retriedAt(h)).toEqual([90_000]);
+      h.engine.cancel();
+      await h.engine.done;
+    }
+  });
+
+  it("usesMcp orders count toward the MCP memory term", async () => {
+    // 1536 MB reserve + 1300 MB: two runs at 600 MB each, but only one at 750 MB.
+    const freeMemMb = 2_836;
+    const plain = harness({ turns: [T_LORE, T_PLAN], script: PLAN_SLOW, freeMemMb });
+    await run(plain, 3_000);
+    expect(plain.engine.workbench()?.orders["o-board"]?.state).toBe("running");
+    plain.engine.cancel();
+    await plain.engine.done;
+
+    const h = harness({
+      turns: [T_LORE, T_PLAN],
+      script: PLAN_SLOW,
+      freeMemMb,
+      profile: (type) => ({ usesTools: true, usesMcp: type === "planner" }),
+    });
+    await run(h, 3_000);
+    const wb = h.engine.workbench();
+    expect(wb?.orders["o-case"]?.state).toBe("running");
+    expect(wb?.orders["o-board"]).toMatchObject({ state: "queued", waitReason: "memory" });
+    h.engine.cancel();
+    await h.engine.done;
+  });
+
+  it("an Archivist completion emits dataset.opened for its card slugs", async () => {
+    const cards = done({
+      slot: "lore",
+      ops: [
+        {
+          op: "append",
+          field: "cards",
+          items: [
+            { id: "old-bridge-landmark" },
+            { id: "brass-lantern-object" },
+            { id: "old-bridge-landmark" },
+            { id: "Not A Slug" },
+          ],
+        },
+      ],
+    });
+    const h = harness({ turns: [T_LORE], script: { "o-lore": { outcome: cards } } });
+    await run(h, 1_000);
+    expect(ofType(h, "dataset.opened").map((e) => [e.botId, e.slug])).toEqual([
+      ["archivist-1", "old-bridge-landmark"],
+      ["archivist-1", "brass-lantern-object"],
+    ]);
+    const opened = h.events.findIndex((e) => e.type === "dataset.opened");
+    const completed = h.events.findIndex((e) => e.type === "order.completed");
+    expect(opened).toBeGreaterThan(completed);
+    expect(fold(h.records)).toEqual(h.engine.workbench());
+    h.engine.cancel();
+    await h.engine.done;
   });
 });

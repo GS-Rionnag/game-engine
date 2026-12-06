@@ -309,6 +309,15 @@ export interface BotRunRequest {
   onSpawn(pid: number, startedAt: number): void;
   onProgress(fieldPath: string, textDelta: string): void;
   onUsage(u: { costUsd?: number; cacheReadTokens?: number; cacheCreationTokens?: number }): void;
+  /**
+   * One `rate_limit_event` seen during the run (WO11.B4-1): `utilization` is the highest window's
+   * utilization (0…1), `status` is `rate_limit_info.status` ("allowed", "allowed_warning",
+   * "rejected", …), `resetsAtMs` the window's reset as epoch milliseconds. The engine feeds it to the
+   * quota pacing (AIMD: ≥ 0.8 halves the throttle). A `rejected` status still pauses the crew through
+   * the run's error, as before; the hook never fails the run. Optional: executors that see no rate
+   * events never call it.
+   */
+  onRateLimit?: (e: { utilization?: number; status: string; resetsAtMs?: number }) => void;
 }
 
 export type BotRunOutcome =
@@ -319,6 +328,13 @@ export type BotRunOutcome =
 /** Runs one order on one bot. Rejects on provider errors (classified by `retry.ts`). */
 export interface BotExecutor {
   run(req: BotRunRequest): Promise<BotRunOutcome>;
+  /**
+   * How runs of `type` behave (WO11.B4-1). `usesTools`: the run calls tools (Skill, Read, MCP…), so
+   * the watchdog allows the longer idle (`WATCHDOG_IDLE_MS.tools`) instead of the no-tool one;
+   * `usesMcp`: the run also starts an MCP server, so admission counts the extra MCP memory. Absent →
+   * the engine's default rule (critics and Inspectors use tools; no run uses MCP).
+   */
+  profile?(type: MakerBotType): { usesTools: boolean; usesMcp: boolean };
 }
 
 /** Runs one Director turn from its summary. */
