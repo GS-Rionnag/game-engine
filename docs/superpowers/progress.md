@@ -194,12 +194,18 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 |---|---|
 | 0a B2c4 PID-ledger tune (review: accept, Opus) | done e220f22 — check 2454 tests; e2e 10/10 |
 | S3 replay + LLM tester (Opus; review: accept, Opus) | done — GO/GO: 15/15 fresh-process replays identical (batch 1/7/60/240); Sonnet won 3/3 with inputs only, 8–23 turns, $0.05–0.09/run, total $0.20. Easy level → S3b added |
-| S1 engines in the sandbox (Opus) · S2 build in the utility process (Sonnet) | running (shared checkout; research doc + scratch only) |
-| 0b-1 host provider per command + account commands (Sonnet) | running (worktree) |
+| S1 engines in the sandbox (Opus) · S2 build in the utility process (Sonnet) | reported; docs in review (Opus). S1: one CSP for all four engines, no network, scheme stays standard+secure, assets inside the bundle; pins Phaser 4.2.1, pixi.js 8.23.0, three r187, rapier-compat 0.21.0, planck 1.5.1. S2: native esbuild as an extraResource + ESBUILD_BINARY_PATH (esbuild-wasm ~40× slower); engine pre-bundled to an IIFE global, game bundle ~11 ms; type-check in its own utility process, warm edit 85–180 ms |
+| 0b-1 host provider per command + account commands (Sonnet; review: accept, Opus) | done 62c8240 — check 2475; e2e 8/10 + the 2 failures passed on rerun (status line >5 s under another agent's load) |
+| Phase X map (read-only inventory) | done d749a6d (`plans/2026-12-06-m12-phase-x-map.md`) |
+| X-1 renderer stops building/playing · X-3b Burrow core decoupled from Blueprint · 0b-2b accounts IPC + preload | running (worktrees) |
 | Phase X deletion inventory (read-only, Sonnet) | running |
-| 0b host wiring, rest: 0b-2a engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
+| 0b host wiring, rest: 0b-2a (after X-1; supersede rule added from the 0b-1 review) engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
 - Note (0a review): `kill9.test.ts` still cites a removed `SPAWN_TOLERANCE_MS` and a symmetric ±2 s helper window; harmless (stricter), tidy with the next engine-test order.
 - S3 carry-forwards for Phase Q / tester API v1: the proof hash is only as strong as the game's `snapshot()` (say so in
   the tester-api skill or derive it generically); run-time text capture must be per simulation frame, not per draw; the
   play server runs tool calls strictly in order (Sonnet sends two in one message) and must fail loudly when its MCP server
   doesn't connect (the CLI only reports it in `init.mcp_servers`; the model then fakes tool calls as text).
+- 0b-1 review notes queued as a small fix order: host `shutdown` should also wait (within the grace) for active
+  sign-ins so the `claude auth login` tree is killed before exit; guard the sign-in failure handler's `.finally`.
+- Load flakes seen: `kill9.test.ts` (90 s timeout in a full run while two spikes ran Electron; 11 s alone, green on rerun);
+  e2e status line > 5 s while another agent ran Vitest. Run e2e only when no delegate is in its check step if possible.
