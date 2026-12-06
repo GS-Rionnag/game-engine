@@ -1,0 +1,81 @@
+{
+  "note": "SYNTHETIC. The 2026-07-28 stateless shape, supported in code but never exercised against the real CLI (W0: only the -32601 fallback was tested).",
+  "steps": [
+    {
+      "name": "server/discover is answered when the host opts in",
+      "headers": { "mcp-protocol-version": "2026-07-28", "mcp-method": "server/discover" },
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "d1",
+        "method": "server/discover",
+        "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": "d1",
+          "result": {
+            "resultType": "complete",
+            "supportedVersions": ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"],
+            "capabilities": { "tools": { "listChanged": false } },
+            "serverInfo": { "name": "ce", "version": "0.0.0-test" }
+          }
+        }
+      }
+    },
+    {
+      "name": "tools/list carries resultType complete",
+      "headers": { "mcp-protocol-version": "2026-07-28" },
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list",
+        "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "resultType": "complete",
+            "tools": [
+              {
+                "name": "fs_echo",
+                "description": "Echo the text back.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": { "text": { "type": "string" } },
+                  "required": ["text"]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tools/call carries resultType complete",
+      "headers": { "mcp-protocol-version": "2026-07-28" },
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {
+          "name": "fs_echo",
+          "arguments": { "text": "hi" },
+          "_meta": { "io.modelcontextprotocol/protocolVersion": "2026-07-28" }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": { "resultType": "complete", "content": [{ "type": "text", "text": "echo: hi" }] }
+        }
+      }
+    }
+  ]
+}
