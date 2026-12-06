@@ -77,7 +77,24 @@ const ORBIT = 3;
 const EYE = 4;
 const COURIER = 5;
 
-const COURIERS_PER_FLIGHT = 6;
+/** A message is a paper plane of particles that draws a dotted trail ("........") behind it. */
+const PLANE = 7;
+const TRAIL = 10;
+const COURIERS_PER_FLIGHT = PLANE + TRAIL;
+/** The plane's shape (nose to the right, units of R), turned along its flight. */
+const PLANE_PTS: readonly (readonly [number, number])[] = [
+  [0.55, 0],
+  [0.12, -0.17],
+  [0.12, 0.17],
+  [-0.32, -0.38],
+  [-0.32, 0.38],
+  [-0.22, 0],
+  [-0.02, 0],
+];
+const LAND_S = 0.45;
+const FLIGHT_END = 0.6 + 0.55;
+/** Done: happy (check, ^ ^ eyes, two hops) for this long, then home into the Director. */
+const HAPPY_S = 1.6;
 const MAX_FLIGHTS = 3;
 const FLIGHT_S = 0.6;
 
@@ -149,6 +166,14 @@ type DotRt = {
   pokeT: number;
   flourishUntil: number;
   flights: Flight[];
+  /** Done: the Director this Dot is flying home into (null otherwise). */
+  home: DotRt | null;
+  homeT: number;
+  /** 1 far from home, 0 merged. */
+  absorbK: number;
+  absorbed: boolean;
+  /** Happy eyes until this time (a Director that just took a Dot back). */
+  happyUntil: number;
   rng: () => number;
 };
 
@@ -172,10 +197,12 @@ type Frame = {
   eyeOpen: number;
   eyeWide: number;
   eyesHidden: boolean;
+  eyeHappy: boolean;
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const ease = (t: number) => t * t * (3 - 2 * t);
+const easeInOut = (p: number) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
 const f32 = (a: Float32Array, i: number) => a[i] as number;
 
 /** Peeled share and placement of a glyph (projector: above the head; small marks use fewer particles). */
@@ -257,6 +284,7 @@ export class Swarm {
   private order: string[] = [];
   private pointer = { x: 0, y: 0, on: false };
   private out = new Float32Array(3);
+  private look = new Float32Array(2);
   private fr: Frame = {
     quiet: true,
     t: 0,
@@ -276,6 +304,7 @@ export class Swarm {
     eyeOpen: 1,
     eyeWide: 1,
     eyesHidden: false,
+    eyeHappy: false,
   };
 
   constructor(style: SwarmStyle = SWARM_STYLES.dust) {
@@ -338,12 +367,17 @@ export class Swarm {
     if (st === "idle" || st === "sleeping") d.flourishUntil = this.time + 1.3;
   }
 
-  /** A message: a stream of courier particles flies from one Dot to another (≤ 600 ms), then the receiver bobs. */
+  /**
+   * A message: the sender tosses a paper plane of particles (its colour) that arcs to the receiver in ≤ 600 ms,
+   * drawing a dotted trail that fades from the start. Both look at it; on landing it bursts into a ring round the
+   * receiver, which bobs. At most 3 in flight per sender.
+   */
   send(fromId: string, toId: string): void {
     const d = this.dots.get(fromId);
     if (!d || !this.dots.has(toId) || this.reduced) return;
     if (d.flights.length >= MAX_FLIGHTS) d.flights.shift();
     d.flights.push({ to: toId, t: 0, bend: d.rng() < 0.5 ? -1 : 1 });
+    d.pokeT = Math.min(d.pokeT, 0.3);
   }
 
   /** True once a hatching Dot has assembled or a retiring one has scattered (at once under reduced motion). */
@@ -352,6 +386,8 @@ export class Swarm {
     if (!d || this.reduced) return true;
     if (d.input.state === "hatching") return d.stateT > 1.1;
     if (d.input.state === "retiring") return d.stateT > 1.25;
+    // Done: once it has flown home into the Director (or, with no Director, after its happy moment).
+    if (d.input.state === "done") return d.absorbed || (!d.home && d.stateT > HAPPY_S + 0.3);
     return true;
   }
 
@@ -452,6 +488,11 @@ export class Swarm {
       pokeT: 99,
       flourishUntil: -1,
       flights: [],
+      home: null,
+      homeT: 0,
+      absorbK: 1,
+      absorbed: false,
+      happyUntil: -1,
       rng,
     };
     for (let i = 0; i < n; i++) {
@@ -467,10 +508,14 @@ export class Swarm {
     if (input.state === "failed") this.fillHeap(d);
     this.retarget(d, true);
     if (input.state === "hatching" && !this.reduced) {
-      // Collapsed at the centre with an outward kick; particles join in a staggered pour.
+      // Hatched by the Director: the particles stream out of it (or, with no Director, burst from the spot) and
+      // join in a staggered pour.
+      const from = this.directorFor(d);
+      const ox = from ? from.cx : input.x;
+      const oy = from ? from.cy : input.y;
       for (let i = 0; i < n; i++) {
-        d.px[i] = input.x + (rng() - 0.5) * 2;
-        d.py[i] = input.y + (rng() - 0.5) * 2;
+        d.px[i] = ox + (rng() - 0.5) * 2;
+        d.py[i] = oy + (rng() - 0.5) * 2;
         const a = rng() * Math.PI * 2;
         const sp = R * (2 + rng() * 4);
         d.vx[i] = Math.cos(a) * sp;
@@ -549,12 +594,27 @@ export class Swarm {
       return poked
         ? { id: d.icon, tone: "role", anim: true }
         : { id: "z", tone: "role", anim: true };
-    if (s === "done")
-      return d.stateT < 1.9
-        ? { id: "check", tone: "go", anim: true }
+    if (s === "done") {
+      if (d.stateT < HAPPY_S) return { id: "check", tone: "go", anim: true };
+      return d.home
+        ? { id: null, tone: "role", anim: false }
         : { id: "z", tone: "role", anim: true };
+    }
     if (s === "retiring") return { id: d.glyphId, tone: d.glyphTone, anim: false };
     return { id: null, tone: "role", anim: false };
+  }
+
+  /** The crew's Director (not `d` itself), if one is on stage and staying. */
+  private directorFor(d: DotRt): DotRt | undefined {
+    for (const o of this.dots.values())
+      if (
+        o !== d &&
+        o.input.type === "director" &&
+        o.input.state !== "retiring" &&
+        o.input.state !== "done"
+      )
+        return o;
+    return undefined;
   }
 
   private keyOf(d: DotRt): string {
@@ -658,7 +718,13 @@ export class Swarm {
     d.stateT += dt;
     d.morphT += dt;
     d.pokeT += dt;
-    // A glyph can change without a state change (a click flourish ending, done turning sleepy).
+    // Done: after its happy moment the Dot flies home into the Director.
+    d.home =
+      d.input.state === "done" && d.stateT >= HAPPY_S && !reduced && !d.absorbed
+        ? (this.directorFor(d) ?? null)
+        : null;
+    if (d.home) d.homeT += dt;
+    // A glyph can change without a state change (a click flourish ending, done going home or sleepy).
     if (this.keyOf(d) !== d.glyphKey) {
       this.retarget(d, false);
       if (reduced) this.snapToTargets(d);
@@ -668,28 +734,52 @@ export class Swarm {
     if (anim && !d.animOn) d.animT0 = this.time;
     d.animOn = anim;
 
-    if (reduced) {
+    if (d.absorbed) {
+      // Merged into the Director: it stays there (invisible) until the caller removes it.
+      d.cvx = 0;
+      d.cvy = 0;
+    } else if (reduced) {
       d.cx = d.input.x;
       d.cy = d.input.y;
       d.cvx = 0;
       d.cvy = 0;
     } else {
-      // Centre: a critically damped spring to the input point.
-      const w = 5.5;
-      d.cvx += (w * w * (d.input.x - d.cx) - 2 * w * d.cvx) * dt;
-      d.cvy += (w * w * (d.input.y - d.cy) - 2 * w * d.cvy) * dt;
+      // Centre: a critically damped spring to the input point (or, going home, to the Director).
+      const home = d.home;
+      const w = home ? 6.5 : 5.5;
+      const hx = home ? home.cx : d.input.x;
+      const hy = home ? home.cy - home.R * 0.1 : d.input.y;
+      d.cvx += (w * w * (hx - d.cx) - 2 * w * d.cvx) * dt;
+      d.cvy += (w * w * (hy - d.cy) - 2 * w * d.cvy) * dt;
       d.cx += d.cvx * dt;
       d.cy += d.cvy * dt;
+      if (home) {
+        const dist = Math.sqrt((d.cx - home.cx) ** 2 + (d.cy - home.cy) ** 2);
+        d.absorbK = clamp((dist - 0.35 * home.R) / (2.2 * home.R), 0, 1);
+        if (d.absorbK <= 0.02 || d.homeT > 2.6) {
+          // Merged: the Director bobs and smiles.
+          d.absorbed = true;
+          d.home = null;
+          home.pokeT = 0;
+          home.happyUntil = this.time + 0.9;
+        }
+      }
     }
 
     // Head: the input gaze, else the pointer when near, else a per-state rest pose; plus a slow look-around.
     const s = d.input.state;
     let gx = 0;
     let gy = 0;
+    const look = this.flightLook(d);
     if (d.input.gaze) {
       gx = d.input.gaze.x;
       gy = d.input.gaze.y;
-    } else if (this.pointer.on && Math.hypot(this.pointer.x - d.cx, this.pointer.y - d.cy) < 280) {
+    } else if (look) {
+      // A message in the air: the sender watches it go, the receiver watches it come.
+      gx = ((look[0] as number) - d.cx) / 120;
+      gy = ((look[1] as number) - d.cy) / 120;
+    } else if (s === "failed") gy = 0.7;
+    else if (this.pointer.on && Math.hypot(this.pointer.x - d.cx, this.pointer.y - d.cy) < 280) {
       gx = (this.pointer.x - d.cx) / 140;
       gy = (this.pointer.y - d.cy) / 140;
     } else if (s === "working") gy = this.projector ? -0.9 : 0;
@@ -717,13 +807,16 @@ export class Swarm {
       }
     }
 
-    // Courier flights ride a curve; when one lands, the receiver bobs.
-    for (const fl of d.flights) fl.t += dt;
-    while (d.flights.length > 0 && (d.flights[0]?.t ?? 0) > FLIGHT_S + 0.2) {
-      const landed = d.flights.shift();
-      const to = landed ? this.dots.get(landed.to) : undefined;
-      if (to) to.pokeT = Math.min(to.pokeT, 0.5);
+    // Message flights: when a plane lands the receiver bobs; the flight ends once its trail has faded.
+    for (const fl of d.flights) {
+      const before = fl.t;
+      fl.t += dt;
+      if (before < FLIGHT_S && fl.t >= FLIGHT_S) {
+        const to = this.dots.get(fl.to);
+        if (to) to.pokeT = Math.min(to.pokeT, 0.12);
+      }
     }
+    while (d.flights.length > 0 && (d.flights[0]?.t ?? 0) > FLIGHT_END) d.flights.shift();
 
     this.prepare(d, false);
     const out = this.out;
@@ -780,17 +873,25 @@ export class Swarm {
         const p = (t / 1.6) % 1;
         hop = p < 0.2 ? ease(p / 0.2) : p < 0.4 ? 1 - ease((p - 0.2) / 0.2) : 0;
       }
+      // Done: two happy hops.
+      if (s === "done" && d.stateT < 1.1)
+        hop = 0.8 * Math.abs(Math.sin((d.stateT / 0.55) * Math.PI));
     }
     const bounce = quiet ? 0 : 0.2 * Math.exp(-d.pokeT * 6) * Math.sin(d.pokeT * 15);
-    const sleepy = s === "sleeping" || (s === "done" && d.stateT > 1.9);
+    const sleepy = s === "sleeping" || (s === "done" && d.stateT > HAPPY_S && !d.home);
     const slump = sleepy ? 1 : 0;
+    // Failed: deflated, squashed and sunk. Going home: shrinking into the Director.
+    const fk = s === "failed" ? 1 : 0;
+    const shrink = d.home ? 0.3 + 0.7 * d.absorbK : 1;
     f.quiet = quiet;
     f.t = t;
     f.R = d.R;
-    f.sx = breath * (1 + bounce) * (1 + 0.06 * d.hover) * (1 + 0.06 * slump);
-    f.sy = breath * (1 - bounce) * (1 + 0.06 * d.hover) * (1 - 0.12 * slump);
+    f.sx =
+      breath * (1 + bounce) * (1 + 0.06 * d.hover) * (1 + 0.06 * slump) * (1 + 0.12 * fk) * shrink;
+    f.sy =
+      breath * (1 - bounce) * (1 + 0.06 * d.hover) * (1 - 0.12 * slump) * (1 - 0.22 * fk) * shrink;
     f.cx = d.cx;
-    f.cy = d.cy - hop * 0.38 * d.R + slump * 0.12 * d.R;
+    f.cy = d.cy - hop * 0.38 * d.R + slump * 0.12 * d.R + fk * 0.24 * d.R;
     const speed = Math.hypot(d.cvx, d.cvy);
     f.stretch = quiet ? 0 : Math.min(0.45, speed / (d.R * 26));
     f.ux = speed > 1e-3 ? d.cvx / speed : 0;
@@ -801,13 +902,14 @@ export class Swarm {
     f.cp = Math.cos(d.pitch);
     f.sp = Math.sin(d.pitch);
     let open = 1;
-    if (sleepy) open = 0.1;
+    if (sleepy && !f.eyeHappy) open = 0.1;
     else if (s === "working") open = 0.78;
     else if (s === "needs-you") open = 1.15;
     if (!quiet && d.blinkT < 0.16) open *= 1 - 0.9 * Math.sin((d.blinkT / 0.16) * Math.PI);
     f.eyeOpen = open;
     f.eyeWide = 1 + 0.22 * d.hover;
     f.eyesHidden = !!d.glyph && !this.projector;
+    f.eyeHappy = (s === "done" && !sleepy) || t < d.happyUntil;
     const zf = Math.sqrt(1 - EYE_AT.dx * EYE_AT.dx - EYE_AT.y * EYE_AT.y);
     for (let e = 0; e < 2; e++) {
       const x = (e === 0 ? -1 : 1) * EYE_AT.dx;
@@ -913,9 +1015,10 @@ export class Swarm {
             d.cy + ((out[1] as number) * pl.scale + pl.oy) * R + Math.cos(t * 2.3 + ph) * wob;
           return;
         }
-        if (s === "failed") {
-          out[0] = d.cx + f32(d.aside, i * 2) * R;
-          out[1] = d.cy + f32(d.aside, i * 2 + 1) * R;
+        if (s === "failed" && i % 9 === 0) {
+          // Crumbs that fell off, lying on the floor.
+          out[0] = d.cx + f32(d.aside, i * 2) * R * 1.1;
+          out[1] = d.cy + (1.02 + 0.08 * f32(d.aside, i * 2 + 1)) * R;
           d.pz[i] = f32(d.shade, i) - 1;
           return;
         }
@@ -966,20 +1069,25 @@ export class Swarm {
       case EYE: {
         const e = d.eyes;
         const side = (e.part[slot] ?? 1) === 1 ? -1 : 1;
-        if (s === "failed") {
-          // Small crosses on the heap.
-          const per = e.n / 2;
-          const k = slot % per;
-          const u = (k / Math.max(1, per - 1)) * 2 - 1;
-          const diag = k % 2 === 0 ? 1 : -1;
-          out[0] = d.cx + (side * 0.32 + u * 0.12) * R;
-          out[1] = d.cy + (0.55 + u * 0.12 * diag) * R;
-          d.pz[i] = 1;
-          return;
-        }
         let ex = f32(e.x, slot) * f.eyeWide;
         let ey = f32(e.y, slot) * f.eyeOpen * f.eyeWide;
-        if (f.eyeOpen < 0.3) ey += 0.03 - Math.abs(ex) * 0.9; // closed: a sleepy arc
+        if (s === "failed" || f.eyeHappy) {
+          // Failed: X X (each eye's points split over its two diagonals). Happy: ^ ^ (an upward arc).
+          const per = e.n / 2;
+          const k = slot % per;
+          if (s === "failed") {
+            const half = Math.ceil(per / 2);
+            const first = k < half;
+            const kk = first ? k : k - half;
+            const u = (kk / Math.max(1, (first ? half : per - half) - 1)) * 2 - 1;
+            ex = u * 0.15;
+            ey = u * 0.15 * (first ? 1 : -1);
+          } else {
+            const u = (k / Math.max(1, per - 1)) * 2 - 1;
+            ex = u * 0.15;
+            ey = 0.05 - 0.13 * (1 - u * u);
+          }
+        } else if (f.eyeOpen < 0.3) ey += 0.03 - Math.abs(ex) * 0.9; // closed: a sleepy arc
         if (f.eyesHidden) {
           ex *= 0.2;
           ey *= 0.2;
@@ -1005,29 +1113,84 @@ export class Swarm {
       case COURIER: {
         const fl = d.flights[Math.floor(slot / COURIERS_PER_FLIGHT)];
         const to = fl ? this.dots.get(fl.to) : undefined;
+        d.gv[i] = 0;
         if (!fl || !to) {
           out[0] = d.cx;
           out[1] = d.cy;
-          d.pz[i] = -9; // parked inside the body, hidden
           return;
         }
         const k = slot % COURIERS_PER_FLIGHT;
-        const p = clamp((fl.t - k * 0.035) / FLIGHT_S, 0, 1);
-        const e = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
-        const ax = d.cx;
-        const ay = d.cy - R * 0.6;
-        const bx = to.cx;
-        const by = to.cy - to.R * 0.4;
-        const mx = (ax + bx) / 2 + (by - ay) * 0.25 * fl.bend;
-        const my = (ay + by) / 2 - Math.abs(bx - ax) * 0.25 - R;
-        const q = 1 - e;
-        const swirl = Math.sin(e * Math.PI) * R * 0.2;
-        out[0] = q * q * ax + 2 * q * e * mx + e * e * bx + Math.cos(k * 1.7 + t * 9) * swirl;
-        out[1] = q * q * ay + 2 * q * e * my + e * e * by + Math.sin(k * 1.7 + t * 9) * swirl;
-        d.pz[i] = p <= 0 || p >= 1 ? -9 : 1;
+        const p = clamp(fl.t / FLIGHT_S, 0, 1);
+        if (k < PLANE) {
+          if (fl.t < FLIGHT_S) {
+            // The paper plane, turned along its path, banking a little.
+            const tan = this.flightPoint(d, to, fl, easeInOut(p), out);
+            const pt = PLANE_PTS[k] ?? [0, 0];
+            const bank = 1 + 0.25 * Math.sin(t * 14);
+            const sz = R * 0.62;
+            const lx = pt[0] * sz;
+            const ly = pt[1] * sz * bank;
+            const c = Math.cos(tan);
+            const sn = Math.sin(tan);
+            out[0] = (out[0] as number) + lx * c - ly * sn;
+            out[1] = (out[1] as number) + lx * sn + ly * c;
+            d.gv[i] = fl.t > 0 ? 1 : 0;
+          } else {
+            // Landed: it bursts into a ring round the receiver's head and fades.
+            const q = clamp((fl.t - FLIGHT_S) / LAND_S, 0, 1);
+            const a = (k / PLANE) * Math.PI * 2 + q * 1.2;
+            const rad = (0.55 + 1.25 * ease(q)) * to.R;
+            out[0] = to.cx + Math.cos(a) * rad;
+            out[1] = to.cy - 0.1 * to.R + Math.sin(a) * rad * 0.8;
+            d.gv[i] = 1 - q;
+          }
+          return;
+        }
+        // The dotted trail: dots drop where the plane passed and fade from the start.
+        const j = k - PLANE;
+        const u = (j + 1) / (TRAIL + 1);
+        this.flightPoint(d, to, fl, easeInOut(u), out);
+        d.gv[i] = p >= u ? clamp(1 - (fl.t - u * FLIGHT_S) / 0.55, 0, 1) : 0;
         return;
       }
     }
+  }
+
+  /** A point on a message's arc at eased progress `e` (into `out`); returns the path's heading (radians). */
+  private flightPoint(d: DotRt, to: DotRt, fl: Flight, e: number, out: Float32Array): number {
+    const ax = d.cx;
+    const ay = d.cy - d.R * 0.6;
+    const bx = to.cx;
+    const by = to.cy - to.R * 0.5;
+    const mx = (ax + bx) / 2 + (by - ay) * 0.25 * fl.bend;
+    const my = (ay + by) / 2 - Math.abs(bx - ax) * 0.28 - d.R;
+    const q = 1 - e;
+    out[0] = q * q * ax + 2 * q * e * mx + e * e * bx;
+    out[1] = q * q * ay + 2 * q * e * my + e * e * by;
+    return Math.atan2(2 * q * (my - ay) + 2 * e * (by - my), 2 * q * (mx - ax) + 2 * e * (bx - mx));
+  }
+
+  /** Where `d` looks because of a message: its own plane just tossed, or one flying in to it. */
+  private flightLook(d: DotRt): Float32Array | null {
+    const out = this.look;
+    for (const fl of d.flights)
+      if (fl.t < 0.3) {
+        const to = this.dots.get(fl.to);
+        if (to) {
+          out[0] = to.cx;
+          out[1] = to.cy;
+          return out;
+        }
+      }
+    for (const o of this.dots.values()) {
+      if (o === d) continue;
+      for (const fl of o.flights)
+        if (fl.to === d.input.id && fl.t < FLIGHT_S) {
+          this.flightPoint(o, d, fl, easeInOut(clamp(fl.t / FLIGHT_S, 0, 1)), out);
+          return out;
+        }
+    }
+    return null;
   }
 
   /** Copy every Dot into the output arrays, in draw order. */
@@ -1063,7 +1226,9 @@ export class Swarm {
         s === "retiring" && !this.reduced ? 1 - clamp((d.stateT - 0.35) / 0.85, 0, 1) : 1;
       const appear = s === "hatching" && !this.reduced ? clamp(d.stateT / 0.35, 0, 1) : 1;
       const lead = d.input.lead ? 3 : 0;
-      const eyesShown = !failed && !(d.glyph && !this.projector);
+      const eyesShown = !(d.glyph && !this.projector);
+      // Going home: the Dot fades as it merges into the Director.
+      const merge = d.absorbed ? 0 : d.home ? Math.min(1, d.absorbK * 1.6) : 1;
       for (let i = 0; i < d.n; i++, o++) {
         const kd = d.kind[i];
         const z = f32(d.pz, i);
@@ -1085,9 +1250,11 @@ export class Swarm {
           size *= 1.12;
           a = z < 0 ? 0 : 1;
         } else if (kd === COURIER) {
-          size *= 1.15;
-          a = z < -1 ? 0 : 1;
-          bright = 1.15;
+          const trail = (d.slot[i] ?? 0) % COURIERS_PER_FLIGHT >= PLANE;
+          size *= trail ? 0.85 : 1.2;
+          grain = 0;
+          a = f32(d.gv, i);
+          bright = trail ? 1 : 1.2;
         } else {
           const depth = clamp((z + 1) / 2, 0, 1);
           size *= 0.72 + 0.42 * depth;
@@ -1139,7 +1306,7 @@ export class Swarm {
         this.color[o * 3 + 1] = Math.min(1, g * bright);
         this.color[o * 3 + 2] = Math.min(1, b * bright);
         this.size[o] = size;
-        this.alpha[o] = a * fade * appear;
+        this.alpha[o] = a * fade * appear * merge;
         this.grain[o] = grain;
       }
     }

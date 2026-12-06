@@ -285,8 +285,70 @@ describe("swarm", () => {
       ),
     );
     s.step(16);
-    // Dust (the default, the heaviest choice) stays under 14k particles for a crew of 20; the lighter choices less.
+    // Dust (the default, the heaviest choice) stays under 15k particles for a crew of 20 (≈ 1k of them are parked
+    // message couriers, drawn at size 0); the lighter choices use fewer.
     expect(s.style).toBe(SWARM_STYLES.dust);
-    expect(s.count).toBeLessThan(14_000);
+    expect(s.count).toBeLessThan(15_000);
+  });
+
+  it("done: happy, then flies home into the Director, merges and settles", () => {
+    const s = new Swarm();
+    s.sync([dot({ id: "dir", type: "director", x: 100 }), dot({ id: "a", x: 500 })]);
+    run(s, 400);
+    s.sync([dot({ id: "dir", type: "director", x: 100 }), dot({ id: "a", x: 500, state: "done" })]);
+    run(s, 800);
+    expect(s.settled("a")).toBe(false);
+    expect(s.centre("a")?.x).toBeCloseTo(500, 0); // still happy where it was
+    run(s, 3200);
+    expect(s.settled("a")).toBe(true);
+    expect(Math.abs((s.centre("a")?.x ?? 0) - 100)).toBeLessThan(40); // it went home
+    expect(visible(s).filter(([x]) => x > 300).length).toBe(0);
+  });
+
+  it("done with no Director on stage settles after its happy moment", () => {
+    const s = new Swarm();
+    s.sync([dot({ state: "done" })]);
+    run(s, 2200);
+    expect(s.settled("a")).toBe(true);
+  });
+
+  it("failed: a deflated Dot with X X eyes (eye points on two crossing diagonals)", () => {
+    const s = new Swarm(SWARM_STYLES.grain);
+    s.sync([dot({ state: "failed", gaze: { x: 0, y: 0 } })]);
+    run(s, 2500);
+    // The body sinks: its visible mass sits lower than an idle Dot's.
+    const meanY = (pts: [number, number, number][]) =>
+      pts.reduce((a, [, y]) => a + y, 0) / Math.max(1, pts.length);
+    const idle = new Swarm(SWARM_STYLES.grain);
+    idle.sync([dot({ gaze: { x: 0, y: 0 } })]);
+    run(idle, 2500);
+    expect(meanY(visible(s))).toBeGreaterThan(meanY(visible(idle)) + 2);
+  });
+
+  it("a hatching Dot streams out of the Director", () => {
+    const s = new Swarm();
+    s.sync([dot({ id: "dir", type: "director", x: 100 })]);
+    run(s, 300);
+    s.sync([
+      dot({ id: "dir", type: "director", x: 100 }),
+      dot({ id: "a", x: 500, state: "hatching" }),
+    ]);
+    s.step(16);
+    // Right after hatching starts, the new Dot's particles are still near the Director, not at x = 500.
+    expect(visible(s).filter(([x]) => x > 400).length).toBe(0);
+    run(s, 1500);
+    expect(visible(s).filter(([x]) => x > 450).length).toBeGreaterThan(100);
+  });
+
+  it("a message is a paper plane with a dotted trail that fades", () => {
+    const s = new Swarm();
+    s.sync([dot(), dot({ id: "b", x: 700 })]);
+    run(s, 300);
+    const base = visible(s).length;
+    s.send("a", "b");
+    run(s, 480); // mid-flight: plane plus the trail behind it
+    expect(visible(s).length).toBeGreaterThan(base + 7);
+    run(s, 1200);
+    expect(visible(s).length).toBe(base);
   });
 });

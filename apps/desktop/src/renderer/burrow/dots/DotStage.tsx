@@ -39,7 +39,8 @@ export interface DotStageProps {
   /** Particle look. Default: the user's Dots setting (Settings > General; dust unless changed). */
   look?: SwarmStyle;
   onActivate?: (id: string) => void;
-  /** A hatching Dot has assembled, or a retiring one has scattered. */
+  /** A hatching Dot has assembled, a retiring one has scattered, or a done one has flown home into the Director
+   *  (the caller then removes retired and done Dots). */
   onSettled?: (id: string) => void;
   className?: string;
   style?: CSSProperties;
@@ -129,7 +130,7 @@ export const DotStage = forwardRef<DotStageHandle, DotStageProps>(function DotSt
           btn.style.height = `${2 * r}px`;
           btn.style.transform = `translate3d(${Math.round(c.x - r)}px, ${Math.round(c.y - r)}px, 0)`;
         }
-        if (d.state === "hatching" || d.state === "retiring") {
+        if (d.state === "hatching" || d.state === "retiring" || d.state === "done") {
           const key = `${d.id}:${d.state}`;
           if (!settledSeen.has(key) && swarm.settled(d.id)) {
             settledSeen.add(key);

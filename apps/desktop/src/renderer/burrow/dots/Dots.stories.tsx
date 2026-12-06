@@ -492,3 +492,135 @@ function WorkToggleScene({ args }: { args: Args }) {
     </div>
   );
 }
+
+const CREW: BotType[] = ["coder", "artist", "sound", "builder"];
+
+/**
+ * A crew's life on a 12 s loop: the Director hatches four Dots (they stream out of it), hands each its work by
+ * paper plane, they message each other while working, three finish (happy, then home into the Director) and one
+ * fails (X X eyes) and retires. Then it starts over.
+ */
+export const Lifecycle: Story = {
+  render: (a) => <LifecycleScene args={a} />,
+};
+function LifecycleScene({ args }: { args: Args }) {
+  const stage = useRef<DotStageHandle>(null);
+  const [cycle, setCycle] = useState(0);
+  const [states, setStates] = useState<Record<string, DotState>>({});
+  const [gone, setGone] = useState<Set<string>>(new Set());
+  const ids = useMemo(() => CREW.map((_, i) => `l${cycle}-${i}`), [cycle]);
+  useEffect(() => {
+    const at = (ms: number, f: () => void) => window.setTimeout(f, ms);
+    const set = (id: string, s: DotState) => setStates((m) => ({ ...m, [id]: s }));
+    const send = (a: string, b: string) => stage.current?.send(a, b);
+    const timers = [
+      ...ids.map((id, i) => at(150 * i, () => set(id, "hatching"))),
+      ...ids.map((id, i) =>
+        at(1800 + 320 * i, () => {
+          send("l-dir", id);
+          at(620, () => set(id, "working"));
+        }),
+      ),
+      at(4300, () => send(ids[0] ?? "", ids[1] ?? "")),
+      at(5000, () => send(ids[2] ?? "", ids[3] ?? "")),
+      at(5600, () => send(ids[1] ?? "", ids[0] ?? "")),
+      at(6200, () => send(ids[3] ?? "", "l-dir")),
+      ...ids.slice(0, 3).map((id, i) => at(7200 + 450 * i, () => set(id, "done"))),
+      at(7600, () => set(ids[3] ?? "", "failed")),
+      at(10400, () => set(ids[3] ?? "", "retiring")),
+      at(12500, () => setCycle((c) => c + 1)),
+    ];
+    return () => {
+      for (const t of timers) window.clearTimeout(t);
+    };
+  }, [ids]);
+  const dots: StageDot[] = useMemo(
+    () => [
+      {
+        id: "l-dir",
+        type: "director",
+        variant: 0,
+        state: "idle",
+        name: "Marlo Threadwell",
+        x: 150,
+        y: 250,
+      },
+      ...ids.flatMap((id, i): StageDot[] => {
+        const state = states[id];
+        if (!state || gone.has(id)) return [];
+        const type = CREW[i] ?? "coder";
+        return [
+          { id, type, variant: 0, state, name: NAMES[type] ?? type, x: 400 + i * 150, y: 250 },
+        ];
+      }),
+    ],
+    [ids, states, gone],
+  );
+  return (
+    <div style={{ ...page, width: 1000, height: 360 }}>
+      <DotStage
+        ref={stage}
+        dots={dots}
+        look={styleOf(args)}
+        style={{ position: "absolute", inset: 0 }}
+        onSettled={(id) => {
+          const s = states[id];
+          if (s === "hatching") setStates((m) => ({ ...m, [id]: "idle" }));
+          if (s === "done" || s === "retiring") setGone((g) => new Set(g).add(id));
+        }}
+      />
+    </div>
+  );
+}
+
+const MSG_TYPES: BotType[] = ["director", "designer", "coder", "tester", "critic"];
+
+/** Five Dots passing messages: paper planes on dotted trails, watched by sender and receiver, a ring on landing. */
+export const Messages: Story = {
+  render: (a) => <MessagesScene args={a} />,
+};
+function MessagesScene({ args }: { args: Args }) {
+  const stage = useRef<DotStageHandle>(null);
+  const dots: StageDot[] = useMemo(
+    () =>
+      MSG_TYPES.map((type, i) => {
+        const a = (i / MSG_TYPES.length) * Math.PI * 2 - Math.PI / 2;
+        return {
+          id: `m-${i}`,
+          type,
+          variant: 0,
+          state: (i === 2 ? "working" : "idle") as DotState,
+          name: NAMES[type] ?? type,
+          x: 420 + Math.cos(a) * 260,
+          y: 250 + Math.sin(a) * 150,
+        };
+      }),
+    [],
+  );
+  useEffect(() => {
+    let k = 0;
+    const pairs = [
+      [0, 2],
+      [2, 3],
+      [3, 4],
+      [4, 0],
+      [1, 2],
+      [0, 1],
+    ] as const;
+    const t = window.setInterval(() => {
+      const [a, b] = pairs[k++ % pairs.length] ?? [0, 1];
+      stage.current?.send(`m-${a}`, `m-${b}`);
+    }, 900);
+    return () => window.clearInterval(t);
+  }, []);
+  return (
+    <div style={{ ...page, width: 840, height: 470 }}>
+      <DotStage
+        ref={stage}
+        dots={dots}
+        look={styleOf(args)}
+        style={{ position: "absolute", inset: 0 }}
+      />
+    </div>
+  );
+}
