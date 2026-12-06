@@ -375,7 +375,13 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     if (a.t === "build.finish") {
       const bp = Blueprint.safeParse(current().slots.blueprint?.value);
       const gameId = bp.success ? bp.data.meta.id : current().buildId;
-      emit({ type: "build.completed", gameId, ...(bp.success ? { blueprint: bp.data } : {}) });
+      emit({
+        type: "build.completed",
+        gameId,
+        ...(bp.success ? { blueprint: bp.data } : {}),
+        title: a.title.slice(0, 120),
+        pitch: a.pitch.slice(0, 600),
+      });
       result = { status: "finished", gameId, title: a.title, pitch: a.pitch };
     } else {
       result = { status: canceled ? "canceled" : "failed", reason: a.reason };

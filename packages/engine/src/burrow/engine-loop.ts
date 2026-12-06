@@ -105,12 +105,6 @@ const isAbort = (e: unknown): boolean =>
 const errorKind = (e: unknown): unknown =>
   typeof e === "object" && e !== null ? (e as { kind?: unknown }).kind : undefined;
 
-const resetsAtOf = (e: unknown): number | undefined => {
-  const r =
-    typeof e === "object" && e !== null ? (e as { resetsAt?: unknown }).resetsAt : undefined;
-  return typeof r === "number" ? r : undefined;
-};
-
 /** The `gate.result inspector` an Inspector completion implies, at the version its run read. */
 function inspectorGate(wb: Workbench, id: OrderId, atVersion: number): BurrowAction {
   const entry = wb.slots.report;
@@ -407,12 +401,12 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         const wb = host.wb();
         let resumesAt: number | undefined;
         if (d.reason === "quota") {
-          // The error's own `resetsAt` (CLI epoch seconds): `d.resumesAt` is already in ms, which
-          // `onRateEvent`'s seconds-or-ms heuristic would misread for small clock values.
-          const reset = resetsAtOf(error) ?? d.resumesAt;
           const r = onRateEvent(
             quota ?? initialQuota(cap(wb)),
-            { status: "rejected", ...(reset !== undefined ? { resetsAt: reset } : {}) },
+            {
+              status: "rejected",
+              ...(d.resumesAt !== undefined ? { resetsAtMs: d.resumesAt } : {}),
+            },
             now,
             cap(wb),
           );

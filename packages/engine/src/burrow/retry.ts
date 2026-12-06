@@ -41,9 +41,13 @@ export function backoffMs(attempt: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** (n - 1), BACKOFF_CAP_MS);
 }
 
-/** What `ProviderError.resetsAt` is: epoch seconds (the CLI's `resetsAt`). `resumesAt` is epoch ms. */
-function toResumesAtMs(resetsAt: number): number {
-  return resetsAt < 1e12 ? resetsAt * 1000 : resetsAt;
+/**
+ * The one seconds→ms conversion in the Burrow: `ProviderError.resetsAt` is epoch SECONDS (the
+ * CLI's `rate_limit_info.resetsAt`, kept as-is for the contract and the desktop). Everything
+ * downstream (`resumesAt`, quota, timers) is epoch milliseconds.
+ */
+function toResumesAtMs(resetsAtSeconds: number): number {
+  return resetsAtSeconds * 1000;
 }
 
 interface ErrorLike {

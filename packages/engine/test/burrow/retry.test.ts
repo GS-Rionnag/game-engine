@@ -100,6 +100,11 @@ describe("classify: pauses", () => {
     expect(d).toEqual({ action: "pause", reason: "quota", resumesAt: 1796507400 * 1000 });
   });
 
+  it("converts a real epoch-seconds reset to ms exactly once", () => {
+    const d = classify(new ProviderError("rate-limited", "limit", undefined, 60), 1);
+    expect(d).toEqual({ action: "pause", reason: "quota", resumesAt: 60_000 });
+  });
+
   it("leaves resumesAt out when the error carries none", () => {
     const d = classify(new ProviderError("rate-limited", "limit"), 1);
     expect(d).toEqual({ action: "pause", reason: "quota" });

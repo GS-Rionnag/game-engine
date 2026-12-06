@@ -50,6 +50,7 @@ const samples = [
   },
   { type: "usage.updated", status: "allowed" },
   { type: "build.completed", gameId: "g1" },
+  { type: "build.completed", gameId: "g1", title: "Moon Hop", pitch: "Hop across the moon." },
   { type: "build.failed", reason: "cancelled" },
   { type: "build.failed", reason: "engine-crashed" },
   {

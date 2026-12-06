@@ -165,6 +165,8 @@ export const EngineEvent = z.discriminatedUnion("type", [
     type: z.literal("build.completed"),
     gameId: z.string(),
     blueprint: Blueprint.optional(),
+    title: z.string().max(120).optional(),
+    pitch: z.string().max(600).optional(),
   }),
   z.object({
     ...base,

@@ -334,7 +334,12 @@ describe("createBurrowEngine", () => {
     // Events: stamped, contiguous seq from 0, the completion last.
     expect(h.events.map((e) => e.seq)).toEqual(h.events.map((_, i) => i));
     expect(h.events.every((e) => e.buildId === "b-1")).toBe(true);
+    expect(h.events.at(-1)).toMatchObject({
+      type: "build.completed",
 
+      title: "The Moth Warden",
+      pitch: "Who dimmed the lantern on the old bridge?",
+    });
 
     // The journal folds to the engine's final state; order and build boundaries were fsynced.
     expect(fold(h.records)).toEqual(wb);

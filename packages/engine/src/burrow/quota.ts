@@ -20,8 +20,6 @@ export const QUOTA_MAX_WAIT_MS = 24 * 3_600_000;
 const QUOTA_MAX_WAITS = 2;
 /** Pause length when a rejection names no reset time. */
 const UNKNOWN_RESET_PAUSE_MS = 5 * 60_000;
-/** Timestamps below this are epoch seconds (the CLI's unit), at or above it epoch milliseconds. */
-const SECONDS_BELOW = 1e11;
 
 export interface QuotaState {
   /** Max orders running at once the quota allows: 1 … cap. */
@@ -36,12 +34,12 @@ export interface QuotaState {
  * What the engine reads off one `rate_limit_event`: `utilization` is the highest of
  * `rate_limit_info.unifiedWindows.*.utilization`; `status` is `rate_limit_info.status`
  * ("allowed", "allowed_warning", "rejected", …); `resetsAt` is the matching window's reset time,
- * epoch seconds as the CLI sends it (epoch milliseconds are accepted too).
+ * as epoch MILLISECONDS (the CLI's seconds are converted once, in `retry.classify`).
  */
 export interface RateEvent {
   utilization?: number;
   status: string;
-  resetsAt?: number;
+  resetsAtMs?: number;
 }
 
 export interface RateOutcome {
@@ -57,8 +55,6 @@ export function initialQuota(cap: number): QuotaState {
   return { throttle: Math.max(1, cap), cleanSince: 0, waits: 0 };
 }
 
-const toMs = (t: number): number => (t < SECONDS_BELOW ? t * 1000 : t);
-
 function halve(q: QuotaState, cap: number, cleanSince: number): QuotaState {
   const current = Math.min(q.throttle, Math.max(1, cap));
   return { ...q, throttle: Math.max(1, Math.floor(current / 2)), cleanSince };
@@ -67,7 +63,7 @@ function halve(q: QuotaState, cap: number, cleanSince: number): QuotaState {
 /** Apply one rate-limit reading. */
 export function onRateEvent(q: QuotaState, e: RateEvent, now: number, cap: number): RateOutcome {
   if (e.status === "rejected") {
-    const resetMs = e.resetsAt === undefined ? now + UNKNOWN_RESET_PAUSE_MS : toMs(e.resetsAt);
+    const resetMs = e.resetsAtMs === undefined ? now + UNKNOWN_RESET_PAUSE_MS : e.resetsAtMs;
     if (resetMs - now > QUOTA_MAX_WAIT_MS) {
       return {
         q,

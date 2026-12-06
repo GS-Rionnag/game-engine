@@ -72,15 +72,15 @@ describe("AIMD", () => {
 });
 
 describe("rejected", () => {
-  const rejected = (resetsAt?: number) => ({
+  const rejected = (resetsAtMs?: number) => ({
     status: "rejected",
     utilization: 1,
-    ...(resetsAt === undefined ? {} : { resetsAt }),
+    ...(resetsAtMs === undefined ? {} : { resetsAtMs }),
   });
 
-  it("pauses until resetsAt (epoch seconds from the CLI) and counts a wait", () => {
+  it("pauses until resetsAtMs and counts a wait", () => {
     const resetMs = T0 + 40 * MIN;
-    const r = onRateEvent(initialQuota(CAP), rejected(resetMs / 1000), T0, CAP);
+    const r = onRateEvent(initialQuota(CAP), rejected(resetMs), T0, CAP);
     expect(r.fail).toBeUndefined();
     expect(r.pauseUntil).toBe(resetMs);
     expect(r.q.waits).toBe(1);
@@ -88,18 +88,14 @@ describe("rejected", () => {
     expect(r.q).toMatchObject({ throttle: 4, cleanSince: resetMs });
   });
 
-  it("also takes epoch milliseconds", () => {
-    const resetMs = T0 + 10 * MIN;
-    expect(onRateEvent(initialQuota(CAP), rejected(resetMs), T0, CAP).pauseUntil).toBe(resetMs);
+  it("a real epoch-ms reset (not a small clock) pauses exactly that long", () => {
+    const now = 1_796_500_000_000;
+    const r = onRateEvent(initialQuota(CAP), rejected(now + 60_000), now, CAP);
+    expect(r.pauseUntil).toBe(now + 60_000);
   });
 
   it("does not halve when the rejection carries no high utilization", () => {
-    const r = onRateEvent(
-      initialQuota(CAP),
-      { status: "rejected", resetsAt: (T0 + MIN) / 1000 },
-      T0,
-      CAP,
-    );
+    const r = onRateEvent(initialQuota(CAP), { status: "rejected", resetsAtMs: T0 + MIN }, T0, CAP);
     expect(r.q.throttle).toBe(CAP);
     expect(r.pauseUntil).toBe(T0 + MIN);
   });
@@ -107,27 +103,22 @@ describe("rejected", () => {
   it("allows two waits and fails the third", () => {
     let q = initialQuota(CAP);
     for (let i = 1; i <= 2; i++) {
-      const r = onRateEvent(q, rejected((T0 + i * 30 * MIN) / 1000), T0 + i * 30 * MIN - MIN, CAP);
+      const r = onRateEvent(q, rejected(T0 + i * 30 * MIN), T0 + i * 30 * MIN - MIN, CAP);
       expect(r.fail).toBeUndefined();
       expect(r.q.waits).toBe(i);
       q = r.q;
     }
-    const third = onRateEvent(q, rejected((T0 + 200 * MIN) / 1000), T0 + 100 * MIN, CAP);
+    const third = onRateEvent(q, rejected(T0 + 200 * MIN), T0 + 100 * MIN, CAP);
     expect(third.fail).toMatch(/usage limit/i);
     expect(third.pauseUntil).toBeUndefined();
   });
 
   it("fails when the reset is more than 24 h away, passes at exactly 24 h", () => {
-    const far = onRateEvent(
-      initialQuota(CAP),
-      rejected((T0 + QUOTA_MAX_WAIT_MS + 1000) / 1000),
-      T0,
-      CAP,
-    );
+    const far = onRateEvent(initialQuota(CAP), rejected(T0 + QUOTA_MAX_WAIT_MS + 1000), T0, CAP);
     expect(far.fail).toMatch(/more than a day/i);
     expect(far.pauseUntil).toBeUndefined();
     expect(far.q.waits).toBe(0);
-    const edge = onRateEvent(initialQuota(CAP), rejected((T0 + QUOTA_MAX_WAIT_MS) / 1000), T0, CAP);
+    const edge = onRateEvent(initialQuota(CAP), rejected(T0 + QUOTA_MAX_WAIT_MS), T0, CAP);
     expect(edge.fail).toBeUndefined();
     expect(edge.pauseUntil).toBe(T0 + QUOTA_MAX_WAIT_MS);
   });
@@ -139,7 +130,7 @@ describe("rejected", () => {
   });
 
   it("a reset already in the past pauses no further than now", () => {
-    const r = onRateEvent(initialQuota(CAP), rejected((T0 - 5000) / 1000), T0, CAP);
+    const r = onRateEvent(initialQuota(CAP), rejected(T0 - 5000), T0, CAP);
     expect(r.pauseUntil).toBe(T0);
   });
 });
