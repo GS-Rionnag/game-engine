@@ -15,10 +15,16 @@
  *  - renderer lane full → "renderer"
  *  - same-prefix hold → internal reason "prefix", reported as "dependency": the order waits on the
  *    leader's first stream event (a prompt-cache dependency), not on a write slot.
+ *
+ * Studio (`config.studio`, WO12.B3b): a queued order whose dependencies are done is first resolved with
+ * `checkWrites` (the shared `resolveOrderWrites`): refused → `Schedule.refused` (the engine fails it once; never
+ * admitted, never a wait); its globs overlapping a held lease, or one taken earlier in this call → "scope"; else
+ * admitted. So `order.admit` never sees an order it would throw on. Mystery builds take the slot path unchanged.
  */
 import {
   type BotType,
   type OrderId,
+  type PathGlob,
   PER_TYPE_RUNNING_CAPS,
   type Slot,
   TERMINAL_ORDER_STATES,
@@ -32,7 +38,8 @@ import {
   SAME_PREFIX_HOLD_MS,
   SPAWN_STAGGER_MS,
 } from "./constants";
-import type { OrderRecord, ResourceSnapshot, Workbench } from "./types";
+import { canAcquire, resolveOrderWrites } from "./paths-leases";
+import type { OrderRecord, PathLease, PathLeases, ResourceSnapshot, Workbench } from "./types";
 
 /** Orders that may run in the renderer lane (critics: render windows and play servers) at once. */
 export const RENDERER_LANE_CAP = 2;
@@ -72,6 +79,12 @@ export interface Schedule {
   start: OrderId[];
   /** Why every other queued order, and every admitted order that cannot start, is held. */
   waits: Record<OrderId, WaitReason>;
+  /**
+   * Studio only (absent when empty): queued orders whose writes `checkWrites` refuses → the reason (`code: message`).
+   * They are neither admitted nor waiting: the engine fails each once (`order.end failed`), so a refusal never throws
+   * at `order.admit` and never retries.
+   */
+  refused?: Record<OrderId, string>;
   /** The earliest time anything could change on its own (stagger end, hold expiry, pause end). */
   wakeAt?: number;
 }
@@ -218,6 +231,11 @@ export function schedule(i: SchedulerInput): Schedule {
   const ready: OrderRecord[] = [];
   /** Slots leased by orders admitted earlier in this very call. */
   const leasedNow = new Map<Slot, OrderId>();
+  /** Studio: path globs leased by orders admitted earlier in this very call. */
+  const globsNow: PathLease[] = [];
+  /** Studio: queued orders `checkWrites` refuses (see `Schedule.refused`). */
+  const refused: Record<OrderId, string> = {};
+  const studio = wb.config.studio === true;
   /** Prefix keys whose leader is being admitted/started in this call (no `prefix` entry yet). */
   const leadersNow = new Set<string>();
   const wake: number[] = [];
@@ -238,13 +256,27 @@ export function schedule(i: SchedulerInput): Schedule {
   for (const o of candidates) {
     const admitted = o.state === "admitted";
     let block: Block | undefined;
+    let wanted: readonly PathGlob[] = [];
 
     if (!admitted) {
       const deps = o.spec.dependsOn ?? [];
       if (deps.some((d) => wb.orders[d]?.state !== "completed")) block = "dependency";
-      else if (o.slot !== null) {
-        const holder = slotHeld(wb, o.slot) ?? leasedNow.get(o.slot);
-        if (holder !== undefined && holder !== o.id) block = "scope";
+      else {
+        if (studio) {
+          // `order.admit` throws on a refused or blocked order, so decide here, before anything is journaled.
+          const w = resolveOrderWrites(o, wb);
+          if (!w.ok) {
+            refused[o.id] = `${w.code}: ${w.message}`;
+            continue;
+          }
+          wanted = w.globs;
+          const taken: Partial<PathLeases> = { held: [...(wb.leases.held ?? []), ...globsNow] };
+          if (!canAcquire(taken, o.id, wanted)) block = "scope";
+        }
+        if (!block && o.slot !== null) {
+          const holder = slotHeld(wb, o.slot) ?? leasedNow.get(o.slot);
+          if (holder !== undefined && holder !== o.id) block = "scope";
+        }
       }
     }
     if (!block && prefixHeld(o)) block = "prefix";
@@ -259,6 +291,7 @@ export function schedule(i: SchedulerInput): Schedule {
       admit.push(o.id);
       add(occ, o);
       if (o.slot !== null) leasedNow.set(o.slot, o.id);
+      for (const glob of wanted) globsNow.push({ glob, order: o.id });
     }
     ready.push(o);
     if (i.prefix[o.prefixKey] === undefined) leadersNow.add(o.prefixKey);
@@ -276,5 +309,11 @@ export function schedule(i: SchedulerInput): Schedule {
     }
   }
 
-  return { admit, start, waits, ...(wake.length > 0 ? { wakeAt: Math.min(...wake) } : {}) };
+  return {
+    admit,
+    start,
+    waits,
+    ...(Object.keys(refused).length > 0 ? { refused } : {}),
+    ...(wake.length > 0 ? { wakeAt: Math.min(...wake) } : {}),
+  };
 }

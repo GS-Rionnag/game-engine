@@ -37,8 +37,20 @@
  *
  * Disagreement and scope-conflict detection use the same style of cue matching on the log; their
  * subjects are slot ids found in the text, plus dataset slugs found in any order's `refs`.
+ *
+ * Studio builds (`config.studio`, WO12.B3b): the subject of work is a project path (case-folded; owned by the
+ * order whose write lease overlaps it) or `module <id>` (owned by the order building that module), found in the
+ * text the same way slot ids are. A mystery build never reads paths or modules.
  */
-import { type BotId, BotType, type OrderId, type ThreadId } from "@ce/contracts";
+import {
+  type BotId,
+  BotType,
+  foldKey,
+  type OrderId,
+  ProjectPath,
+  type ThreadId,
+} from "@ce/contracts";
+import { heldBy, overlaps } from "./paths-leases";
 import type { LogMessage, MailNote, Workbench } from "./types";
 
 // ── Limits ──────────────────────────────────────────────────────────────────────────────────────
@@ -56,9 +68,13 @@ export const PEER_TRAFFIC_WINDOW = 40;
 
 // ── Types ───────────────────────────────────────────────────────────────────────────────────────
 
-/** What a type address is about: the slot or dataset slug whose owner is meant. */
+/** What a type address is about: the slot, project path, design module or dataset slug whose owner is meant. */
 export interface Subject {
   slot?: string;
+  /** Studio: a project path (or glob); its owner holds the lease that overlaps it. */
+  path?: string;
+  /** Studio: a design module id; its owner is the order building it. */
+  module?: string;
   slug?: string;
 }
 
@@ -152,6 +168,36 @@ function slotOwner(wb: Workbench, slot: string): BotId | null {
   return best?.botId ?? null;
 }
 
+const LIVE_ORDER: readonly string[] = ["admitted", "running", "input-required"];
+
+/** Studio: the bot whose write lease overlaps `path`, else the latest non-dead order whose writes do. */
+function pathOwner(wb: Workbench, path: string): BotId | null {
+  let best: { botId: BotId; createdSeq: number } | null = null;
+  for (const o of Object.values(wb.orders)) {
+    if (o.state === "canceled" || o.state === "rejected") continue;
+    const leased = LIVE_ORDER.includes(o.state) ? heldBy(wb.leases, o.id) : [];
+    if (leased.some((g) => overlaps(g, path))) return o.botId;
+    if (!(o.writes ?? []).some((g) => overlaps(g, path))) continue;
+    if (!best || o.createdSeq >= best.createdSeq)
+      best = { botId: o.botId, createdSeq: o.createdSeq };
+  }
+  return best?.botId ?? null;
+}
+
+/** Studio: the bot building design module `id`: a live order of it, else the latest non-dead one. */
+function moduleOwner(wb: Workbench, id: string): BotId | null {
+  let best: { botId: BotId; createdSeq: number } | null = null;
+  for (const o of Object.values(wb.orders)) {
+    if ((o.module ?? o.spec.module) !== id || o.state === "canceled" || o.state === "rejected") {
+      continue;
+    }
+    if (LIVE_ORDER.includes(o.state)) return o.botId;
+    if (!best || o.createdSeq >= best.createdSeq)
+      best = { botId: o.botId, createdSeq: o.createdSeq };
+  }
+  return best?.botId ?? null;
+}
+
 /** Bots owning a dataset slug: they hold a `<kind>/<slug>` slot or have it in an order's refs. */
 function slugOwners(wb: Workbench, slug: string): Set<BotId> {
   const out = new Set<BotId>();
@@ -193,17 +239,20 @@ export function resolveRecipient(
   }
   const live = Object.values(wb.bots).filter((b) => b.alive && b.type === type.data);
   const owners = new Set<BotId>();
-  if (subject?.slot !== undefined) {
-    const owner = slotOwner(wb, subject.slot);
-    if (owner !== null) {
-      if (!isLive(wb, owner) || wb.bots[owner]?.type !== type.data) {
-        return {
-          ok: false,
-          reason: `${subject.slot} is owned by ${owner}, not by a live ${type.data}`,
-        };
-      }
-      owners.add(owner);
+  const named: [string | undefined, BotId | null][] = [
+    [subject?.slot, subject?.slot !== undefined ? slotOwner(wb, subject.slot) : null],
+    [subject?.path, subject?.path !== undefined ? pathOwner(wb, subject.path) : null],
+    [
+      subject?.module !== undefined ? `module ${subject.module}` : undefined,
+      subject?.module !== undefined ? moduleOwner(wb, subject.module) : null,
+    ],
+  ];
+  for (const [label, owner] of named) {
+    if (label === undefined || owner === null) continue;
+    if (!isLive(wb, owner) || wb.bots[owner]?.type !== type.data) {
+      return { ok: false, reason: `${label} is owned by ${owner}, not by a live ${type.data}` };
     }
+    owners.add(owner);
   }
   if (subject?.slug !== undefined) {
     for (const id of slugOwners(wb, subject.slug)) {
@@ -311,6 +360,35 @@ function slotsIn(text: string): string[] {
   return [...new Set(text.match(SLOT_ID) ?? [])];
 }
 
+/** A project file or folder as written in prose; trailing sentence punctuation is trimmed afterwards. */
+const PATH_IN_TEXT =
+  /(?<![A-Za-z0-9_./-])(?:design\.md|game\.json|brief\.md|(?:src|assets|sounds|lore)\/[A-Za-z0-9_][A-Za-z0-9._/-]*)/gi;
+const MODULE_IN_TEXT = /\bmodule\s+([a-z0-9][a-z0-9-]*)/gi;
+
+/** Studio: the project paths (folded) and `module <id>` (of a module the design or an order names) in `text`. */
+function projectRefsIn(wb: Workbench, text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.match(PATH_IN_TEXT) ?? []) {
+    const path = m.replace(/[./-]+$/, "");
+    if (ProjectPath.safeParse(path).success) out.add(foldKey(path));
+  }
+  const known = new Set<string>(wb.design?.modules.map((d) => d.id) ?? []);
+  for (const o of Object.values(wb.orders)) {
+    const id = o.module ?? o.spec.module;
+    if (id !== undefined) known.add(id);
+  }
+  for (const m of text.matchAll(MODULE_IN_TEXT)) {
+    const id = (m[1] ?? "").toLowerCase();
+    if (known.has(id)) out.add(`module ${id}`);
+  }
+  return [...out];
+}
+
+/** What the work in `text` is about: studio paths and modules, or mystery slot ids. */
+function workRefsIn(wb: Workbench, text: string): string[] {
+  return wb.config.studio ? projectRefsIn(wb, text) : slotsIn(text);
+}
+
 function knownSlugs(wb: Workbench): Set<string> {
   const out = new Set<string>();
   for (const o of Object.values(wb.orders)) for (const r of o.spec.refs ?? []) out.add(r);
@@ -318,8 +396,8 @@ function knownSlugs(wb: Workbench): Set<string> {
 }
 
 /** Subjects a text is about: slot ids found in it, plus any known slug that appears as a word. */
-function subjectsIn(text: string, slugs: Set<string>): string[] {
-  const out = new Set(slotsIn(text));
+function subjectsIn(wb: Workbench, text: string, slugs: Set<string>): string[] {
+  const out = new Set(workRefsIn(wb, text));
   for (const slug of slugs) {
     if (new RegExp(`(?<![a-z0-9/-])${slug}(?![a-z0-9-])`, "i").test(text)) out.add(slug);
   }
@@ -356,8 +434,12 @@ class FlagBag {
   }
 }
 
-function slotHolderOtherThan(wb: Workbench, slot: string, bot: BotId): BotId | null {
-  const owner = slotOwner(wb, slot);
+function slotHolderOtherThan(wb: Workbench, ref: string, bot: BotId): BotId | null {
+  const owner = !wb.config.studio
+    ? slotOwner(wb, ref)
+    : ref.startsWith("module ")
+      ? moduleOwner(wb, ref.slice("module ".length))
+      : pathOwner(wb, ref);
   return owner !== null && owner !== bot ? owner : null;
 }
 
@@ -375,19 +457,19 @@ function detect(wb: Workbench, msgs: PeerLog[]): Flag[] {
       );
     }
     if (OWN_INTENT.test(m.text)) {
-      for (const slot of slotsIn(m.text)) {
-        const other = slotHolderOtherThan(wb, slot, m.from);
+      for (const ref of workRefsIn(wb, m.text)) {
+        const other = slotHolderOtherThan(wb, ref, m.from);
         if (other !== null) {
           bag.add(
             "scope-conflict",
-            slot,
-            `${m.from} says it will change ${slot}, which belongs to ${other}`,
+            ref,
+            `${m.from} says it will change ${ref}, which belongs to ${other}`,
             m.seq,
           );
         }
       }
     }
-    for (const subject of subjectsIn(m.text, slugs)) {
+    for (const subject of subjectsIn(wb, m.text, slugs)) {
       const earlier = said.get(subject) ?? [];
       if (DISAGREE.test(m.text) && earlier.some((e) => e.from !== m.from)) {
         bag.add(

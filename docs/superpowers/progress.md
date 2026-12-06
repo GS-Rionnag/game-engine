@@ -214,7 +214,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | WO10.4b Accounts cards (reject: 15 s empty-list poll → main list() waits for first run → accept) | done 1e7ac20 — check 1898; e2e 5/5 |
 | WO10.4c sign-in/out flow (reject ×2 → accept, Opus) | done 037c8a0 |
 | WO10.4d add/edit/duplicate form + rescan (reject: secret rename, arrow-key dialog, device-name ids, shared folders → fixed → accept) | done 330399f |
-| WO10.6a accounts e2e (sign-in, default, secret never leaks, managed-folder removal; review: accept, Opus) | done abbf213 — check 2304; e2e 9/9. WO10.6b hardening queued (record show/focus events and assert none; never skip settings.json or secrets/* in the leak scan; `expect.poll` for the secrets-folder removal) |
+| WO10.6a accounts e2e (sign-in, default, secret never leaks, managed-folder removal; review: accept, Opus) | done abbf213 — check 2304; e2e 9/9 |
+| WO10.6b e2e hardening (review: accept with notes → applied) | done (see git log) — no show/focus events and `expectHidden` after every test; unreadable files may be skipped only if named LOCK; `expect.poll` removal; e2e 9/9 |
 | K2 studio-kit three r187 (llms-full split; mostly TSL) | done b993e6f · K2b core three skills running |
 | Phase N design (rev. 1 → 4; three Opus reviews + one verification; design converged at rev. 2, rev. 3–4 fixed the split so every order stays green) | **frozen** — `plans/2026-12-06-m12-phase-n-contracts.md`, waves W1–W19 |
 | K1 studio-kit Phaser + PixiJS | done c37fa7c |
@@ -275,7 +276,13 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | N3 tester API v1 (accept, Opus) | done c585183 — 56 tests |
 | N4 brief contracts (reject ×2: placeholder bypasses, slug `new`, dotted TBD → fixed → accept) | done 48fe6bd |
 | A1a roles, orders, Director turn, critics (accept, Opus) | done (see git log) — check 2323 |
-| A1b events + `budget` pause · A1c IPC + settings (scope cut: no `Settings.bots`, see owner direction) | A1b in review · A1c running |
+| A1c IPC + settings (scope cut: no `Settings.bots`, see owner direction; review: accept with notes, Opus) | done (see git log) — check 2336; e2e 9/9 |
+| A1b events + `budget` pause (review: accept with notes → fix: `AssetSource` derived from Art/SoundSource, `order.queued.writes` 1–20, `design.updated.modules` ≥ 1) | done 4075e81 — check 2414; e2e 9/9. **Wave 4 complete** |
+| B0 engine types (+ `files.engine`, `importedFrom`, `budget.raise`; review: accept with notes) | done f76359e — check 2488; e2e 9/9 |
+| C1 desktop studio state (reject-lite: build staleness, stable empties → fixed) | done f60af10 — check 2536; e2e 9/9 |
+| C3 critics evidence + studio phase rail (fix: "Art & Sound" truncated) | done 6ac3e82 — check 2564; e2e 9/9. **Wave 5 complete** |
+| W6–W7: B1a file store (in review) · C2 Peek diff · B5 role reports + catalogue · B9 budgets pause + CLI pins | running |
+| Phase W+T design (rev. 1 → review: 5 must-changes → rev. 2 → verification: 3 wording fixes applied) | **frozen** bd97a5b — `plans/2026-12-06-m12-phase-wt.md`, 41 orders; first wave W0 (MCP spike), T1, W4, T16 |
 ### Phase 0c usage meter (owner request)
 - Research done (`research/2026-12-06-usage-meter.md`): CLI only — Claude `get_usage` control request, Codex
   `app-server` `account/rateLimits/read`; owner OK'd Codex CLI use for usage. U0 verification running (read-only).
@@ -295,7 +302,9 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | U3 Codex probe (reject: unsafe reset ms → fixed → accept) | done 9e0f2e1 |
 | U5 view model (reject: stale dropped → fixed → accept; owner's numbers exact) | done 60801f5 |
 | U4a host usage command (accept) | done cdfe345 |
-| U4b main usage service | running · then U4c IPC/preload + e2e smoke, U6 widget (screenshots to the owner first) |
+| U4b main usage service (review: accept with notes → focus refresh fix) | done b89e237 — check 2462 |
+| U4c IPC/preload + e2e (fix: no startup probe, forced refresh on account change, push proven) | done 988543b — check 2583; e2e 10/10 |
+| U6 widget (screenshots to the owner first) | queued for the next writer slot |
 | H1 packaged builds ignore CLI overrides (reject: accounts store needed the gated env → fixed → accept) | done b852314 |
 | K2b/K2c three-core skills | done 068eb7b · 909cf3e |
 - Combined e2e after U2b + 10.4d + U3: 5/5.
@@ -334,7 +343,25 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   build is accepted by `validate.ts` without a card, so the Director could wait forever — B4 rejects it (or reject now);
   (3) the scribe running cap stays 3 until D3 drops planner/tinker/tuner, then lower it with them; (4) nit: evidence
   `text` allows "" (doc gives only a max).
+- A1c review notes (accept) → carry-forwards for Phase R/P: `ipc.ts` ~L246 comment says "Live files" but `ProjectFile`
+  accepts `deleted: true` (fix the comment or drop the flag when the handler lands); `settings-store.ts` ~L37 logs
+  unrecognised key NAMES — inside `media` a pasted secret used as a key name would be logged (log a count instead);
+  `StudioStartBuildRequest.prompt` accepts whitespace-only (trim like `SendMessageRequest`); `ce-api.ts` ~L55
+  `setSettings: Partial<Settings>` admits `media`, which the store drops (tighten in Phase P); `utf8Bytes` duplicated
+  from brief.ts (export one).
+- Burrow spec: the amber "needs you" state now also covers budget pauses (A1b review).
+- Owner side thread "Bot style: dots" (2026-12-06): a new dots look for the bots, designed with the owner in its own
+  worktree (branch `bot-style-dots`); bots/* and crowd/* are its files until it hands off; the orchestrator reviews and
+  merges after the owner signs off.
 - U4a review carry-forwards: usage probes still running at host shutdown are abandoned (their CLIs exit on stdin close)
   — register probe children in the PID ledger when it is wired to the host; main must never request usage for the
   `discovery` pseudo-account (dedupe keys on accountId); the host should replace `unavailable.message` with fixed
   per-reason text (U4b).
+- 2026-12-06 owner: delegates no longer run at extra-high effort — every new delegate gets `effort: high`.
+- Owner side thread "Bot style: dots" moved the bots to a particle-swarm look in Three.js (its branch; merge after
+  owner sign-off and review).
+- 2026-12-06 ~22:45 UTC: the Claude Work 5-hour limit stopped W1, T1 and the T16/W6 reviews (all Opus/Sonnet high);
+  resumed in their own threads at the 5:50 pm ET reset. A T3 restart cancelled B2's verification run; re-run, green.
+- Merged since the last table update: B1a 02779c8, B5 44f947f, B9 ee50283, B1b 2a6ee80, W4 260f0fc, C2 1f7897c,
+  B8 38b64f9, B2 (see git log; three review rounds — host-only answers/import, edits persist). W0 MCP spike findings
+  31ab611. U6a usage widget: reviewed (accept) — awaiting the owner's visual sign-off before merge.

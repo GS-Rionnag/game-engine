@@ -14,7 +14,10 @@
  * finish, on mailbox flags, and after a turn that leaves nothing live (the stall counter then forces the
  * final turn). No turn starts while a question card is open: chat sent then is journaled (never taken as
  * the answer, never canceling anything) and reaches the Director with the answers. A turn is forced when
- * `checkBudgets` says `forceFinal`; a fatal budget fails the build.
+ * `checkBudgets` says `forceFinal`. No budget fails a build and time never stops one: the soft $ cap
+ * sends the Director one notice, and the hard $ cap, the order limit or the Director turn limit each
+ * journal one `crew.pause { reason: "budget" }` (no Director turn runs meanwhile) and leave the choice
+ * to the player. A "continue" lifts that limit one step (`continueStep`), so each step pauses once. The CLI versions are pinned at `build.start` (`pins.cliVersions`).
  *
  * Endings: before `build.finish` / `build.fail` is journaled, live orders are canceled and their runs
  * aborted, so the ending's event is the last one. A finish emits `build.completed` with a `gameId` the
@@ -22,7 +25,7 @@
  * the title and pitch too (the event's contract has no field for them).
  */
 import type { EngineEvent } from "@ce/contracts";
-import { checkBudgets } from "./budgets";
+import { type BudgetDecision, checkBudgets, continueStep, decideBudget } from "./budgets";
 import type { ChecksRunner } from "./checks-runner";
 import { type DatasetLookup, runDirectorTurn } from "./director";
 import { createOrderLoop } from "./engine-loop";
@@ -129,6 +132,21 @@ type Ending = Extract<BurrowAction, { t: "build.finish" | "build.fail" }>;
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** The text every soft-cap notice to the Director starts with (a resumed build finds it again). */
+const SOFT_NOTICE_TAG = "Budget notice:";
+
+/** The CLI versions frozen at start: `cliVersions.claude` falls back to the legacy `cliVersion`. */
+function freezePins(config: BurrowConfig): BurrowConfig {
+  const { pins } = config;
+  return {
+    ...config,
+    pins: {
+      ...pins,
+      cliVersions: { ...pins.cliVersions, claude: pins.cliVersions?.claude ?? pins.cliVersion },
+    },
+  };
+}
+
 export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   const { clock, config: opts = {} } = deps;
   let wb: Workbench | undefined;
@@ -142,8 +160,9 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   let ws: WakeState = WAKE_IDLE;
   let directorCtl: AbortController | undefined;
   let cancelDirectorTimer: (() => void) | undefined;
-  let cancelWallClock: (() => void) | undefined;
   let flagSeq = 0;
+  /** The soft-cap notice went to the Director. */
+  let softNoticed = false;
   let tail: Promise<void> = Promise.resolve();
   let queue: Promise<void> = Promise.resolve();
   let kickQueued = false;
@@ -256,7 +275,9 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   function maybeDirector(): void {
     const w = current();
     const now = clock.now();
-    if (!live() || w.questionCards.open || !due(ws, now)) return;
+    if (!live() || w.questionCards.open || w.crew.paused?.reason === "budget" || !due(ws, now)) {
+      return;
+    }
     ws = onTurnStart(ws, now);
     const forced = checkBudgets(w, now, startedAt).forceFinal;
     const ctl = new AbortController();
@@ -338,17 +359,33 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   function tick(): void {
     kickQueued = false;
     if (!live()) return;
-    const b = checkBudgets(current(), clock.now(), startedAt);
-    const fatal = b.exceeded.filter((x) => x.fatal);
-    if (fatal.length > 0) {
-      const reason = fatal.some((x) => x.kind === "wallClock")
-        ? "timeout"
-        : `budget exceeded: ${fatal.map((x) => x.reason).join("; ")}`;
-      void serial(() => endBuild({ t: "build.fail", reason }));
-      return;
-    }
+    applyBudget(decideBudget(current()));
     loop.pump();
     maybeDirector();
+  }
+
+  const directorId = (): string =>
+    Object.values(current().bots).find((b) => b.alive && b.type === "director")?.id ?? "director";
+
+  /** Acts on the budget decision: one notice, or one pause per limit. Never ends the build. */
+  function applyBudget(d: BudgetDecision): void {
+    if ("pause" in d) {
+      const w = current();
+      // Another pause (quota, sign-in, the player) is in force: the breach is still there afterwards.
+      if (w.crew.paused) return;
+      commit({ t: "crew.pause", reason: "budget" });
+    } else if ("notice" in d && !softNoticed) {
+      softNoticed = true;
+      commit({
+        t: "message",
+        msg: {
+          from: "engine",
+          to: directorId(),
+          kind: "heads-up",
+          text: `${SOFT_NOTICE_TAG} ${d.reason}. Aim to finish; at the hard cap the crew pauses and the player decides.`,
+        },
+      });
+    }
   }
 
   /** A tick on the next microtask (coalesced), so callers never re-enter the loop. */
@@ -364,7 +401,6 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     directorCtl?.abort();
     directorCtl = undefined;
     cancelDirectorTimer?.();
-    cancelWallClock?.();
     loop.stop();
   }
 
@@ -418,20 +454,14 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     kick,
   });
 
-  function begin(): void {
-    const left = current().config.wallClockMs - (clock.now() - startedAt);
-    cancelWallClock = clock.setTimer(Math.max(0, left), kick);
-  }
-
   // ── Public API ────────────────────────────────────────────────────────────────────────────────
 
   return {
     start(prompt, config) {
       if (wb) throw new Error("this engine already runs a build");
       const buildId = opts.newBuildId?.() ?? globalThis.crypto.randomUUID();
-      commit({ t: "build.start", buildId, prompt, config });
+      commit({ t: "build.start", buildId, prompt, config: freezePins(config) });
       startedAt = clock.now();
-      begin();
       trigger("start", 0);
       return buildId;
     },
@@ -451,6 +481,9 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
         for (const ev of out.events) emit(ev);
       }
       if (!wb) throw new Error("the journal has no build.start");
+      softNoticed = wb.messages.some(
+        (m) => m.from === "engine" && m.kind === "heads-up" && m.text.startsWith(SOFT_NOTICE_TAG),
+      );
       flagSeq = wb.seq;
       const plan = planResume(wb, records, pins ?? wb.config.pins);
       if (wb.status !== "running") {
@@ -468,7 +501,6 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
       if (paused?.reason === "quota" && paused.resumesAt !== undefined) {
         loop.armResume(paused.resumesAt);
       }
-      begin();
       trigger("resume", 0);
       return plan;
     },
@@ -498,7 +530,18 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     resumeCrew() {
       const p = wb?.crew.paused;
       if (!live() || !p || p.reason === "quota") return;
+      // A "continue" lifts the limit the pause is about by one step (journaled as a message, so
+      // replay and `validate` see it); the next step pauses once more.
+      const step = p.reason === "budget" ? continueStep(current()) : undefined;
+      if (step) {
+        commit({
+          t: "message",
+          msg: { from: "engine", to: directorId(), kind: "heads-up", text: step.text },
+        });
+      }
       commit({ t: "crew.resume" });
+      // The Director took no turn while a budget pause held it: wake it now.
+      if (p.reason === "budget") trigger("budget-resume", 0);
       kick();
     },
 

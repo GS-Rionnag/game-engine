@@ -253,3 +253,76 @@ describe("registerIpc", () => {
     expect(channels).toContain(IpcChannels.accountsPickDir);
   });
 });
+
+describe("onChanged", () => {
+  type Wiring = Awaited<ReturnType<typeof setup>>["wiring"];
+  function handlers(wiring: Wiring) {
+    const map = new Map<string, (payload: unknown) => unknown>();
+    wiring.registerIpc((channel, handler) => map.set(channel, handler));
+    return map;
+  }
+
+  it("fires with the account's id after an upsert, a remove and a sign-out", async () => {
+    const { wiring } = await setup();
+    const listener = vi.fn();
+    wiring.onChanged(listener);
+    const ipc = handlers(wiring);
+    await ipc.get(IpcChannels.accountsUpsert)?.({
+      account: {
+        id: "work",
+        driver: "claude",
+        displayName: "Work",
+        enabled: true,
+        configDir: "/cfg/work",
+        managedConfigDir: false,
+        env: [],
+      },
+    });
+    expect(listener).toHaveBeenLastCalledWith("work");
+    await ipc.get(IpcChannels.accountsSignOut)?.({ id: "work" });
+    expect(listener).toHaveBeenLastCalledWith("work");
+    await ipc.get(IpcChannels.accountsRemove)?.({ id: "work", deleteManagedDir: false });
+    expect(listener).toHaveBeenLastCalledWith("work");
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it("stays quiet for reads and for a handler that throws", async () => {
+    const { wiring } = await setup();
+    const listener = vi.fn();
+    wiring.onChanged(listener);
+    const ipc = handlers(wiring);
+    await ipc.get(IpcChannels.accountsList)?.(undefined);
+    await expect(
+      Promise.resolve().then(() => ipc.get(IpcChannels.accountsRemove)?.({ id: 5 })),
+    ).rejects.toThrow();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("fires when a sign-in finishes, and after first-run seeding", async () => {
+    const { wiring } = await setup({}, { accounts: [] });
+    const listener = vi.fn();
+    wiring.onChanged(listener);
+    wiring.sendProgress({ id: "work", state: "waiting-for-browser" });
+    expect(listener).not.toHaveBeenCalled();
+    wiring.sendProgress({ id: "work", state: "signed-in" });
+    expect(listener).toHaveBeenCalledWith("work");
+    await wiring.ensureFirstRun();
+    expect(listener).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it("stays quiet at a launch that finds accounts already there (no startup probe)", async () => {
+    const { wiring } = await setup();
+    const listener = vi.fn();
+    wiring.onChanged(listener);
+    await wiring.ensureFirstRun();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("survives a throwing listener", async () => {
+    const { wiring } = await setup();
+    wiring.onChanged(() => {
+      throw new Error("boom");
+    });
+    expect(() => wiring.sendProgress({ id: "work", state: "signed-in" })).not.toThrow();
+  });
+});

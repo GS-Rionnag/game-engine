@@ -8,6 +8,11 @@
  *
  * No timestamps, no random ids and no wall-clock values go in, so the same workbench always renders the
  * same text. Pure: no `node:*`, no timers.
+ *
+ * Studio (`config.studio`, WO12.B8): the Case section becomes a Game section of one line each for the brief, the
+ * design, the build, the proof and canon; gate freshness is judged by input key (§2.4) against the optional
+ * `keys` rather than by workbench version; the bounce table reads `failuresByWork`; and orders show their
+ * module, else their writes, where a slot stood. Mystery builds render exactly as before.
  */
 import {
   LEDGER_CAP_TOKENS,
@@ -27,6 +32,22 @@ export interface DirectorSummaryOpts {
   staticRules?: string;
   /** Token cap of the whole summary. Protected items may push `tokens` over it; `tokens` stays honest. */
   capTokens?: number;
+  /**
+   * Studio: the input keys the project has now (§2.4). A record computed for another key is marked stale; with no
+   * key given nothing is called stale. Ignored for mystery builds.
+   */
+  keys?: StudioKeys;
+}
+
+/**
+ * The current input key of each studio gate (project key → build; dist key → proof; canon key → canon, inspector).
+ * @public
+ */
+export interface StudioKeys {
+  build?: string;
+  proof?: string;
+  canon?: string;
+  inspector?: string;
 }
 
 /** A cheap token estimate: one token per four characters, rounded up. Deterministic and good enough for a cap. */
@@ -80,6 +101,16 @@ function sortedOrders(wb: Workbench): OrderRecord[] {
   );
 }
 
+/** What an order works on: its module, else its writes (a few), else its slot. */
+function workLabel(o: OrderRecord): string {
+  if (o.module !== undefined) return `module ${o.module}`;
+  if (o.writes?.length) {
+    const shown = o.writes.slice(0, 3).join(" ");
+    return o.writes.length > 3 ? `writes ${shown} +${o.writes.length - 3}` : `writes ${shown}`;
+  }
+  return o.slot ?? "-";
+}
+
 function orderFlags(o: OrderRecord): string {
   const flags: string[] = [];
   if (o.stale) flags.push("stale");
@@ -91,7 +122,7 @@ function orderFlags(o: OrderRecord): string {
 }
 
 function orderRow(o: OrderRecord): string {
-  const cols = [o.id, o.botId, o.slot ?? "-", o.state, oneLine(o.spec.task, 80)];
+  const cols = [o.id, o.botId, workLabel(o), o.state, oneLine(o.spec.task, 80)];
   const flags = orderFlags(o);
   if (flags) cols.push(flags);
   return `- ${cols.join(" | ")}`;
@@ -106,7 +137,7 @@ function orderTable(wb: Workbench, mode: "full" | "counts"): string[] {
   const lines = STATE_ORDER.filter((s) => counts.has(s)).map((s) => `- ${s}: ${counts.get(s)}`);
   for (const o of orders) {
     if (!FAILURE_STATES.has(o.state)) continue;
-    lines.push(`- ! ${o.id} ${o.state} [${o.slot ?? "-"}]${o.reason ? `: ${o.reason}` : ""}`);
+    lines.push(`- ! ${o.id} ${o.state} [${workLabel(o)}]${o.reason ? `: ${o.reason}` : ""}`);
   }
   return lines;
 }
@@ -127,15 +158,107 @@ function caseDigest(wb: Workbench, short: boolean): string {
   return parts.join(" | ");
 }
 
+// ── Studio: the game section ────────────────────────────────────────────────────────────────────
+
+/** A record computed for another key than the current one. No key on either side: unknown, so not stale. */
+const moved = (recorded: string | undefined, current: string | undefined): boolean =>
+  recorded !== undefined && current !== undefined && recorded !== current;
+
+const STALE = " — STALE (inputs changed since)";
+
+const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
+
+function briefLine(wb: Workbench, short: boolean): string {
+  const b = wb.brief;
+  if (!b || b.records.length === 0) return "brief: none yet";
+  const approved =
+    b.approved === undefined ? undefined : b.records.find((r) => r.version === b.approved);
+  const pending = b.records
+    .filter((r) => r.status === "proposed" && (!approved || r.version > approved.version))
+    .sort((x, y) => y.version - x.version)[0];
+  const parts = [
+    approved
+      ? `approved v${approved.version} "${oneLine(approved.brief.title, short ? 30 : 60)}" (engine ${approved.brief.engine.value})`
+      : "not approved yet",
+  ];
+  if (pending) parts.push(`v${pending.version} proposed by ${pending.by}, awaiting approval`);
+  return `brief: ${parts.join("; ")}`;
+}
+
+function designLine(wb: Workbench): string {
+  const d = wb.design;
+  if (!d) return "design: none yet";
+  const shown = d.modules.slice(0, 12).map((m) => `${m.id} (${m.owner})`);
+  const more = d.modules.length > 12 ? `, +${d.modules.length - 12} more` : "";
+  return `design: ${plural(d.modules.length, "module")}: ${shown.join(", ")}${more}; physics ${d.physics}`;
+}
+
+function buildLine(wb: Workbench, keys: StudioKeys | undefined): string {
+  const parts: string[] = [];
+  for (const mode of ["test", "play"] as const) {
+    const r = wb.build?.[mode];
+    if (!r) continue;
+    const detail = r.ok
+      ? `ok (${plural(r.counts.errors, "error")}, ${plural(r.counts.warnings, "warning")})`
+      : `FAILED (${plural(r.counts.errors, "error")})`;
+    parts.push(`${mode} ${detail}${moved(r.key, keys?.build) ? STALE : ""}`);
+  }
+  return `build: ${parts.length > 0 ? parts.join("; ") : "not run yet"}`;
+}
+
+function proofLine(wb: Workbench, keys: StudioKeys | undefined): string {
+  const p = wb.proof;
+  if (!p) return "proof: not run yet";
+  const stale = moved(p.key, keys?.proof) ? STALE : "";
+  if (p.passed) return `proof: passed${p.route ? ` (route ${p.route.id})` : ""}${stale}`;
+  const why =
+    p.verdict !== "won"
+      ? `tester verdict ${p.verdict}`
+      : p.control?.won
+        ? "the control run also won"
+        : p.replay && !p.replay.won
+          ? "the replay did not win"
+          : p.replay && p.replay.checkpointsMatched < p.replay.checkpointsTotal
+            ? "the replay drifted from the route"
+            : "a guard tripped";
+  return `proof: not passed (${why})${stale}`;
+}
+
+function canonLine(wb: Workbench, keys: StudioKeys | undefined): string {
+  const c = wb.canon;
+  if (!c) return "canon: not run yet";
+  const { errors, warnings } = c.report;
+  const stale = moved(c.key, keys?.canon) ? STALE : "";
+  if (errors.length + warnings.length === 0) return `canon: clean${stale}`;
+  return `canon: ${plural(errors.length, "error")}, ${plural(warnings.length, "warning")}${stale}`;
+}
+
+function gameDigest(wb: Workbench, short: boolean, keys: StudioKeys | undefined): string {
+  return [
+    briefLine(wb, short),
+    designLine(wb),
+    buildLine(wb, keys),
+    proofLine(wb, keys),
+    canonLine(wb, keys),
+  ]
+    .map((l) => `- ${l}`)
+    .join("\n");
+}
+
 /** Inspector, canon, tester and verified critic findings for the *current* version; messages verbatim. */
-function openIssues(wb: Workbench): string[] {
+function openIssues(wb: Workbench, keys: StudioKeys | undefined): string[] {
   const lines: string[] = [];
   const v = wb.version;
+  const studio = wb.config.studio === true;
+  // Mystery: a record is stale when the workbench version moved. Studio: when its input key moved (§2.4).
+  const canonStale = studio ? moved(wb.canon?.key, keys?.canon) : wb.canon?.atVersion !== v;
   if (!wb.canon) {
     lines.push("- canon: not run yet");
-  } else if (wb.canon.atVersion !== v) {
+  } else if (canonStale) {
     lines.push(
-      `- canon report is for v${wb.canon.atVersion}, workbench is at v${v}: stale, wait for a fresh run`,
+      studio
+        ? "- canon report is for other inputs than the project has now: stale, wait for a fresh run"
+        : `- canon report is for v${wb.canon.atVersion}, workbench is at v${v}: stale, wait for a fresh run`,
     );
   } else {
     const { errors, warnings } = wb.canon.report;
@@ -143,15 +266,23 @@ function openIssues(wb: Workbench): string[] {
       lines.push(`- [canon error] ${i.code} @ ${i.path} (${i.issueId}): ${i.message}`);
     for (const i of warnings)
       lines.push(`- [canon warning] ${i.code} @ ${i.path} (${i.issueId}): ${i.message}`);
-    if (errors.length + warnings.length === 0) lines.push(`- canon: clean at v${v}`);
+    if (errors.length + warnings.length === 0)
+      lines.push(studio ? "- canon: clean" : `- canon: clean at v${v}`);
   }
   const inspector = wb.gates.inspector;
-  if (inspector && inspector.atVersion === v && !inspector.passed) {
+  const inspectorStale = studio
+    ? moved(inspector?.key, keys?.inspector)
+    : inspector?.atVersion !== v;
+  if (inspector && !inspectorStale && !inspector.passed) {
     const msgs = detailLines(inspector.detail);
     if (msgs.length === 0) lines.push("- [inspector] failed without a stated reason");
     for (const m of msgs) lines.push(`- [inspector] ${m}`);
-  } else if (inspector && inspector.atVersion !== v) {
-    lines.push(`- inspector ruling is for v${inspector.atVersion}, workbench is at v${v}: stale`);
+  } else if (inspector && inspectorStale) {
+    lines.push(
+      studio
+        ? "- inspector ruling is for other inputs than the project has now: stale"
+        : `- inspector ruling is for v${inspector.atVersion}, workbench is at v${v}: stale`,
+    );
   }
   if (wb.tester && wb.tester.atVersion === v && !wb.tester.result.ok) {
     for (const r of wb.tester.result.reasons) lines.push(`- [tester] ${r}`);
@@ -164,6 +295,13 @@ function openIssues(wb: Workbench): string[] {
   return lines.length > 0 ? lines : ["(none)"];
 }
 
+/** A `failuresByWork` key (a module id, or up to 200 joined paths) in short form: the first 3 paths + "+N more". */
+function workKeyLabel(key: string): string {
+  const paths = key.split(",");
+  if (paths.length <= 3) return key;
+  return `${paths.slice(0, 3).join(",")} +${paths.length - 3} more`;
+}
+
 function budgets(wb: Workbench): string[] {
   const cfg = wb.config;
   const lines = [
@@ -174,12 +312,19 @@ function budgets(wb: Workbench): string[] {
     }`,
     `- cards: ${wb.questionCards.used}/${MAX_QUESTION_CARDS} used${wb.questionCards.open ? ", one open" : ""}`,
   ];
-  const slots = Object.keys(wb.failuresBySlot).sort();
+  // Studio counts failures per work item (a module, else the sorted writes); mystery per slot.
+  const studio = cfg.studio === true;
+  const failures = studio ? (wb.failuresByWork ?? {}) : wb.failuresBySlot;
+  const unit = studio ? "work item" : "slot";
+  const slots = Object.keys(failures).sort();
   if (slots.length > 0) {
-    lines.push(`- bounces/failures per slot (limit ${MAX_BOUNCES_PER_SLOT}):`);
-    for (const s of slots) lines.push(`  - ${s}: ${wb.failuresBySlot[s]}/${MAX_BOUNCES_PER_SLOT}`);
+    lines.push(`- bounces/failures per ${unit} (limit ${MAX_BOUNCES_PER_SLOT}):`);
+    for (const s of slots) {
+      const label = studio ? workKeyLabel(s) : s;
+      lines.push(`  - ${label}: ${failures[s]}/${MAX_BOUNCES_PER_SLOT}`);
+    }
   } else {
-    lines.push(`- bounces/failures per slot (limit ${MAX_BOUNCES_PER_SLOT}): none`);
+    lines.push(`- bounces/failures per ${unit} (limit ${MAX_BOUNCES_PER_SLOT}): none`);
   }
   if (wb.crew.paused) lines.push(`- crew paused: ${wb.crew.paused.reason}`);
   if (wb.status !== "running") lines.push(`- build status: ${wb.status}`);
@@ -192,7 +337,7 @@ interface LedgerShape {
   short: boolean;
 }
 
-function renderLedger(wb: Workbench, shape: LedgerShape): string {
+function renderLedger(wb: Workbench, shape: LedgerShape, keys: StudioKeys | undefined): string {
   const prompt = shape.short ? oneLine(wb.request.prompt, 400) : wb.request.prompt;
   const answers = wb.request.answers.map(
     (a) => `- ${a.questionId}: ${shape.short ? oneLine(a.answer, 120) : a.answer}`,
@@ -203,12 +348,13 @@ function renderLedger(wb: Workbench, shape: LedgerShape): string {
     prompt,
     "## Answers",
     ...(answers.length > 0 ? answers : ["(none)"]),
-    "## Case",
-    caseDigest(wb, shape.short),
+    ...(wb.config.studio === true
+      ? ["## Game", gameDigest(wb, shape.short, keys)]
+      : ["## Case", caseDigest(wb, shape.short)]),
     "## Orders",
     ...orderTable(wb, shape.table),
     "## Open issues",
-    ...openIssues(wb),
+    ...openIssues(wb, keys),
     "## Budgets",
     ...budgets(wb),
   ].join("\n");
@@ -295,7 +441,7 @@ function deltaItems(wb: Workbench, sinceSeq: number): DeltaItem[] {
     items.push({
       seq,
       keep: FAILURE_STATES.has(o.state),
-      text: `[#${seq}] ORDER ${o.id} ${o.state} (${o.botId}, ${o.slot ?? "-"})${detail ? `: ${detail}` : ""}${
+      text: `[#${seq}] ORDER ${o.id} ${o.state} (${o.botId}, ${workLabel(o)})${detail ? `: ${detail}` : ""}${
         flags ? ` [${flags}]` : ""
       }`,
     });
@@ -365,7 +511,7 @@ export function buildDirectorSummary(wb: Workbench, opts: DirectorSummaryOpts): 
       all.filter((i) => !gone.has(i)),
       omitted,
     );
-    const ledger = renderLedger(wb, shape);
+    const ledger = renderLedger(wb, shape, opts.keys);
     return {
       static: staticText,
       ledger,

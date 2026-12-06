@@ -1,8 +1,19 @@
 import { z } from "zod";
 import { AccountId, ClaudeAccount } from "./accounts";
+import { BRIEF_MAX_BYTES, Brief, ROUND_SIZE, StudioAnswer } from "./brief";
 import { DatasetWorld } from "./dataset";
 import { BotId, CrewSize, CriticPanel } from "./orchestrator";
-import { WorldIdSlug } from "./project";
+import { FILE_LIMITS, foldKey, ProjectPath } from "./paths";
+import {
+  AiAudioProvider,
+  FileAuthor,
+  FileEntry,
+  GameId,
+  GameJson,
+  ProjectRef,
+  Sha256,
+  WorldIdSlug,
+} from "./project";
 import { ProviderId, ProviderStatus } from "./provider";
 
 /** World ids moved to project.ts (no ipc ↔ project cycle); re-exported here for existing importers. */
@@ -30,6 +41,16 @@ export const IpcChannels = {
   accountsPickDir: "ce:accounts:pick-dir",
   accountsRescan: "ce:accounts:rescan",
   sendMessage: "ce:send-message",
+  // Studio (contract only; the handlers and preload land in later phases, in brackets):
+  answerRound: "ce:studio:answer-round", // [R]
+  approveBrief: "ce:studio:approve-brief", // [R]
+  listProjectFiles: "ce:project:list-files", // [U]
+  readProjectFile: "ce:project:read-file", // [U]
+  listGames: "ce:games:list", // [F]
+  getGame: "ce:games:get", // [F]
+  mediaSetKey: "ce:media:set-key", // [P]
+  mediaClearKey: "ce:media:clear-key", // [P]
+  mediaStatus: "ce:media:status", // [P]
 } as const;
 
 export const StartBuildRequest = z.object({
@@ -76,6 +97,12 @@ export type GetPassageResponse = z.infer<typeof GetPassageResponse>;
 export const MotionPreference = z.enum(["system", "full", "reduced"]);
 export type MotionPreference = z.infer<typeof MotionPreference>;
 
+/** The AI-audio choice. Its key lives in the secrets store (`media.<provider>`), never here. */
+export const MediaSettings = z.strictObject({
+  aiAudio: z.strictObject({ provider: AiAudioProvider, enabled: z.boolean() }).optional(),
+});
+export type MediaSettings = z.infer<typeof MediaSettings>;
+
 export const Settings = z.object({
   theme: z.enum(["system", "light", "dark"]),
   /** Additive: files written before this setting existed read as "system". */
@@ -87,6 +114,8 @@ export const Settings = z.object({
   crewSize: CrewSize.default("medium"),
   /** Additive: older files read as the full critic panel. */
   criticPanel: CriticPanel.default("full"),
+  /** Additive: older files have no AI audio. */
+  media: MediaSettings.default({}),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -103,3 +132,213 @@ export const SendMessageRequest = z.strictObject({
   botId: BotId.optional(),
 });
 export type SendMessageRequest = z.infer<typeof SendMessageRequest>;
+
+// ── studio (contract only: no handler or preload uses these yet) ───────────────
+
+const StudioBuildId = z.string().min(1).max(64);
+
+function utf8Bytes(s: string): number {
+  let n = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return n;
+}
+
+function unique<T>(xs: readonly T[]): boolean {
+  return new Set(xs).size === xs.length;
+}
+
+/**
+ * `startBuild` for the studio: `remixOf` names a game in the same world to remix. A new schema name beside the
+ * legacy `StartBuildRequest`/`StartBuildResponse`, which the current handler still uses (Phase R/F switches it).
+ */
+export const StudioStartBuildRequest = z.strictObject({
+  prompt: z.string().min(1).max(2000),
+  worldId: WorldIdSlug,
+  accountId: AccountId.optional(),
+  remixOf: GameId.optional(),
+});
+export type StudioStartBuildRequest = z.infer<typeof StudioStartBuildRequest>;
+
+export const StudioStartBuildResponse = z.strictObject({ buildId: StudioBuildId, gameId: GameId });
+export type StudioStartBuildResponse = z.infer<typeof StudioStartBuildResponse>;
+
+/** One round's answers: one per question, each question once. Fit against the cards is checked engine-side. */
+export const AnswerRoundRequest = z
+  .strictObject({
+    buildId: StudioBuildId,
+    round: z.int().min(1).max(999),
+    answers: z.array(StudioAnswer).min(ROUND_SIZE.min).max(ROUND_SIZE.max),
+  })
+  .refine((r) => unique(r.answers.map((a) => a.questionId)), {
+    path: ["answers"],
+    message: "A question is answered twice",
+  });
+export type AnswerRoundRequest = z.infer<typeof AnswerRoundRequest>;
+
+/**
+ * "Approve with edits": the changed brief fields (at least one). Every edited field is decided by the user; the list
+ * and size rules of `Brief` apply to the fields given. The engine merges them and re-checks the whole brief.
+ */
+export const BriefEdits = z
+  .strictObject(Brief.shape)
+  .partial()
+  .superRefine((e, ctx) => {
+    const entries = Object.entries(e).filter(([, v]) => v !== undefined);
+    if (entries.length === 0) {
+      ctx.addIssue({ code: "custom", path: [], message: "Edits change at least one field" });
+    }
+    for (const [field, v] of entries) {
+      if (typeof v === "object" && v !== null && "decided" in v && v.decided !== "user") {
+        ctx.addIssue({
+          code: "custom",
+          path: [field, "decided"],
+          message: "An edited field is decided by the user",
+        });
+      }
+    }
+    const lists: [string, readonly string[] | undefined][] = [
+      ["art", e.art?.value],
+      ["sound", e.sound?.value],
+      ["controls", e.controls?.value.schemes],
+      ["featured", e.featured?.value],
+    ];
+    for (const [field, list] of lists) {
+      if (list && !unique(list)) {
+        ctx.addIssue({ code: "custom", path: [field, "value"], message: "Values repeat" });
+      }
+    }
+    const sound = e.sound?.value;
+    if (sound?.includes("none") && sound.length > 1) {
+      ctx.addIssue({ code: "custom", path: ["sound", "value"], message: '"none" stands alone' });
+    }
+    if (utf8Bytes(JSON.stringify(e)) > BRIEF_MAX_BYTES) {
+      ctx.addIssue({
+        code: "custom",
+        path: [],
+        message: `Edits are at most ${BRIEF_MAX_BYTES} bytes`,
+      });
+    }
+  });
+export type BriefEdits = z.infer<typeof BriefEdits>;
+
+/** The only path to `brief.approve` (host origin). */
+export const ApproveBriefRequest = z.strictObject({
+  buildId: StudioBuildId,
+  version: z.int().min(1).max(9999),
+  edits: BriefEdits.optional(),
+});
+export type ApproveBriefRequest = z.infer<typeof ApproveBriefRequest>;
+
+/** The approved version: `version` itself, or the new version the edits produced. */
+export const ApproveBriefResponse = z.strictObject({ version: z.int().min(1).max(9999) });
+export type ApproveBriefResponse = z.infer<typeof ApproveBriefResponse>;
+
+export const ListProjectFilesRequest = ProjectRef;
+export type ListProjectFilesRequest = z.infer<typeof ListProjectFilesRequest>;
+
+export const ProjectFile = FileEntry.extend({ path: ProjectPath });
+export type ProjectFile = z.infer<typeof ProjectFile>;
+
+/** Live files of a project, each case-folded path once. */
+export const ListProjectFilesResponse = z.strictObject({
+  files: z
+    .array(ProjectFile)
+    .max(FILE_LIMITS.files)
+    .refine((fs) => unique(fs.map((f) => foldKey(f.path))), {
+      message: "A path is listed twice (case-folded)",
+    }),
+});
+export type ListProjectFilesResponse = z.infer<typeof ListProjectFilesResponse>;
+
+/**
+ * `hash` asks for that earlier version from the blob store; the host refuses it unless the journal recorded that
+ * hash for that path.
+ */
+export const ReadProjectFileRequest = z.strictObject({
+  ...ProjectRef.shape,
+  path: ProjectPath,
+  hash: Sha256.optional(),
+});
+export type ReadProjectFileRequest = z.infer<typeof ReadProjectFileRequest>;
+
+/** Who last wrote a run of lines (1-based, inclusive). */
+export const LineAuthor = z
+  .strictObject({
+    fromLine: z.int().min(1).max(1_000_000),
+    toLine: z.int().min(1).max(1_000_000),
+    by: FileAuthor,
+  })
+  .refine((a) => a.fromLine <= a.toLine, { message: "fromLine is after toLine" });
+export type LineAuthor = z.infer<typeof LineAuthor>;
+
+const Mime = z.string().regex(/^[a-z]{1,16}\/[a-z0-9][a-z0-9.+-]{0,63}$/);
+
+/** Binary files return metadata only (`bytes` is the size, like `FileEntry.bytes`), never the content. */
+export const ReadProjectFileResponse = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("text"),
+    path: ProjectPath,
+    hash: Sha256,
+    text: z
+      .string()
+      .max(FILE_LIMITS.textBytes)
+      .refine((t) => utf8Bytes(t) <= FILE_LIMITS.textBytes, {
+        message: `Text is at most ${FILE_LIMITS.textBytes} bytes`,
+      }),
+    authors: z.array(LineAuthor).max(500),
+  }),
+  z.strictObject({
+    kind: z.literal("binary"),
+    path: ProjectPath,
+    hash: Sha256,
+    mime: Mime,
+    bytes: z.int().min(0).max(FILE_LIMITS.binaryBytes),
+  }),
+]);
+export type ReadProjectFileResponse = z.infer<typeof ReadProjectFileResponse>;
+
+/** Omit `worldId` to list the games of every world. */
+export const ListGamesRequest = z.strictObject({ worldId: WorldIdSlug.optional() });
+export type ListGamesRequest = z.infer<typeof ListGamesRequest>;
+
+export const ListGamesResponse = z.strictObject({ games: z.array(GameJson).max(1000) });
+export type ListGamesResponse = z.infer<typeof ListGamesResponse>;
+
+export const GetGameRequest = ProjectRef;
+export type GetGameRequest = z.infer<typeof GetGameRequest>;
+
+export const GetGameResponse = z.strictObject({ game: GameJson });
+export type GetGameResponse = z.infer<typeof GetGameResponse>;
+
+/** Write-only: the key goes to the secrets store (`media.<provider>`) and is never read back over IPC. */
+export const MediaKeyRequest = z.strictObject({
+  provider: AiAudioProvider,
+  key: z
+    .string()
+    .min(8)
+    .max(512)
+    .regex(/^[\x21-\x7e]+$/, "A key is printable ASCII without spaces"),
+});
+export type MediaKeyRequest = z.infer<typeof MediaKeyRequest>;
+
+export const MediaClearKeyRequest = z.strictObject({ provider: AiAudioProvider });
+export type MediaClearKeyRequest = z.infer<typeof MediaClearKeyRequest>;
+
+/** Whether a provider is enabled and has a stored key; never the key itself. */
+export const MediaStatus = z.strictObject({
+  provider: AiAudioProvider,
+  enabled: z.boolean(),
+  hasKey: z.boolean(),
+});
+export type MediaStatus = z.infer<typeof MediaStatus>;
+
+export const MediaStatusResponse = z.strictObject({
+  providers: z
+    .array(MediaStatus)
+    .max(AiAudioProvider.options.length)
+    .refine((ps) => unique(ps.map((p) => p.provider)), { message: "A provider is listed twice" }),
+});
+export type MediaStatusResponse = z.infer<typeof MediaStatusResponse>;

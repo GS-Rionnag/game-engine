@@ -64,7 +64,9 @@ type CanonV2Code =
   | "name-mismatch"
   | "contradiction"
   | "unknown-relation"
-  | "unsupported";
+  | "unsupported"
+  /** Canon over strings only: the proof has no captured text (N §2.4). */
+  | "no-captured-text";
 
 export type CanonV2Issue = {
   /**
@@ -110,7 +112,7 @@ const OVERVIEW_KEYS = [
 ];
 
 /** Name, overview name and slug-derived name ("moth-warden-character" → "moth warden"). */
-function nameForms(e: DatasetEntity): string[] {
+export function nameForms(e: DatasetEntity): string[] {
   const forms = [e.name, e.slug.replace(TYPE_SUFFIX, "").replace(/-/g, " ")];
   for (const key of OVERVIEW_KEYS) {
     const name = (e.data as Record<string, { name?: unknown } | undefined>)[key]?.name;
@@ -119,7 +121,7 @@ function nameForms(e: DatasetEntity): string[] {
   return forms;
 }
 
-const nameKey = (s: string) => wordsOf(stem(s)).join(" ");
+export const nameKey = (s: string) => wordsOf(stem(s)).join(" ");
 
 function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
   const list = m.get(k);

@@ -5,6 +5,9 @@ import {
   PHASES,
   type PhaseOrder,
   phaseOf,
+  railKindOf,
+  STUDIO_PHASES,
+  studioPhaseOf,
 } from "../src/renderer/burrow/controls/phase-model";
 
 const order = (botType: BotType, slot: string | undefined, state: OrderState): PhaseOrder => ({
@@ -170,5 +173,118 @@ describe("buildPhases", () => {
     const rail = buildPhases([order("director", undefined, "running")]);
     expect(rail.phases.every((p) => p.total === 0)).toBe(true);
     expect(rail.current).toBeNull();
+  });
+});
+
+describe("the studio phase rail", () => {
+  const studio = { studio: true };
+
+  it("is the seven studio phases, in order, and never changes shape", () => {
+    expect([...STUDIO_PHASES]).toEqual([
+      "questions",
+      "brief",
+      "design",
+      "build",
+      "art-sound",
+      "check",
+      "playtest",
+    ]);
+    const rail = buildPhases([], studio);
+    expect(rail.phases.map((p) => p.label)).toEqual([
+      "Questions",
+      "Brief",
+      "Design",
+      "Build",
+      "Art & Sound",
+      "Check",
+      "Play-test",
+    ]);
+    expect(rail.current).toBeNull();
+    expect(rail.phases.every((p) => p.status === "idle" && p.total === 0)).toBe(true);
+    // Every phase explains itself in plain words.
+    for (const p of rail.phases) expect(p.gloss.length).toBeGreaterThan(8);
+  });
+
+  it("maps studio roles to phases", () => {
+    const of = (botType: BotType, slot?: string) =>
+      studioPhaseOf({ botType, ...(slot ? { slot } : {}) });
+    expect(of("archivist")).toBe("design");
+    expect(of("designer")).toBe("design");
+    expect(of("coder")).toBe("build");
+    expect(of("builder")).toBe("build");
+    expect(of("scribe")).toBe("build");
+    expect(of("artist")).toBe("art-sound");
+    expect(of("sound")).toBe("art-sound");
+    expect(of("inspector")).toBe("check");
+    expect(of("tester")).toBe("check");
+    expect(of("critic")).toBe("playtest");
+    expect(of("director")).toBeNull();
+    expect(of("director", "questions")).toBe("questions");
+    expect(of("director", "brief")).toBe("brief");
+  });
+
+  it("ignores work slots: only the role and the Director's two plan lines count", () => {
+    expect(studioPhaseOf({ botType: "scribe", slot: "dialogue/a" })).toBe("build");
+    expect(studioPhaseOf({ botType: "critic", slot: "report" })).toBe("playtest");
+  });
+
+  it("tells its story: questions open, brief waiting, build running", () => {
+    const rail = buildPhases(
+      [
+        order("director", "questions", "completed"),
+        order("director", "questions", "running"),
+        order("director", "brief", "running"),
+        order("coder", undefined, "running"),
+        order("sound", undefined, "queued"),
+      ],
+      studio,
+    );
+    const by = Object.fromEntries(rail.phases.map((p) => [p.id, p]));
+    expect(by.questions?.counts).toBe("1 answered · waiting for your answers");
+    expect(by.brief?.counts).toBe("waiting for your OK");
+    expect(by.build?.counts).toBe("1 running");
+    expect(by["art-sound"]?.counts).toBe("1 queued");
+    expect(rail.current).toBe("questions");
+  });
+
+  it("says an approved brief is approved", () => {
+    const rail = buildPhases([order("director", "brief", "completed")], studio);
+    expect(rail.phases.find((p) => p.id === "brief")?.counts).toBe("approved");
+  });
+
+  it("does not count canceled orders", () => {
+    const rail = buildPhases([order("coder", undefined, "canceled")], studio);
+    expect(rail.phases.every((p) => p.total === 0)).toBe(true);
+  });
+
+  it("the signal: an explicit flag wins; otherwise a studio-only role or a plan line shows it", () => {
+    expect(railKindOf([], { studio: true })).toBe("studio");
+    expect(railKindOf([order("coder", undefined, "queued")], { studio: false })).toBe("mystery");
+    expect(railKindOf([order("coder", undefined, "queued")])).toBe("studio");
+    expect(railKindOf([order("designer", undefined, "queued")])).toBe("studio");
+    expect(railKindOf([order("director", "questions", "running")])).toBe("studio");
+    // Roles both kinds share do not give it away.
+    expect(railKindOf([order("scribe", "dialogue/a", "running")])).toBe("mystery");
+    expect(
+      railKindOf([order("artist", "art/a", "running"), order("critic", "report", "queued")]),
+    ).toBe("mystery");
+    expect(railKindOf([])).toBe("mystery");
+  });
+
+  it("mystery builds keep their rail exactly", () => {
+    const orders = [
+      order("archivist", "lore", "completed"),
+      order("scribe", "dialogue/a", "running"),
+      order("critic", "report", "queued"),
+    ];
+    expect(buildPhases(orders)).toEqual(buildPhases(orders, { studio: false }));
+    expect(buildPhases(orders).phases.map((p) => p.id)).toEqual([...PHASES]);
+    expect(buildPhases(orders).phases[6]?.label).toBe("Playtest");
+  });
+
+  it("auto-detects a studio build from its orders", () => {
+    const rail = buildPhases([order("coder", undefined, "running")]);
+    expect(rail.phases.map((p) => p.id)).toEqual([...STUDIO_PHASES]);
+    expect(rail.current).toBe("build");
   });
 });

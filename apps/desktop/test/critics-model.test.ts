@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   bubblesFor,
   type CriticSpec,
+  categoryLabel,
   criticMoods,
+  describeEvidence,
   grumblesOf,
   grumbleWord,
   layoutCritics,
@@ -12,6 +14,8 @@ import {
   MAX_TALLIES,
   medianSeverity,
   personaLabel,
+  polaroidCaption,
+  quoteSafely,
   reactionForPosition,
   reactionForVote,
   regionEllipse,
@@ -312,5 +316,167 @@ describe("red circle", () => {
     expect(Math.max(...xs)).toBeLessThan(e.cx + e.rx * 1.25);
     expect(Math.min(...ys)).toBeGreaterThan(e.cy - e.ry * 1.25);
     expect(Math.max(...ys)).toBeLessThan(e.cy + e.ry * 1.25);
+  });
+});
+
+describe("describeEvidence (studio evidence in plain words)", () => {
+  it("names a frame, with a jump to it", () => {
+    expect(describeEvidence({ kind: "frame", frame: 412 })).toEqual({
+      caption: "Frame 412",
+      jump: { kind: "frame", frame: 412 },
+    });
+  });
+  it("names a marked spot on a frame", () => {
+    const e = describeEvidence({
+      kind: "region",
+      shotId: "s-1",
+      frame: 412,
+      region: { x: 1, y: 2, w: 3, h: 4 },
+    });
+    expect(e.caption).toBe("Frame 412 · marked spot");
+    expect(e.jump).toEqual({ kind: "frame", frame: 412 });
+  });
+  it("sums up a state change, jumping to where it landed", () => {
+    expect(
+      describeEvidence({
+        kind: "state-diff",
+        fromFrame: 380,
+        toFrame: 412,
+        paths: ["player.hp", "score", "door.open"],
+      }),
+    ).toEqual({
+      caption: "Frames 380 to 412 · 3 changes: player.hp",
+      jump: { kind: "frame", frame: 412 },
+    });
+    expect(
+      describeEvidence({ kind: "state-diff", fromFrame: 1, toFrame: 2, paths: ["score"] }).caption,
+    ).toBe("Frames 1 to 2 · 1 change: score");
+  });
+  it("names a route, with or without a frame", () => {
+    expect(describeEvidence({ kind: "route", routeId: "r-4" })).toEqual({
+      caption: "Route r-4",
+      jump: { kind: "route", routeId: "r-4" },
+    });
+    expect(describeEvidence({ kind: "route", routeId: "r-4", toFrame: 90 })).toEqual({
+      caption: "Route r-4 · up to frame 90",
+      jump: { kind: "route", routeId: "r-4", frame: 90 },
+    });
+  });
+  it("names a file and line", () => {
+    expect(describeEvidence({ kind: "file", path: "src/main.ts", line: 42 })).toEqual({
+      caption: "src/main.ts, line 42",
+      jump: { kind: "file", path: "src/main.ts", line: 42 },
+    });
+    expect(describeEvidence({ kind: "file", path: "design.md" })).toEqual({
+      caption: "design.md",
+      jump: { kind: "file", path: "design.md" },
+    });
+  });
+  it("quotes text on screen, and jumps to its frame", () => {
+    expect(describeEvidence({ kind: "text", frame: 7, text: "Press START" })).toEqual({
+      caption: "Text at frame 7",
+      quote: "Press START",
+      jump: { kind: "frame", frame: 7 },
+    });
+  });
+  it("still describes the older kinds", () => {
+    expect(describeEvidence({ kind: "step", stepId: "s-3" }).caption).toBe("Step s-3");
+    expect(describeEvidence({ kind: "line", lineId: "l-9" }).caption).toBe("Line l-9");
+    expect(describeEvidence({ kind: "shot", shotId: "x" }).caption).toBe("Screenshot");
+
+  });
+});
+
+describe("quoteSafely", () => {
+  it("keeps short plain text as it is", () => {
+    expect(quoteSafely("Game over")).toBe("Game over");
+  });
+  it("flattens whitespace and drops control and direction-changing characters", () => {
+    expect(quoteSafely("a\n\t b\u0000c\u202Ed\u200Be")).toBe("a bcde");
+  });
+  it("is never longer than 200 characters, counted as people see them", () => {
+    const q = quoteSafely("x".repeat(500));
+    expect(Array.from(q)).toHaveLength(200);
+    expect(q.endsWith("…")).toBe(true);
+    const emoji = quoteSafely("😀".repeat(300));
+    expect(Array.from(emoji)).toHaveLength(200);
+    expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
+  it("leaves markup as plain characters (the shell renders text, never HTML)", () => {
+    expect(quoteSafely("<img src=x onerror=alert(1)>")).toBe("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("categoryLabel", () => {
+  it("has a plain label for every category, studio ones included", () => {
+    expect(categoryLabel("feel")).toBe("game feel");
+    expect(categoryLabel("controls")).toBe("controls");
+    expect(categoryLabel("readability")).toBe("readability");
+    expect(categoryLabel("sound")).toBe("sound");
+    expect(categoryLabel("bug")).toBe("bug");
+    expect(categoryLabel("performance")).toBe("speed");
+  });
+  it("keeps the older words as they were", () => {
+    for (const c of [
+      "dialogue",
+      "difficulty",
+      "clues",
+      "layout",
+      "structure",
+      "lore",
+      "visuals",
+      "accessibility",
+      "other",
+    ] as const) {
+      expect(categoryLabel(c)).toBe(c);
+    }
+  });
+  it("captions a Polaroid as label · severity", () => {
+    const f = finding({ persona: "speedrunner", category: "feel", severity: "major" });
+    expect(polaroidCaption(f)).toBe("game feel · major");
+    const old = finding({ persona: "speedrunner", category: "layout", severity: "major" });
+    expect(polaroidCaption(old)).toBe("layout · major");
+  });
+});
+
+describe("visiblePolaroids with studio evidence", () => {
+  const mk = (evidence: unknown[], over: Partial<FindingRecord> = {}) =>
+    finding({ persona: "speedrunner", evidence: evidence as FindingRecord["evidence"], ...over });
+  it("gives a frame finding a Polaroid with no picture yet, captioned by its frame", () => {
+    const f = mk([{ kind: "frame", frame: 412 }], { category: "feel" });
+    const [p] = visiblePolaroids([f], SHOTS);
+    expect(p?.findingId).toBe(f.id);
+    expect(p?.shotId).toBeNull();
+    expect(p?.region).toBeUndefined();
+    expect(p?.note.caption).toBe("Frame 412");
+  });
+  it("uses a region's screenshot and ring when the picture exists, a caption when it does not", () => {
+    const region = { x: 5, y: 6, w: 7, h: 8 };
+    const ev = [{ kind: "region", shotId: "a", frame: 30, region }];
+    const [withPic] = visiblePolaroids([mk(ev)], SHOTS);
+    expect(withPic?.shotId).toBe("a");
+    expect(withPic?.region).toEqual(region);
+    const [without] = visiblePolaroids([mk(ev)], {});
+    expect(without?.shotId).toBeNull();
+    expect(without?.note.caption).toBe("Frame 30 · marked spot");
+  });
+  it("prefers a real picture over a caption", () => {
+    const f = mk([{ kind: "frame", frame: 9 }, ...shotEvidence("b")]);
+    const [p] = visiblePolaroids([f], SHOTS);
+    expect(p?.shotId).toBe("b");
+  });
+  it("prefers what the player sees (frame, text) over routes and files", () => {
+    const f = mk([
+      { kind: "file", path: "src/a.ts", line: 3 },
+      { kind: "route", routeId: "r-1" },
+      { kind: "text", frame: 5, text: "Oops" },
+    ]);
+    const [p] = visiblePolaroids([f], {});
+    expect(p?.note.caption).toBe("Text at frame 5");
+    expect(p?.note.quote).toBe("Oops");
+  });
+  it("still skips findings with only the older kinds and no picture", () => {
+    expect(visiblePolaroids([mk([{ kind: "step", stepId: "s-1" }])], SHOTS)).toEqual([]);
+    expect(visiblePolaroids([mk([{ kind: "line", lineId: "l-1" }])], SHOTS)).toEqual([]);
   });
 });

@@ -20,12 +20,14 @@ interface StageProps {
   cost?: Cost;
   warn?: CrewControlsProps["warn"];
   /** Start paused. `resumesInMs` is turned into an absolute `resumesAt` when the stage mounts. */
-  pause?: { reason: "quota" | "auth" | "customer"; resumesInMs?: number };
+  pause?: { reason: NonNullable<CrewControlsProps["paused"]>["reason"]; resumesInMs?: number };
   account?: string;
   /** Adds a "Spend $0.50" button so the numbers can be seen (or not) ticking. */
   spendable?: boolean;
   orders?: PhaseOrder[];
-  /** Steps the rail through a whole build with a button. */
+  /** Draw the studio rail (Questions → Brief → … → Play-test). Left out, the rail goes by the orders. */
+  studio?: boolean;
+  /** Steps the rail through a whole build with a button. `studio` steps through a studio build instead. */
   stepper?: boolean;
   onPause?: () => void;
   onResume?: () => void;
@@ -130,6 +132,98 @@ const STEPS: { label: string; orders: PhaseOrder[]; current: string | null }[] =
   },
 ];
 
+/** A studio build: the Director's question rounds and brief, then one order per role. Anything not given is queued. */
+interface StudioPlan {
+  questions?: OrderState[];
+  brief?: OrderState;
+  design?: OrderState[];
+  build?: OrderState[];
+  artSound?: OrderState[];
+  check?: OrderState[];
+  critics?: OrderState[];
+}
+
+function studioPlan(p: StudioPlan = {}): PhaseOrder[] {
+  const q: OrderState = "queued";
+  return [
+    ...(p.questions ?? [q]).map((s) => o("director", "questions", s)),
+    o("director", "brief", p.brief ?? q),
+    ...(p.design ?? [q, q]).map((s, i) => o(i === 0 ? "archivist" : "designer", "design.md", s)),
+    ...(p.build ?? [q, q, q]).map((s, i) => o(i === 2 ? "builder" : "coder", `src/m-${i}`, s)),
+    ...(p.artSound ?? [q, q]).map((s, i) => o(i === 0 ? "artist" : "sound", `assets/${i}`, s)),
+    ...(p.check ?? [q, q]).map((s, i) => o(i === 0 ? "inspector" : "tester", "report", s)),
+    ...(p.critics ?? [q, q]).map((s) => o("critic", "report", s)),
+  ];
+}
+
+const STUDIO_STEPS: { label: string; orders: PhaseOrder[]; current: string | null }[] = [
+  { label: "Planned: the crew is about to ask", orders: studioPlan(), current: "questions" },
+  {
+    label: "Waiting for your answers",
+    orders: studioPlan({ questions: [R] }),
+    current: "questions",
+  },
+  {
+    label: "Waiting for your OK on the brief",
+    orders: studioPlan({ questions: [C], brief: R }),
+    current: "brief",
+  },
+  {
+    label: "The brief is approved, the designers are at work",
+    orders: studioPlan({ questions: [C], brief: C, design: [C, R] }),
+    current: "design",
+  },
+  {
+    label: "Building, with art and sound alongside",
+    orders: studioPlan({
+      questions: [C],
+      brief: C,
+      design: [C, C],
+      build: [C, R, R],
+      artSound: [C, R],
+    }),
+    current: "build",
+  },
+  {
+    label: "One check failed",
+    orders: studioPlan({
+      questions: [C],
+      brief: C,
+      design: [C, C],
+      build: [C, C, C],
+      artSound: [C, C],
+      check: [C, F],
+    }),
+    current: "playtest",
+  },
+  {
+    label: "Critics play-test",
+    orders: studioPlan({
+      questions: [C],
+      brief: C,
+      design: [C, C],
+      build: [C, C, C],
+      artSound: [C, C],
+      check: [C, C],
+      critics: [R, R],
+    }),
+    current: "playtest",
+  },
+  {
+    label: "All settled",
+    orders: studioPlan({
+      questions: [C],
+      brief: C,
+      design: [C, C],
+      build: [C, C, C],
+      artSound: [C, C],
+      check: [C, C],
+      critics: [C, C],
+    }),
+    current: null,
+  },
+];
+
 const MID: Cost = { spentUsd: 1.84, forecastUsd: 4.6, softCapUsd: 6, hardCapUsd: 8 };
 const OVER: Cost = { spentUsd: 3.2, forecastUsd: 6.9, softCapUsd: 6, hardCapUsd: 8 };
 
@@ -140,6 +234,7 @@ function Stage({
   account,
   spendable = false,
   orders,
+  studio,
   stepper = false,
   onPause,
   onResume,
@@ -157,7 +252,8 @@ function Stage({
       : null,
   );
   const [step, setStep] = useState(0);
-  const railOrders = stepper ? (STEPS[step]?.orders ?? []) : (orders ?? []);
+  const steps = studio ? STUDIO_STEPS : STEPS;
+  const railOrders = stepper ? (steps[step]?.orders ?? []) : (orders ?? []);
 
   return (
     <div className="w-[560px] max-w-full rounded-xl border border-line-soft bg-surface p-4 font-ui text-text">
@@ -195,21 +291,21 @@ function Stage({
       {cost && (orders || stepper) ? <hr className="my-4 border-line-soft" /> : null}
       {orders || stepper ? (
         <div className="pb-14">
-          <PhaseRail orders={railOrders} />
+          <PhaseRail orders={railOrders} {...(studio === undefined ? {} : { studio })} />
         </div>
       ) : null}
       {stepper ? (
         <div className="flex items-center gap-3">
           <button
             type="button"
-            disabled={step >= STEPS.length - 1}
-            onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}
+            disabled={step >= steps.length - 1}
+            onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}
             className="min-h-8 rounded-md border border-line bg-surface-raised px-3 text-ui disabled:opacity-50"
           >
             Next step
           </button>
           <span data-testid="step-label" className="text-ui-sm text-muted">
-            {STEPS[step]?.label}
+            {steps[step]?.label}
           </span>
         </div>
       ) : null}
@@ -326,6 +422,19 @@ export const AuthPause: Story = {
     await expect(banner).toHaveTextContent("Paused — sign in to Claude (owner)");
     await userEvent.click(within(banner).getByRole("button", { name: "Sign in" }));
     await expect(args.onSignIn).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** A hard budget cap was reached: the needs-you look and a plain sentence; the choice is on the Director's card. */
+export const BudgetPause: Story = {
+  args: { cost: OVER, pause: { reason: "budget" } },
+  play: async ({ canvas }) => {
+    const banner = await canvas.findByTestId("pause-banner");
+    await expect(banner).toHaveAttribute("data-reason", "budget");
+    await expect(banner).toHaveTextContent("Paused at your budget — continue, raise it, or stop");
+    await expect(within(banner).queryByRole("button")).toBeNull();
+    await expect(canvas.queryByTestId("pause-countdown")).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Pause crew" })).toBeDisabled();
   },
 };
 
@@ -552,4 +661,134 @@ export const RailReducedMotion: Story = {
     await expect(canvas.getByTestId("phase-case")).toHaveAttribute("aria-current", "step");
     await expect(canvas.getByTestId("phase-lore")).toHaveAttribute("data-status", "done");
   },
+};
+
+/* ---------- studio phase rail ---------- */
+
+const STUDIO_NAMES = ["Questions", "Brief", "Design", "Build", "Art & Sound", "Check", "Play-test"];
+
+/** A studio build before anything starts: the seven studio phases, Questions is next. Nothing here is amber:
+    waiting on the customer is an ordinary green "running" state on the rail. */
+export const StudioRailPlanned: Story = {
+  args: { studio: true, orders: STUDIO_STEPS[0]?.orders ?? [] },
+  play: async ({ canvas }) => {
+    const rail = canvas.getByRole("list", { name: "Build phases" });
+    const items = within(rail).getAllByRole("listitem");
+    await expect(items).toHaveLength(7);
+    for (const [i, li] of items.entries())
+      await expect(li).toHaveTextContent(STUDIO_NAMES[i] ?? "?");
+    await expect(canvas.getByTestId("phase-questions")).toHaveAttribute("aria-current", "step");
+    await expect(canvas.getByTestId("phase-build-count")).toHaveTextContent("0/3");
+  },
+};
+
+/** The crew has asked and is waiting: the Questions bar is live and says so in words. */
+export const StudioRailWaitingForYou: Story = {
+  args: { studio: true, orders: STUDIO_STEPS[1]?.orders ?? [] },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId("phase-questions")).toHaveAttribute("data-status", "active");
+    await expect(canvas.getByTestId("phase-questions")).toHaveTextContent(
+      /waiting for your answers/,
+    );
+  },
+};
+
+/** Mid-build: Questions, Brief and Design are inked, Build and Art & Sound run together. */
+export const StudioRailMidBuild: Story = {
+  args: { studio: true, orders: STUDIO_STEPS[4]?.orders ?? [] },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId("phase-build")).toHaveAttribute("aria-current", "step");
+    await expect(canvas.getByTestId("phase-questions")).toHaveAttribute("data-status", "done");
+    await expect(canvas.getByTestId("phase-brief")).toHaveAttribute("data-status", "done");
+    await expect(canvas.getByTestId("phase-design")).toHaveAttribute("data-status", "done");
+    await expect(canvas.getByTestId("phase-art-sound")).toHaveAttribute("data-status", "active");
+    await expect(canvas.getByTestId("phase-build-count")).toHaveTextContent("1/3");
+  },
+};
+
+/** The studio rail is picked from the orders alone when nobody says: a coder is a studio-only role. */
+export const StudioRailFromOrders: Story = {
+  args: { orders: STUDIO_STEPS[4]?.orders ?? [] },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId("phase-art-sound")).toBeVisible();
+    await expect(canvas.queryByTestId("phase-lore")).toBeNull();
+  },
+};
+
+/** A mystery build keeps its own seven phases, with or without the flag. */
+export const MysteryRailKept: Story = {
+  args: { studio: false, orders: STEPS[3]?.orders ?? [] },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId("phase-lore")).toBeVisible();
+    await expect(canvas.getByTestId("phase-words")).toHaveAttribute("aria-current", "step");
+    await expect(canvas.queryByTestId("phase-questions")).toBeNull();
+  },
+};
+
+/** Step through a whole studio build: the rail's size and its phases' positions never change. */
+export const StudioRailStepThrough: Story = {
+  args: { stepper: true, studio: true },
+  play: async ({ canvas }) => {
+    const rail = canvas.getByRole("list", { name: "Build phases" });
+    const geometry = () =>
+      within(rail)
+        .getAllByRole("listitem")
+        .map((li) => {
+          const r = li.getBoundingClientRect();
+          return [r.left, r.top, r.width, r.height].map(Math.round).join(",");
+        })
+        .concat(String(Math.round(rail.getBoundingClientRect().height)));
+    const before = geometry();
+    const next = canvas.getByRole("button", { name: "Next step" });
+    for (let i = 1; i < STUDIO_STEPS.length; i++) {
+      await userEvent.click(next);
+      await expect(geometry()).toEqual(before);
+      const want = STUDIO_STEPS[i]?.current;
+      if (want)
+        await expect(canvas.getByTestId(`phase-${want}`)).toHaveAttribute("aria-current", "step");
+      else await expect(rail.querySelector('[aria-current="step"]')).toBeNull();
+    }
+    await expect(next).toBeDisabled();
+  },
+};
+
+export const StudioRailMidBuildDark: Story = {
+  args: { studio: true, orders: STUDIO_STEPS[4]?.orders ?? [] },
+  globals: { theme: "dark" },
+};
+
+/** Reduced motion: bars jump, no transitions, same layout. */
+export const StudioRailReducedMotion: Story = {
+  args: { stepper: true, studio: true },
+  globals: { reducedMotion: "on" },
+  play: async ({ canvas }) => {
+    const next = canvas.getByRole("button", { name: "Next step" });
+    await userEvent.click(next);
+    await userEvent.click(next);
+    await expect(canvas.getByTestId("phase-brief")).toHaveAttribute("aria-current", "step");
+    await expect(canvas.getByTestId("phase-questions")).toHaveAttribute("data-status", "done");
+  },
+};
+
+/** No label on the rail is ever cut (no ellipsis), in the 560 px panel, studio or mystery. */
+const labelsFit = async (
+  canvas: Parameters<NonNullable<Story["play"]>>[0]["canvas"],
+  names: string[],
+) => {
+  const rail = canvas.getByRole("list", { name: "Build phases" });
+  for (const [i, li] of within(rail).getAllByRole("listitem").entries()) {
+    const label = li.querySelector<HTMLElement>(".truncate");
+    await expect(label).toHaveTextContent(names[i] ?? "?");
+    await expect(label?.scrollWidth ?? 1).toBeLessThanOrEqual(label?.clientWidth ?? 0);
+  }
+};
+
+export const StudioRailLabelsFit: Story = {
+  args: { studio: true, orders: STUDIO_STEPS[4]?.orders ?? [] },
+  play: async ({ canvas }) => labelsFit(canvas, STUDIO_NAMES),
+};
+
+export const MysteryRailLabelsFit: Story = {
+  args: { studio: false, orders: STEPS[3]?.orders ?? [] },
+  play: async ({ canvas }) => labelsFit(canvas, PHASE_NAMES),
 };

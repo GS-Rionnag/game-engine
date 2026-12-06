@@ -8,6 +8,7 @@ import type {
   ProviderStatus,
   SignInProgress,
   SubmitAnswersRequest,
+  UsageUnavailableReason,
 } from "@ce/contracts";
 import { type DatasetIssue, loadDataset } from "@ce/world";
 import { HostCommand, HostMessage, type UsageProbeResult } from "./host-protocol";
@@ -85,10 +86,37 @@ function describeIssue(issue: DatasetIssue): string {
     : `dangling ${issue.type} ${issue.fromSlug} -> ${issue.toSlug} (missing ${issue.missing.join(", ")})`;
 }
 
-/** The reply for one usage request; a probe result that is missing or invalid becomes `probe-failed`. */
+/** The only texts an unavailable usage result can carry out of the host: one fixed line per reason. */
+const UNAVAILABLE_MESSAGES: Record<UsageUnavailableReason, string> = {
+  "signed-out": "Sign in to see usage.",
+  unsupported: "This account has no subscription usage limits.",
+  "probe-failed": "Couldn't read usage.",
+  offline: "Offline.",
+  "not-installed": "Not installed.",
+};
+
+/**
+ * The reply for one usage request; a probe result that is missing or invalid becomes `probe-failed`.
+ * Whatever message a probe attached is replaced by the fixed line for its reason, so only numbers and
+ * fixed text leave the host.
+ */
 function usageMessage(requestId: string, result: unknown): HostMessage {
   const message = HostMessage.safeParse({ kind: "usageResult", requestId, result });
-  if (message.success) return message.data;
+  if (message.success && message.data.kind === "usageResult") {
+    const { unavailable, ...rest } = message.data.result;
+    if (unavailable === undefined) return message.data;
+    return {
+      kind: "usageResult",
+      requestId,
+      result: {
+        ...rest,
+        unavailable: {
+          reason: unavailable.reason,
+          message: UNAVAILABLE_MESSAGES[unavailable.reason],
+        },
+      },
+    };
+  }
   return {
     kind: "usageResult",
     requestId,

@@ -9,6 +9,9 @@ import { buildPhases, type PhaseOrder, type PhaseSummary } from "./phase-model";
 export interface PhaseRailProps {
   /** Every order of the build: the rail folds them into phases itself. */
   orders: readonly PhaseOrder[];
+  /** True for a studio build (Questions → Brief → … → Play-test), false for a mystery build. Left out, the rail goes
+   *  by the orders: see `railKindOf`. */
+  studio?: boolean;
   className?: string;
 }
 
@@ -148,13 +151,23 @@ function Item({
   );
 }
 
-export function PhaseRail({ orders, className = "" }: PhaseRailProps) {
+/** Columns follow the label length (never narrower than a 7-letter word, so the count line has room), so a long label
+ *  like "Art & Sound" is never cut. The widths depend only on the labels: the rail never shifts while a build runs. */
+function columnsFor(phases: readonly PhaseSummary[]): string {
+  return phases.map((p) => `minmax(0, ${Math.max(p.label.length, 7)}fr)`).join(" ");
+}
+
+export function PhaseRail({ orders, studio, className = "" }: PhaseRailProps) {
   const reduced = useMotionReduced();
-  const { phases, current } = useMemo(() => buildPhases(orders), [orders]);
+  const { phases, current } = useMemo(
+    () => buildPhases(orders, studio === undefined ? {} : { studio }),
+    [orders, studio],
+  );
   return (
     <ol
       aria-label="Build phases"
-      className={`m-0 grid list-none grid-cols-7 gap-x-0.5 p-0 ${className}`}
+      className={`m-0 grid list-none gap-x-0.5 p-0 ${className}`}
+      style={{ gridTemplateColumns: columnsFor(phases) }}
     >
       {phases.map((phase, i) => (
         <Item

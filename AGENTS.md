@@ -73,10 +73,15 @@ Still planned (not installed): react-doctor (pinned, without its remote playbook
 |---|---|---|
 | `@ce/contracts` | zod schemas: world pack, blueprint, events, provider, IPC | nothing internal |
 | `@ce/engine` | provider adapters, burrow orchestration (Node only) | contracts |
-| `@ce/desktop` | Electron main, preload, React renderer, sandboxed player frame | contracts, engine (main/host only) |
+| `@ce/world` | Node-only dataset tooling | contracts |
+| `@ce/game-kit` | game runtime kit for generated games (browser) | contracts, as types only |
+| `@ce/desktop` | Electron main, preload, React renderer, sandboxed player frame | contracts; engine and world (main/host only) |
 
-Rules (enforced by dependency-cruiser): the engine never imports Electron; the renderer never imports
-Node APIs; no circular dependencies. Contracts are frozen; change them deliberately and update fixtures.
+Rules (enforced by dependency-cruiser, by `@ce/*` name and by relative path; negative tests in
+`tools/depcruise/negative.test.mjs`): the engine never imports Electron or apps; the renderer, preload, shared
+and player-frame code never import Node built-ins, engine or world; game-kit imports no Node built-ins; no
+circular dependencies. Engine and desktop tests may use world fixtures. Contracts are frozen; change them
+deliberately and update fixtures.
 
 ## Working rules
 

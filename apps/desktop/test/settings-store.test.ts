@@ -29,6 +29,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
   });
   it("persists, validates, and leaves no temp files", async () => {
@@ -41,6 +42,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
       theme: "dark",
@@ -48,6 +50,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
     expect(await createSettingsStore(file).get()).toEqual({
       theme: "dark",
@@ -55,6 +58,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
     expect(await readdir(dir)).toEqual(["settings.json"]);
   });
@@ -69,6 +73,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
   });
   it("updates one field and keeps the other; an old file without motion reads as system", async () => {
@@ -81,6 +86,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
     expect(await store.set({ motion: "full" })).toEqual({
       theme: "dark",
@@ -88,6 +94,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
     expect(await store.set({ theme: "light" })).toEqual({
       theme: "light",
@@ -95,6 +102,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
     await expect(store.set({ motion: "slow" })).rejects.toThrow();
   });
@@ -124,6 +132,7 @@ describe("settings store", () => {
       motion: "full",
       crewSize: "large",
       criticPanel: "full",
+      media: {},
       defaultAccountId: "work",
     });
     expect(afterSize.accounts).toEqual([account]);
@@ -146,6 +155,7 @@ describe("settings store", () => {
     expect(await createSettingsStore(file).get()).toMatchObject({
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
   });
   it("falls back to defaults for a corrupt file", async () => {
@@ -157,6 +167,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
   });
   it("notifies subscribers on change", async () => {
@@ -175,6 +186,7 @@ describe("settings store", () => {
       accounts: [],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
   });
 
@@ -207,6 +219,7 @@ describe("settings store", () => {
       motion: "reduced",
       crewSize: "large",
       criticPanel: "full",
+      media: {},
       accounts: [good, other],
       defaultAccountId: "home",
     });
@@ -234,6 +247,7 @@ describe("settings store", () => {
       accounts: [account("work")],
       crewSize: "medium",
       criticPanel: "full",
+      media: {},
     });
   });
   it("update() applies a mutation in the write queue, validates it and persists atomically", async () => {
@@ -250,6 +264,64 @@ describe("settings store", () => {
     expect(await createSettingsStore(file).get()).toEqual(after);
     expect(seen).toEqual([0, 1]);
     expect(await readdir(dir)).toEqual(["settings.json"]);
+  });
+  it("an old file without media loads the media default and nothing else changes", async () => {
+    const file = path.join(await tmp(), "settings.json");
+    const old = {
+      theme: "dark",
+      motion: "reduced",
+      accounts: [account("work")],
+      defaultAccountId: "work",
+      crewSize: "large",
+      criticPanel: "quick",
+    };
+    await writeFile(file, JSON.stringify(old));
+    expect(await createSettingsStore(file).get()).toEqual({ ...old, media: {} });
+  });
+  it("keeps stored media and round-trips it; a stray bots key is dropped", async () => {
+    const file = path.join(await tmp(), "settings.json");
+    const media = { aiAudio: { provider: "elevenlabs", enabled: true } };
+    await writeFile(
+      file,
+      JSON.stringify({ theme: "light", media, bots: { providers: { coder: "codex" } } }),
+    );
+    const store = createSettingsStore(file);
+    const loaded = await store.get();
+    expect(loaded).toMatchObject({ theme: "light", media });
+    expect("bots" in loaded).toBe(false);
+    const after = await store.set({ theme: "dark" });
+    expect(after).toMatchObject({ theme: "dark", media });
+    const onDisk = JSON.parse(await readFile(file, "utf8"));
+    expect(onDisk).toMatchObject({ media });
+    expect("bots" in onDisk).toBe(false);
+  });
+  it("an invalid media field falls back to its default; a misplaced key is never logged", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const file = path.join(await tmp(), "settings.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        theme: "dark",
+        crewSize: "small",
+        media: { aiAudio: { provider: "elevenlabs", enabled: true, key: "sk-media-leak-1" } },
+      }),
+    );
+    expect(await createSettingsStore(file).get()).toMatchObject({
+      theme: "dark",
+      crewSize: "small",
+      media: {},
+    });
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).toContain("media");
+    expect(logged).not.toContain("sk-media-leak-1");
+  });
+  it("the renderer-facing set() cannot change media (Phase P adds it)", async () => {
+    const store = createSettingsStore(path.join(await tmp(), "settings.json"));
+    const after = await store.set({
+      theme: "dark",
+      media: { aiAudio: { provider: "elevenlabs", enabled: true } },
+    });
+    expect(after).toMatchObject({ theme: "dark", media: {} });
   });
   it("update() rejects an invalid result or a throwing mutation and changes nothing", async () => {
     const file = path.join(await tmp(), "settings.json");

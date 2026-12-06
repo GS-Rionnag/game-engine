@@ -10,11 +10,15 @@ import {
   type BurrowPins,
   createBurrowEngine,
   encode,
+  type FileWrite,
   fold,
   type JournalRecord,
+  type OrderRecord,
   type PidLedger,
   type ProcessProbe,
+  planResume,
   prepareResume,
+  type ReadEntry,
   type ResultMemo,
   readJournal,
   reconcile,
@@ -24,6 +28,7 @@ import {
   makeBot,
   makeConfig,
   makeOrder,
+  makeWb,
   ScriptedDirector,
   ScriptedExecutor,
   type ScriptStep,
@@ -386,5 +391,140 @@ describe("engine.resume", () => {
       "order.complete",
     ]);
     expect(fold([...snapshot, ...b.records])).toEqual(wb);
+  });
+});
+
+// ── Studio replay by path (WO12.B8) ─────────────────────────────────────────────────────────────
+
+describe("planResume: studio replay by path", () => {
+  const SPINS: BurrowPins = {
+    promptHashes: { designer: "d1", coder: "c1", artist: "a1", sound: "s1" },
+    cliVersion: "2.0.0",
+    cliVersions: { claude: "2.0.0" },
+  };
+
+  const file = (path: string, version: number): ReadEntry => ({ kind: "file", path, version });
+  const tree = (glob: string): ReadEntry => ({ kind: "tree", glob, maxVersion: 9, count: 1 });
+  const put = (path: string) => ({ path, hash: "1".repeat(64), bytes: 1 });
+
+  /** A completed studio order with its read set, and the journal record that committed it. */
+  function done(
+    seq: number,
+    id: string,
+    botType: "designer" | "coder" | "artist" | "sound",
+    readSet: ReadEntry[],
+    writes: FileWrite[],
+  ): { order: OrderRecord; rec: JournalRecord } {
+    return {
+      order: makeOrder({
+        id,
+        botType,
+        botId: `${botType}-1`,
+        state: "completed",
+        createdSeq: seq,
+        readSet,
+      }),
+      rec: { seq, at: seq, a: { t: "order.complete", orderId: id, writes, costUsd: 0 } },
+    };
+  }
+
+  function studioBuild(
+    orders: { order: OrderRecord; rec: JournalRecord }[],
+    pins: BurrowPins = SPINS,
+  ) {
+    const wb = makeWb({
+      config: makeConfig({ studio: true, pins }),
+      orders: Object.fromEntries(orders.map((o) => [o.order.id, o.order])),
+    });
+    return { wb, records: orders.map((o) => o.rec) };
+  }
+
+  const design = () => done(1, "o-design", "designer", [], [put("design.md")]);
+  const core = () =>
+    done(2, "o-core", "coder", [file("design.md", 1)], [put("src/core.ts"), put("src/util.ts")]);
+  const ui = () => done(3, "o-ui", "coder", [tree("src/**")], [put("src/ui.ts")]);
+  const art = () => done(4, "o-art", "artist", [file("lore/bridge.md", 1)], [put("assets/a.png")]);
+  const snd = () => done(5, "o-snd", "sound", [tree("sounds/**")], [put("sounds/a.ogg")]);
+
+  it("re-runs the changed role's orders and everything whose read set touches a path they wrote", () => {
+    const { wb, records } = studioBuild([design(), core(), ui(), art(), snd()]);
+    const now = { ...SPINS, promptHashes: { ...SPINS.promptHashes, designer: "d2" } };
+    const plan = planResume(wb, records, now);
+    expect(plan.replayFrom).toBe("o-design");
+    // o-core read design.md; o-ui's tree over src/** covers what o-core re-wrote; art and sound read neither.
+    expect(plan.replay).toEqual(["o-design", "o-core", "o-ui"]);
+  });
+
+  it("counts a tree read over a rewritten path, in any case", () => {
+    const only = [
+      design(),
+      done(2, "o-core", "coder", [file("DESIGN.md", 1)], [put("src/Core.ts")]),
+      done(3, "o-ui", "coder", [tree("src/**")], [put("src/ui.ts")]),
+    ];
+    const { wb, records } = studioBuild(only);
+    const now = { ...SPINS, promptHashes: { ...SPINS.promptHashes, designer: "d2" } };
+    expect(planResume(wb, records, now).replay).toEqual(["o-design", "o-core", "o-ui"]);
+  });
+
+  it("counts a deleted path as written, and a read of a missing file the re-run creates", () => {
+    const orders = [
+      design(),
+      done(2, "o-clean", "coder", [file("design.md", 1)], [{ path: "src/old.ts", deleted: true }]),
+      done(3, "o-user", "coder", [file("src/old.ts", 4)], [put("src/user.ts")]),
+      done(4, "o-new", "coder", [file("src/user.ts", 0)], [put("src/new.ts")]),
+    ];
+    const { wb, records } = studioBuild(orders);
+    const now = { ...SPINS, promptHashes: { ...SPINS.promptHashes, designer: "d2" } };
+    expect(planResume(wb, records, now).replay).toEqual(["o-design", "o-clean", "o-user", "o-new"]);
+  });
+
+  it("ignores an order that completed before the re-run order, and the writes of a stale attempt", () => {
+    const early = done(0, "o-early", "coder", [tree("design.md")], [put("src/early.ts")]);
+    const art2 = done(3, "o-art", "artist", [file("design.md", 1)], [put("assets/a.png")]);
+    const reader = done(4, "o-reader", "coder", [file("src/stale.ts", 0)], [put("src/r.ts")]);
+    const orders = [early, design(), art2, reader];
+    const { wb } = studioBuild(orders);
+    // o-art's first attempt went stale (a rerun) after writing src/stale.ts; its accepted commit is the last record.
+    const staleTry: JournalRecord = {
+      seq: 2,
+      at: 2,
+      a: { t: "order.complete", orderId: "o-art", writes: [put("src/stale.ts")], costUsd: 0 },
+    };
+    const records = [early.rec, design().rec, staleTry, art2.rec, reader.rec];
+    const now = { ...SPINS, promptHashes: { ...SPINS.promptHashes, designer: "d2" } };
+    // o-early read design.md but completed before o-design; o-reader read only what the stale attempt wrote.
+    expect(planResume(wb, records, now).replay).toEqual(["o-design", "o-art"]);
+  });
+
+  it("replays everything when the CLI version changed (per provider; the old pin counts as claude's)", () => {
+    const { wb, records } = studioBuild([design(), core(), art()]);
+    const plan = planResume(wb, records, { ...SPINS, cliVersions: { claude: "2.1.0" } });
+    expect(plan.replayFrom).toBe("o-design");
+    expect(plan.replay).toEqual(["o-design", "o-core", "o-art"]);
+    // The same version, spelled only through the legacy field, is no change.
+    const legacy = studioBuild([design()], { ...SPINS });
+    expect(planResume(legacy.wb, legacy.records, { ...SPINS }).replayFrom).toBeUndefined();
+    const { cliVersions: _c, ...old } = SPINS;
+    expect(planResume(legacy.wb, legacy.records, old).replayFrom).toBeUndefined();
+  });
+
+  it("changes nothing when no pin changed, and replays nothing for a role with no completed order", () => {
+    const { wb, records } = studioBuild([design(), core()]);
+    expect(planResume(wb, records, SPINS).replay).toBeUndefined();
+    const now = { ...SPINS, promptHashes: { ...SPINS.promptHashes, sound: "s2" } };
+    expect(planResume(wb, records, now).replay).toBeUndefined();
+  });
+
+  it("leaves mystery plans exactly as they were: no replay list, the CLI pin is cliVersion", () => {
+    const recs = midBuild();
+    const plan = reconcile(recs, {
+      ...PINS,
+      promptHashes: { ...PINS.promptHashes, planner: "p2" },
+    });
+    expect(plan.replayFrom).toBe("o-case");
+    expect("replay" in plan).toBe(false);
+    // `cliVersions` is ignored on a mystery build.
+    const same = reconcile(recs, { ...PINS, cliVersions: { claude: "other" } });
+    expect(same.replayFrom).toBeUndefined();
   });
 });

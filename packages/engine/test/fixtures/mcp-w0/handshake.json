@@ -1,0 +1,111 @@
+{
+  "note": "Shapes of the real traffic of claude 2.1.330 (W0 row 1); content is synthetic. The server answers server/discover with -32601, so the CLI falls back to the 2025-11-25 handshake.",
+  "steps": [
+    {
+      "name": "server/discover probe is answered with method-not-found",
+      "headers": { "mcp-protocol-version": "2026-07-28", "mcp-method": "server/discover" },
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "server-discover-probe-1",
+        "method": "server/discover",
+        "params": {
+          "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": { "name": "claude-code", "version": "0.0.0" },
+            "io.modelcontextprotocol/clientCapabilities": {
+              "roots": { "listChanged": true },
+              "elicitation": { "form": {}, "url": {} }
+            }
+          }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": "server-discover-probe-1",
+          "error": { "code": -32601, "message": "Method not found" }
+        }
+      }
+    },
+    {
+      "name": "initialize negotiates 2025-11-25",
+      "headers": {},
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-11-25",
+          "capabilities": { "roots": { "listChanged": true }, "elicitation": {} },
+          "clientInfo": { "name": "claude-code", "version": "0.0.0" }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 0,
+          "result": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": { "tools": { "listChanged": false } },
+            "serverInfo": { "name": "ce", "version": "0.0.0-test" }
+          }
+        }
+      }
+    },
+    {
+      "name": "notifications/initialized is accepted with 202",
+      "headers": { "mcp-protocol-version": "2025-11-25" },
+      "request": { "jsonrpc": "2.0", "method": "notifications/initialized" },
+      "expect": { "status": 202 }
+    },
+    {
+      "name": "tools/list returns the registry",
+      "headers": { "mcp-protocol-version": "2025-11-25" },
+      "request": { "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} },
+      "expect": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "tools": [
+              {
+                "name": "fs_echo",
+                "description": "Echo the text back.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": { "text": { "type": "string" } },
+                  "required": ["text"]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "tools/call carries _meta and returns text content",
+      "headers": { "mcp-protocol-version": "2025-11-25" },
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {
+          "name": "fs_echo",
+          "arguments": { "text": "hello" },
+          "_meta": { "claudecode/toolUseId": "toolu_synthetic01", "progressToken": 2 }
+        }
+      },
+      "expect": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": { "content": [{ "type": "text", "text": "echo: hello" }] }
+        }
+      }
+    }
+  ]
+}

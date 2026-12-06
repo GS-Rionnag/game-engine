@@ -5,6 +5,7 @@ import {
   type BurrowState,
   burrowReducer,
   initialBurrowState,
+  STUDIO_CAPS,
 } from "../src/renderer/burrow/model/burrow-state";
 import {
   chatMessages,
@@ -253,6 +254,43 @@ describe("burrow reducer: the mini build", () => {
     s = run([ev({ type: "crew.paused", reason: "customer" })], s);
     expect(needsYouCount(s)).toBe(0);
     expect(crowdBots(s)[1]?.waitReason).toBe("crew paused");
+  });
+
+  it("a budget pause needs you, holds the queue and says what you can do", () => {
+    let s = s2();
+    s = run([ev({ type: "crew.paused", reason: "budget" })], s);
+    expect(pauseView(s)).toEqual({ reason: "budget" });
+    expect(directorView(s).state).toBe("needs-you");
+    expect(needsYouCount(s)).toBe(1);
+    expect(crowdBots(s).map((b) => b.waitReason)).toEqual([undefined, "at budget", "at budget"]);
+    expect(crowdBots(s)[1]?.waitKind).toBeUndefined();
+    s = run([ev({ type: "crew.resumed" })], s);
+    expect(pauseView(s)).toBeNull();
+    expect(directorView(s).state).not.toBe("needs-you");
+  });
+
+  it("studio events fold into the studio state and leave the legacy parts alone", () => {
+    const before = s2();
+    const sha = "a".repeat(64);
+    const studio = [
+      { type: "file.opened", botId: "scribe-1", path: "design.md" },
+      {
+        type: "file.written",
+        path: "src/game/a.ts",
+        by: "o-1",
+        bytes: 1,
+        hash: sha,
+        version: 1,
+        created: true,
+      },
+      { type: "order.rerun", orderId: "o-1", stalePaths: ["design.md"] },
+      { type: "brief.approved", version: 1, editedFields: [] },
+      { type: "strings.checked", key: sha, extracted: 1, captured: 1 },
+    ].map((e) => ev(e));
+    const after = run(studio, before);
+    expect({ ...after, studio: before.studio, lastSeq: before.lastSeq }).toEqual(before);
+    expect(after.studio).not.toBe(before.studio);
+    expect(Object.keys(after.studio.files)).toEqual(["src/game/a.ts"]);
   });
 
   it("a Tinker's blueprint patches show as a patch for its peek", () => {
@@ -622,5 +660,465 @@ describe("burrow reducer: robustness", () => {
     const huge = peekFor(s, "archivist-1")?.output.find((f) => f.fieldPath === "huge");
     expect(huge?.text.length).toBeLessThanOrEqual(40_000);
     expect(huge?.text.length).toBeGreaterThan(10_000);
+  });
+});
+
+/* ---------- studio events (M12 phase N, WO12.C1) ---------- */
+
+const H = (c: string): string => c.repeat(64);
+const written = (path: string, extra: Record<string, unknown> = {}) =>
+  ev({
+    type: "file.written",
+    path,
+    by: "o-code",
+    bytes: 10,
+    hash: H("a"),
+    version: 1,
+    created: true,
+    ...extra,
+  });
+const deleted = (path: string, extra: Record<string, unknown> = {}) =>
+  ev({ type: "file.deleted", path, by: "o-code", version: 2, ...extra });
+const opened = (botId: string, path: string) => ev({ type: "file.opened", botId, path });
+
+const question = (id: string, topic = "core-loop") => ({
+  id,
+  text: "What now?",
+  topic,
+  kind: "free",
+  options: [],
+  multi: null,
+  allowText: true,
+  allowYouDecide: true,
+});
+const answer = (questionId: string) => ({
+  questionId,
+  answer: { kind: "text", value: "run" },
+});
+const MINI_BRIEF = { title: "Lantern Run", pitch: "Relight the lanterns." };
+const proposal = (version: number, extra: Record<string, unknown> = {}) =>
+  ev({
+    type: "brief.proposed",
+    record: {
+      version,
+      brief: MINI_BRIEF,
+      status: "proposed",
+      by: "director",
+      at: AT,
+      ...extra,
+    },
+    ...(version > 1 ? { diff: { from: version - 1, to: version, changes: [] } } : {}),
+  });
+const buildResult = (mode: string, errors: number, extra: Record<string, unknown> = {}) =>
+  ev({
+    type: "build.result",
+    result: {
+      mode,
+      key: H("1"),
+      ok: errors === 0,
+      diagnostics: [],
+      counts: { errors, warnings: 0 },
+      truncated: false,
+      durationMs: 50,
+      ...(errors === 0 ? { dist: { key: H("2"), bytes: 1000 } } : {}),
+      ...extra,
+    },
+  });
+
+describe("burrow reducer: studio files", () => {
+  it("keeps one record per folded path, newest write wins", () => {
+    const s = run([
+      written("src/Game/Player.ts", { version: 1, bytes: 10 }),
+      written("src/game/player.ts", { version: 2, bytes: 30, hash: H("b"), by: "o-two" }),
+    ]);
+    const files = Object.values(s.studio.files);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatchObject({
+      path: "src/game/player.ts",
+      bytes: 30,
+      version: 2,
+      by: "o-two",
+      hash: H("b"),
+    });
+    expect(files[0]?.deleted).toBeUndefined();
+  });
+
+  it("records the writing bot and the seq of the last write", () => {
+    const first = written("src/a.ts", { botId: "coder-1" });
+    const second = written("src/a.ts", { version: 2, created: false });
+    const s = run([first, second]);
+    const f = s.studio.files["src/a.ts"];
+    expect(f?.lastWriteSeq).toBe(second.seq);
+    expect(f?.botId).toBeUndefined();
+    expect(run([first]).studio.files["src/a.ts"]?.botId).toBe("coder-1");
+  });
+
+  it("ignores a write or delete older than the stored version", () => {
+    const s = run([written("src/a.ts", { version: 5, bytes: 50 })]);
+    const late = run(
+      [written("src/a.ts", { version: 3, bytes: 7 }), deleted("src/a.ts", { version: 4 })],
+      s,
+    );
+    expect(late.studio).toBe(s.studio);
+    expect(late.studio.files["src/a.ts"]).toMatchObject({ version: 5, bytes: 50 });
+    expect(
+      run([written("src/a.ts", { version: 5, bytes: 9 })], s).studio.files["src/a.ts"]?.bytes,
+    ).toBe(9);
+  });
+
+  it("a delete leaves a tombstone, a later write revives the file", () => {
+    let s = run([written("src/a.ts"), deleted("src/a.ts")]);
+    expect(s.studio.files["src/a.ts"]).toMatchObject({ deleted: true, version: 2 });
+    s = run([written("src/a.ts", { version: 3 })], s);
+    expect(s.studio.files["src/a.ts"]?.deleted).toBeUndefined();
+    expect(s.studio.files["src/a.ts"]?.version).toBe(3);
+  });
+
+  it("a delete of an unknown file makes no record but still pulses", () => {
+    const s = run([deleted("src/ghost.ts")]);
+    expect(s.studio.files).toEqual({});
+    expect(s.studio.recentWrites.map((w) => [w.path, w.deleted])).toEqual([["src/ghost.ts", true]]);
+  });
+
+  it("records the new hash and the previous live hash on each write pulse", () => {
+    const s = run([
+      written("src/a.ts", { version: 1, hash: H("a") }),
+      written("src/A.ts", { version: 2, hash: H("b"), created: false }),
+      written("src/a.ts", { version: 3, hash: H("c"), created: false }),
+    ]);
+    const pulses = s.studio.recentWrites.map((w) => [w.hash, w.prevHash]);
+    expect(pulses).toEqual([
+      [H("a"), undefined],
+      [H("b"), H("a")],
+      [H("c"), H("b")],
+    ]);
+  });
+
+  it("has no prevHash for a write after a delete, and a delete records what it removed", () => {
+    const s = run([
+      written("src/a.ts", { version: 1, hash: H("a") }),
+      deleted("src/a.ts", { version: 2 }),
+      written("src/a.ts", { version: 3, hash: H("d") }),
+    ]);
+    const [w1, del, w3] = s.studio.recentWrites;
+    expect(del).toMatchObject({ deleted: true, prevHash: H("a") });
+    expect(del?.hash).toBeUndefined();
+    expect(w1?.prevHash).toBeUndefined();
+    expect(w3).toMatchObject({ hash: H("d") });
+    expect(w3?.prevHash).toBeUndefined();
+  });
+
+  it("a replayed write of the same version does not name itself as its predecessor", () => {
+    const s = run([
+      written("src/a.ts", { version: 1, hash: H("a") }),
+      written("src/a.ts", { version: 1, hash: H("a") }),
+    ]);
+    expect(s.studio.recentWrites.at(-1)?.prevHash).toBeUndefined();
+  });
+
+  it("keeps a ring of the last 50 writes, oldest dropped", () => {
+    const events = Array.from({ length: 60 }, (_, i) => written(`src/f${i}.ts`));
+    const s = run(events);
+    expect(STUDIO_CAPS.recentWrites).toBe(50);
+    expect(s.studio.recentWrites).toHaveLength(50);
+    expect(s.studio.recentWrites[0]?.path).toBe("src/f10.ts");
+    expect(s.studio.recentWrites.at(-1)).toMatchObject({
+      path: "src/f59.ts",
+      created: true,
+      deleted: false,
+      seq: events[59]?.seq,
+    });
+    expect(Object.keys(s.studio.files)).toHaveLength(60);
+  });
+
+  it("bounds the file table: tombstones go first, then the oldest write", () => {
+    const cap = STUDIO_CAPS.files;
+    const base = Array.from({ length: cap }, (_, i) => written(`src/f${i}.ts`));
+    let s = run(base);
+    expect(Object.keys(s.studio.files)).toHaveLength(cap);
+    s = run([deleted("src/f7.ts"), written("src/extra-a.ts")], s);
+    expect(Object.keys(s.studio.files)).toHaveLength(cap);
+    expect(s.studio.files["src/f7.ts"]).toBeUndefined();
+    expect(s.studio.files["src/f0.ts"]).toBeDefined();
+    s = run([written("src/extra-b.ts")], s);
+    expect(Object.keys(s.studio.files)).toHaveLength(cap);
+    expect(s.studio.files["src/f0.ts"]).toBeUndefined();
+    expect(s.studio.files["src/extra-b.ts"]).toBeDefined();
+  });
+
+  it("tracks each bot's open file until its order ends, it is retired or it leaves", () => {
+    const base = run([
+      spawn("coder-1", "coder", "Cog"),
+      spawn("coder-2", "coder", "Gear"),
+      queued("o-1", "coder-1"),
+      queued("o-2", "coder-2"),
+      ev({ type: "order.started", orderId: "o-1", attempt: 1 }),
+      ev({ type: "order.started", orderId: "o-2", attempt: 1 }),
+      opened("coder-1", "src/a.ts"),
+      opened("coder-2", "src/b.ts"),
+    ]);
+    expect(base.studio.openFiles["coder-1"]?.path).toBe("src/a.ts");
+    expect(base.studio.openFiles["coder-2"]?.path).toBe("src/b.ts");
+
+    const moved = run([opened("coder-1", "src/c.ts")], base);
+    expect(moved.studio.openFiles["coder-1"]?.path).toBe("src/c.ts");
+
+    const done = run([ev({ type: "order.completed", orderId: "o-1", version: 1 })], base);
+    expect(done.studio.openFiles["coder-1"]).toBeUndefined();
+    expect(done.studio.openFiles["coder-2"]).toBeDefined();
+    for (const type of ["order.failed", "order.rejected"]) {
+      const s = run([ev({ type, orderId: "o-2", reason: "x" })], base);
+      expect(s.studio.openFiles["coder-2"]).toBeUndefined();
+    }
+    for (const type of ["order.canceled", "order.interrupted"]) {
+      const s = run([ev({ type, orderId: "o-2" })], base);
+      expect(s.studio.openFiles["coder-2"]).toBeUndefined();
+    }
+    const retired = run([ev({ type: "bot.retired", botId: "coder-2" })], base);
+    expect(retired.studio.openFiles["coder-2"]).toBeUndefined();
+    const left = run([{ type: "ui.bot-left", botId: "coder-1" }], base);
+    expect(left.studio.openFiles["coder-1"]).toBeUndefined();
+  });
+
+  it("bounds the open-file table", () => {
+    const events = Array.from({ length: STUDIO_CAPS.openFiles + 10 }, (_, i) =>
+      opened(`bot-${i}`, "src/a.ts"),
+    );
+    const s = run(events);
+    expect(Object.keys(s.studio.openFiles)).toHaveLength(STUDIO_CAPS.openFiles);
+    expect(s.studio.openFiles["bot-0"]).toBeUndefined();
+    expect(s.studio.openFiles[`bot-${STUDIO_CAPS.openFiles + 9}`]).toBeDefined();
+  });
+});
+
+describe("burrow reducer: studio questions and brief", () => {
+  it("collects rounds with their answers", () => {
+    const asked = ev({
+      type: "questions.asked",
+      round: 1,
+      questions: [question("q1"), question("q2", "goal")],
+    });
+    const answered = ev({
+      type: "questions.answered",
+      round: 1,
+      answers: [answer("q1"), answer("q2")],
+    });
+    const second = ev({ type: "questions.asked", round: 2, questions: [question("q3")] });
+    const s = run([asked, answered, second]);
+    expect(s.studio.rounds.map((r) => [r.n, r.questions.length, r.answers?.length])).toEqual([
+      [1, 2, 2],
+      [2, 1, undefined],
+    ]);
+    expect(s.studio.rounds[0]?.seq).toBe(asked.seq);
+  });
+
+  it("a repeated round replaces the old one; answers for an unknown round are ignored", () => {
+    const s = run([
+      ev({ type: "questions.asked", round: 1, questions: [question("q1")] }),
+      ev({ type: "questions.answered", round: 1, answers: [answer("q1")] }),
+      ev({ type: "questions.asked", round: 1, questions: [question("q9")] }),
+      ev({ type: "questions.answered", round: 5, answers: [answer("q1")] }),
+    ]);
+    expect(s.studio.rounds).toHaveLength(1);
+    expect(s.studio.rounds[0]?.questions[0]?.id).toBe("q9");
+    expect(s.studio.rounds[0]?.answers).toBeUndefined();
+  });
+
+  it("keeps only the newest rounds", () => {
+    const events = Array.from({ length: STUDIO_CAPS.rounds + 5 }, (_, i) =>
+      ev({ type: "questions.asked", round: i + 1, questions: [question("q1")] }),
+    );
+    const s = run(events);
+    expect(s.studio.rounds).toHaveLength(STUDIO_CAPS.rounds);
+    expect(s.studio.rounds.at(-1)?.n).toBe(STUDIO_CAPS.rounds + 5);
+    expect(s.studio.rounds[0]?.n).toBe(6);
+  });
+
+  it("holds the latest proposal with its diff until it is approved", () => {
+    const p1 = proposal(1);
+    let s = run([p1]);
+    expect(s.studio.brief.proposed).toMatchObject({ seq: p1.seq, record: { version: 1 } });
+    expect(s.studio.brief.proposed?.diff).toBeUndefined();
+    expect(s.studio.brief.approved).toBeNull();
+
+    s = run([ev({ type: "brief.approved", version: 1, editedFields: [] })], s);
+    expect(s.studio.brief.proposed).toBeNull();
+    expect(s.studio.brief.approved).toMatchObject({
+      version: 1,
+      editedFields: [],
+      record: { version: 1, status: "approved" },
+    });
+  });
+
+  it("a revision is a new proposal beside the approved version", () => {
+    let s = run([proposal(1), ev({ type: "brief.approved", version: 1, editedFields: [] })]);
+    s = run([proposal(2)], s);
+    expect(s.studio.brief.approved?.version).toBe(1);
+    expect(s.studio.brief.proposed?.record.version).toBe(2);
+    expect(s.studio.brief.proposed?.diff).toEqual({ from: 1, to: 2, changes: [] });
+
+    s = run([ev({ type: "brief.approved", version: 2, editedFields: ["tone"] })], s);
+    expect(s.studio.brief.proposed).toBeNull();
+    expect(s.studio.brief.approved).toMatchObject({ version: 2, editedFields: ["tone"] });
+  });
+
+  it("ignores a proposal that is not newer than the approved version", () => {
+    const s = run([proposal(2), ev({ type: "brief.approved", version: 2, editedFields: [] })]);
+    const next = run([proposal(2), proposal(1)], s);
+    expect(next.studio.brief.proposed).toBeNull();
+    expect(next.studio.brief.approved?.version).toBe(2);
+  });
+
+  it("approving a version it never saw records the version without a brief", () => {
+    const s = run([ev({ type: "brief.approved", version: 3, editedFields: [] })]);
+    expect(s.studio.brief.approved).toMatchObject({ version: 3, record: null });
+    // a newer proposal survives an approval of an older version
+    const keep = run([proposal(4), ev({ type: "brief.approved", version: 3, editedFields: [] })]);
+    expect(keep.studio.brief.proposed?.record.version).toBe(4);
+  });
+});
+
+describe("burrow reducer: studio design, game and checks", () => {
+  const MODULES = [
+    { id: "game-core", owner: "coder", paths: ["src/game/**"] },
+    { id: "sprites", owner: "artist", paths: ["assets/sprites/**"] },
+  ];
+
+  it("stores the design modules and the game.json", () => {
+    const game = { schema: 1, gameId: "g", title: "G" };
+    const s = run([
+      ev({ type: "design.updated", modules: MODULES }),
+      ev({ type: "game.updated", game }),
+    ]);
+    expect(s.studio.design?.modules).toEqual(MODULES);
+    expect(s.studio.game).toEqual(game);
+  });
+
+  it("keeps the newest build result per mode, with bounded diagnostics", () => {
+    const diag = (i: number) => ({
+      source: "tsc",
+      severity: "error",
+      file: "src/a.ts",
+      line: i + 1,
+      message: `e${i}`,
+    });
+    const many = Array.from({ length: 120 }, (_, i) => diag(i));
+    const s = run([
+      buildResult("test", 120, { diagnostics: many, counts: { errors: 120, warnings: 0 } }),
+      buildResult("play", 0),
+    ]);
+    const t = s.studio.builds.test;
+    expect(t).toMatchObject({ mode: "test", ok: false, errors: 120, warnings: 0 });
+    expect(t?.diagnostics).toHaveLength(STUDIO_CAPS.diagnostics);
+    expect(t?.diagnostics[0]?.message).toBe("e0");
+    expect(s.studio.builds.play).toMatchObject({ ok: true, dist: { key: H("2"), bytes: 1000 } });
+    expect(s.studio.builds.export).toBeUndefined();
+
+    const next = run([buildResult("test", 0)], s);
+    expect(next.studio.builds.test).toMatchObject({ ok: true, errors: 0 });
+    expect(next.studio.builds.play).toBe(s.studio.builds.play);
+  });
+
+  it("keeps the latest proof, fuzz and strings results", () => {
+    const proof = {
+      key: H("2"),
+      verdict: "stuck",
+      eligible: true,
+      guards: { wonAtFrame0: false, inputEvents: 0, foreignActions: 0, engineSeed: true },
+      passed: false,
+    };
+    const fuzz = {
+      key: H("2"),
+      runs: 5,
+      frames: 600,
+      crashes: [],
+      stuck: [],
+      wins: [],
+      passed: true,
+    };
+    const s = run([
+      ev({ type: "proof.result", result: proof }),
+      ev({ type: "fuzz.result", result: fuzz }),
+      ev({ type: "strings.checked", key: H("1"), extracted: 12, captured: 4 }),
+    ]);
+    expect(s.studio.proof?.result).toEqual(proof);
+    expect(s.studio.fuzz?.result).toEqual(fuzz);
+    expect(s.studio.strings).toMatchObject({ key: H("1"), extracted: 12, captured: 4 });
+    const again = run([ev({ type: "strings.checked", key: H("3"), extracted: 1, captured: 1 })], s);
+    expect(again.studio.strings?.key).toBe(H("3"));
+  });
+});
+
+describe("burrow reducer: studio assets and reruns", () => {
+  const asset = (path: string, extra: Record<string, unknown> = {}) =>
+    ev({
+      type: "asset.created",
+      path,
+      kind: "image",
+      source: "code",
+      by: "o-art",
+      hash: H("c"),
+      bytes: 100,
+      ...extra,
+    });
+
+  it("lists assets in creation order; the same path updates in place", () => {
+    const s = run([
+      asset("assets/a.png"),
+      asset("sounds/jump.wav", { kind: "sfx", source: "procedural" }),
+      asset("assets/a.png", { hash: H("d"), bytes: 200 }),
+    ]);
+    expect(s.studio.assets.map((a) => [a.path, a.kind, a.source])).toEqual([
+      ["assets/a.png", "image", "code"],
+      ["sounds/jump.wav", "sfx", "procedural"],
+    ]);
+    expect(s.studio.assets[0]).toMatchObject({ hash: H("d"), bytes: 200 });
+  });
+
+  it("bounds the asset list", () => {
+    const s = run(
+      Array.from({ length: STUDIO_CAPS.assets + 3 }, (_, i) => asset(`assets/a${i}.png`)),
+    );
+    expect(s.studio.assets).toHaveLength(STUDIO_CAPS.assets);
+    expect(s.studio.assets[0]?.path).toBe("assets/a3.png");
+  });
+
+  it("counts reruns per order and remembers the stale paths; unknown orders are ignored", () => {
+    const base = run([
+      spawn("coder-1", "coder", "Cog"),
+      queued("o-1", "coder-1", { module: "game-core", writes: ["src/game/**"] }),
+    ]);
+    expect(base.orders["o-1"]).toMatchObject({
+      reruns: 0,
+      module: "game-core",
+      writes: ["src/game/**"],
+    });
+    let s = run([ev({ type: "order.rerun", orderId: "o-1", stalePaths: ["src/a.ts"] })], base);
+    s = run([ev({ type: "order.rerun", orderId: "o-1", stalePaths: ["src/b.ts", "src/c.ts"] })], s);
+    expect(s.orders["o-1"]).toMatchObject({ reruns: 2, stalePaths: ["src/b.ts", "src/c.ts"] });
+    const none = run([ev({ type: "order.rerun", orderId: "ghost", stalePaths: ["src/a.ts"] })], s);
+    expect(none.orders.ghost).toBeUndefined();
+  });
+});
+
+describe("burrow reducer: studio and the legacy path", () => {
+  it("legacy events leave the studio state untouched (same reference)", () => {
+    const s = run([...cp1(), ...cp2()]);
+    expect(s.studio).toBe(initialBurrowState.studio);
+  });
+
+  it("a duplicate studio event changes nothing", () => {
+    const w = written("src/a.ts");
+    const s = run([w]);
+    expect(burrowReducer(s, w)).toBe(s);
+  });
+
+  it("a new build starts with an empty studio", () => {
+    const s = run([written("src/a.ts")]);
+    const fresh = burrowReducer(s, {
+      ...ev({ type: "build.started", prompt: "again" }, 0),
+      buildId: "b2",
+    } as EngineEvent);
+    expect(fresh.studio).toBe(initialBurrowState.studio);
   });
 });

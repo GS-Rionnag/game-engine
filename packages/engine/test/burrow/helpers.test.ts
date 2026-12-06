@@ -247,8 +247,8 @@ describe("constants", () => {
   });
 
   it("matches the spec's budgets", () => {
-    expect(MAX_DIRECTOR_TURNS).toBe(16);
-    expect(MAX_ORDERS).toBe(30);
+    expect(MAX_DIRECTOR_TURNS).toBe(150);
+    expect(MAX_ORDERS).toBe(200);
     expect(MAX_BOUNCES_PER_SLOT).toBe(2);
     expect(MAX_QUESTION_CARDS).toBe(2);
     expect(STALL_NOTICE_TURNS).toBe(2);
@@ -311,6 +311,21 @@ describe("BurrowAction", () => {
     "crew.resume": true,
     "build.finish": true,
     "build.fail": true,
+    // Studio (WO12.B0): typed now, ignored by the reducer until B1b/B2 wire them.
+    "order.rerun": true,
+    "questions.ask": true,
+    "brief.propose": true,
+    "brief.approve": true,
+    "design.set": true,
+    "game.write": true,
+    "build.result": true,
+    "strings.result": true,
+    "proof.result": true,
+    "fuzz.result": true,
+    "tester.report": true,
+    "project.import": true,
+    "files.engine": true,
+    "budget.raise": true,
   } as const satisfies Record<BurrowAction["t"], true>;
 
   /** Compile-time exhaustiveness: adding a member without a case fails at `never`. */
@@ -339,6 +354,20 @@ describe("BurrowAction", () => {
       case "crew.resume":
       case "build.finish":
       case "build.fail":
+      case "order.rerun":
+      case "questions.ask":
+      case "brief.propose":
+      case "brief.approve":
+      case "design.set":
+      case "game.write":
+      case "build.result":
+      case "strings.result":
+      case "proof.result":
+      case "fuzz.result":
+      case "tester.report":
+      case "project.import":
+      case "files.engine":
+      case "budget.raise":
         return a.t;
       default: {
         const unreachable: never = a;
@@ -347,12 +376,16 @@ describe("BurrowAction", () => {
     }
   }
 
-  it("covers every action the split doc lists", () => {
-    expect(Object.keys(TAGS)).toHaveLength(23);
+  it("covers every action the split doc and Phase N §2.2 list", () => {
+    expect(Object.keys(TAGS)).toHaveLength(37);
     expect(describeAction({ t: "crew.resume" })).toBe("crew.resume");
     expect(describeAction({ t: "order.admit", orderId: "o-1" })).toBe("order.admit");
     expect(
       describeAction({ t: "bot.spawn", bot: makeBot({ id: "scribe-2", type: "scribe" }) }),
     ).toBe("bot.spawn");
+    expect(describeAction({ t: "answers", round: 1, answers: [] })).toBe("answers");
+    expect(describeAction({ t: "order.rerun", orderId: "o-1", stalePaths: ["src/a.ts"] })).toBe(
+      "order.rerun",
+    );
   });
 });

@@ -31,8 +31,8 @@ export interface CrewControlsProps {
   hardCapUsd: number;
   /** The one-time warning, shown until the host dismisses it (`onDismissWarn`) and then passes null. */
   warn?: "cap" | "orders" | null;
-  /** Set while the crew is paused. `resumesAt` is epoch ms (quota pauses). */
-  paused?: { reason: "quota" | "auth" | "customer"; resumesAt?: number } | null;
+  /** Set while the crew is paused. `resumesAt` is epoch ms (quota pauses). A budget pause waits for the Director's card. */
+  paused?: { reason: "quota" | "auth" | "customer" | "budget"; resumesAt?: number } | null;
   /** The account to sign in to, for an auth pause. */
   account?: string;
   /** Finish what is running, start nothing new. */
@@ -279,6 +279,7 @@ function Banner({
   }
 
   const quota = paused.reason === "quota";
+  const auth = paused.reason === "auth";
   const known = quota && paused.resumesAt !== undefined;
   return (
     <div
@@ -294,7 +295,9 @@ function Banner({
             ? known
               ? `Paused — quota resets at ${clockTime(paused.resumesAt as number)}`
               : "Paused — waiting for quota to reset"
-            : `Paused — sign in to ${account ?? "your account"}`}
+            : auth
+              ? `Paused — sign in to ${account ?? "your account"}`
+              : "Paused at your budget — continue, raise it, or stop"}
         </span>
         {quota && known ? (
           <span aria-hidden className="ml-2 tabular-nums" data-testid="pause-countdown">
@@ -302,7 +305,7 @@ function Banner({
           </span>
         ) : null}
       </span>
-      {!quota && onSignIn ? (
+      {auth && onSignIn ? (
         <button
           type="button"
           onClick={onSignIn}

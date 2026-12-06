@@ -5,6 +5,8 @@
  * `CriticsCorner.tsx` and `Polaroid.tsx` are thin shells around this.
  */
 import {
+  type EvidenceRef,
+  type FindingCategory,
   type FindingRecord,
   type Persona,
   SEVERITY_RANK,
@@ -333,8 +335,11 @@ const POLAROID_SLOTS: readonly Slot[] = [
 
 export interface PolaroidPlan {
   findingId: string;
-  shotId: string;
+  /** The screenshot to show, or null while the finding has only a caption ("Frame 412") and no picture yet. */
+  shotId: string | null;
   region: ShotRegion | undefined;
+  /** The finding's chosen evidence in plain words. The Polaroid shows it in place of the picture when there is none. */
+  note: EvidenceNote;
   slot: Slot;
   /** 0 = the newest (full size, in front); 1, 2 = older ones that have settled back. */
   age: number;
@@ -344,15 +349,40 @@ export interface PolaroidPlan {
   order: number;
 }
 
-/** The finding's screenshot: its first `shot` evidence that has an image. */
-function shotOf(
-  f: FindingRecord,
-  shots: Readonly<Record<string, string>>,
-): { shotId: string; region: ShotRegion | undefined } | null {
+/** Studio evidence kinds that can stand in for a picture, best first: what the player saw before where it lives. */
+const CAPTION_RANK: Partial<Record<EvidenceRef["kind"], number>> = {
+  frame: 0,
+  region: 0,
+  text: 1,
+  "state-diff": 2,
+  route: 3,
+  file: 4,
+};
+
+interface Plate {
+  shotId: string | null;
+  region: ShotRegion | undefined;
+  note: EvidenceNote;
+}
+
+/** What a finding pins to the table. A screenshot that exists wins (a `shot`, or a `region` of one, with its ring);
+ *  else the studio evidence that reads best as a caption; else nothing (older kinds without a picture get no card). */
+function plateOf(f: FindingRecord, shots: Readonly<Record<string, string>>): Plate | null {
   for (const e of f.evidence) {
-    if (e.kind === "shot" && shots[e.shotId]) return { shotId: e.shotId, region: e.region };
+    if ((e.kind === "shot" || e.kind === "region") && shots[e.shotId]) {
+      return { shotId: e.shotId, region: e.region, note: describeEvidence(e) };
+    }
   }
-  return null;
+  let best: EvidenceRef | null = null;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (const e of f.evidence) {
+    const r = CAPTION_RANK[e.kind];
+    if (r !== undefined && r < bestRank) {
+      best = e;
+      bestRank = r;
+    }
+  }
+  return best ? { shotId: null, region: undefined, note: describeEvidence(best) } : null;
 }
 
 export function tiltOf(findingId: string): number {
@@ -361,23 +391,25 @@ export function tiltOf(findingId: string): number {
   return round1(r > 0.5 ? mag : -mag);
 }
 
-/** The Polaroids on the table: the newest three findings that have a screenshot. A finding's slot is its ordinal
- *  modulo 3, so three consecutive findings never share a slot and an older one never jumps when a new one lands. */
+/** The Polaroids on the table: the newest three findings that have a screenshot or studio evidence to caption. A
+ *  finding's slot is its ordinal modulo 3, so three consecutive findings never share a slot and an older one never
+ *  jumps when a new one lands. */
 export function visiblePolaroids(
   findings: readonly FindingRecord[],
   shots: Readonly<Record<string, string>>,
 ): PolaroidPlan[] {
   const withShot = findings.filter(live).flatMap((f) => {
-    const s = shotOf(f, shots);
+    const s = plateOf(f, shots);
     return s ? [{ f, ...s }] : [];
   });
   const last = withShot.length - 1;
-  return withShot.slice(-MAX_POLAROIDS).map(({ f, shotId, region }, i, shown) => {
+  return withShot.slice(-MAX_POLAROIDS).map(({ f, shotId, region, note }, i, shown) => {
     const ordinal = last - (shown.length - 1 - i);
     return {
       findingId: f.id,
       shotId,
       region,
+      note,
       slot: POLAROID_SLOTS[ordinal % MAX_POLAROIDS] ?? { x: 50, y: 30 },
       age: shown.length - 1 - i,
       tilt: tiltOf(f.id),
@@ -443,6 +475,124 @@ export function scribbleCircle(e: Ellipse, seed: string): string {
   const end = pts[pts.length - 1];
   if (end) d += `T${f(end[0])} ${f(end[1])}`;
   return d;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Evidence in plain words
+
+/** Where a click on a piece of evidence should take you (the finding's detail view does the navigating). */
+type EvidenceJump =
+  | { kind: "frame"; frame: number }
+  | { kind: "file"; path: string; line?: number }
+  | { kind: "route"; routeId: string; frame?: number };
+
+export interface EvidenceNote {
+  /** One short plain line: "Frame 412", "src/main.ts, line 42". */
+  caption: string;
+  /** Text that was on screen, safe to show as plain text (at most QUOTE_MAX characters). Only text evidence has it. */
+  quote?: string;
+  jump?: EvidenceJump;
+}
+
+/** A quote never runs past this many characters. */
+const QUOTE_MAX = 200;
+
+// Control characters, line and paragraph separators, and the invisible "format" characters (zero-width marks, the
+// bidirectional overrides that can make text read backwards or hide it, the byte-order mark).
+const UNSAFE_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
+
+/** Text from the game, made safe to show: invisible and direction-changing characters go, runs of whitespace become a
+ *  single space, and it is cut to `max` characters (counted as people see them, so an emoji is one) with an ellipsis.
+ *  It stays plain text: the caller renders it as text, never as markup. */
+export function quoteSafely(text: string, max = QUOTE_MAX): string {
+  const clean = text.replace(/\s+/gu, " ").replace(UNSAFE_CHARS, "").replace(/ {2,}/g, " ").trim();
+  const chars = Array.from(clean);
+  if (chars.length <= max) return clean;
+  return `${chars
+    .slice(0, Math.max(0, max - 1))
+    .join("")
+    .trimEnd()}…`;
+}
+
+/** Plain words for one piece of evidence, with where to jump to if it has a place. */
+export function describeEvidence(e: EvidenceRef): EvidenceNote {
+  switch (e.kind) {
+    case "frame":
+      return { caption: `Frame ${e.frame}`, jump: { kind: "frame", frame: e.frame } };
+    case "region":
+      return {
+        caption: `Frame ${e.frame} · marked spot`,
+        jump: { kind: "frame", frame: e.frame },
+      };
+    case "state-diff": {
+      const [first = "", ...rest] = e.paths;
+      const n = rest.length + 1;
+      const count = `${n} ${n === 1 ? "change" : "changes"}`;
+      return {
+        caption: `Frames ${e.fromFrame} to ${e.toFrame} · ${count}: ${quoteSafely(first, 40)}`,
+        jump: { kind: "frame", frame: e.toFrame },
+      };
+    }
+    case "route":
+      return e.toFrame === undefined
+        ? { caption: `Route ${e.routeId}`, jump: { kind: "route", routeId: e.routeId } }
+        : {
+            caption: `Route ${e.routeId} · up to frame ${e.toFrame}`,
+            jump: { kind: "route", routeId: e.routeId, frame: e.toFrame },
+          };
+    case "file": {
+      const path = quoteSafely(e.path, 120);
+      return e.line === undefined
+        ? { caption: path, jump: { kind: "file", path: e.path } }
+        : {
+            caption: `${path}, line ${e.line}`,
+            jump: { kind: "file", path: e.path, line: e.line },
+          };
+    }
+    case "text":
+      return {
+        caption: `Text at frame ${e.frame}`,
+        quote: quoteSafely(e.text),
+        jump: { kind: "frame", frame: e.frame },
+      };
+    case "shot":
+      return { caption: "Screenshot" };
+    case "step":
+      return { caption: `Step ${quoteSafely(e.stepId, 40)}` };
+    case "line":
+      return { caption: `Line ${quoteSafely(e.lineId, 40)}` };
+    case "slug":
+      return { caption: e.slug };
+  }
+}
+
+/** The handwritten word for a finding's category. The studio's own words are plain English; the older ones keep
+ *  their name. */
+const CATEGORY_LABEL: Record<FindingCategory, string> = {
+  dialogue: "dialogue",
+  difficulty: "difficulty",
+  clues: "clues",
+  layout: "layout",
+  structure: "structure",
+  lore: "lore",
+  visuals: "visuals",
+  accessibility: "accessibility",
+  other: "other",
+  feel: "game feel",
+  controls: "controls",
+  readability: "readability",
+  sound: "sound",
+  bug: "bug",
+  performance: "speed",
+};
+
+export function categoryLabel(category: FindingCategory): string {
+  return CATEGORY_LABEL[category];
+}
+
+/** The margin of a Polaroid: "game feel · major". */
+export function polaroidCaption(f: Pick<FindingRecord, "category" | "severity">): string {
+  return `${categoryLabel(f.category)} · ${f.severity}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

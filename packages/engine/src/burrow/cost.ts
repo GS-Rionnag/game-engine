@@ -5,10 +5,11 @@
  * The cost meter itself (live from per-message usage, reconciled to `total_cost_usd`) lives in the
  * engine: it adds to `OrderRecord.costUsd` and `Workbench.costUsd`. This module reads those numbers.
  */
-import { type MakerBotType, TERMINAL_ORDER_STATES } from "@ce/contracts";
+import { type MakerBotType, type ModuleId, TERMINAL_ORDER_STATES } from "@ce/contracts";
 import { CREW_CAPS } from "./constants";
+import { canAcquire, resolveOrderWrites } from "./paths-leases";
 import { criticalPath } from "./scheduler";
-import type { OrderRecord, Workbench } from "./types";
+import type { OrderRecord, PathLease, Workbench } from "./types";
 
 /** The forecast warns once the build has more than this many orders. */
 const FORECAST_ORDER_WARN = 25;
@@ -55,6 +56,42 @@ export function forecast(
   const orders = all.length;
   const over = usd > wb.config.softCapUsd || orders > FORECAST_ORDER_WARN;
   return { usd, orders, warn: over && !warned };
+}
+
+/** Spend of one role on one design module (WO12.B3b: replaces the slot as the attribution key). */
+export interface CostLine {
+  role: MakerBotType;
+  /** The design module the orders built; absent for orders without one (designer, builder, critics, mystery). */
+  module?: ModuleId;
+  orders: number;
+  usd: number;
+}
+
+/**
+ * Where the orders' own spend went, by role and module: one line per (role, module), biggest spend first (ties by
+ * role, then module). Coordination spend that no order owns is not here (see `coordinationShare`).
+ */
+export function costLines(wb: Workbench): CostLine[] {
+  const lines = new Map<string, CostLine>();
+  for (const o of Object.values(wb.orders)) {
+    const module = o.module ?? o.spec.module;
+    const key = `${o.botType}\u0000${module ?? ""}`;
+    const line = lines.get(key) ?? {
+      role: o.botType,
+      ...(module !== undefined ? { module } : {}),
+      orders: 0,
+      usd: 0,
+    };
+    line.orders += 1;
+    line.usd += o.costUsd;
+    lines.set(key, line);
+  }
+  return [...lines.values()].sort(
+    (a, b) =>
+      b.usd - a.usd ||
+      a.role.localeCompare(b.role) ||
+      (a.module ?? "").localeCompare(b.module ?? ""),
+  );
 }
 
 // ── Telemetry ───────────────────────────────────────────────────────────────────────────────────
@@ -117,7 +154,8 @@ export function metrics(wb: Workbench, now: number): Metrics {
  * Plain-language notices for the Director summary, in fixed order:
  *  1. serial collapse: ≤ 1 order running while ≥ 2 independent orders exist. Independent = running,
  *     or queued/admitted with every dependency completed and a write slot nobody else holds or is
- *     also waiting for. Skipped while the crew is paused, or when the crew can only run one at a time.
+ *     also waiting for (studio: write globs `checkWrites` allows that overlap no held lease or earlier
+ *     independent order). Skipped while the crew is paused, or when the crew can only run one at a time.
  *  2. spurious parallelism: ≥ 2 completed orders that changed nothing (`noop`) or rode on another
  *     order's result (`attachedTo`, the duplicate-work guard).
  *  3. coordination share over 35% of spend (once at least one order completed and $0.25 is spent).
@@ -130,6 +168,7 @@ export function notices(wb: Workbench): string[] {
     const running = orders.filter((o) => o.state === "running").length;
     if (running <= 1) {
       const slots = new Set<string>();
+      const taken: PathLease[] = [];
       let independent = running;
       for (const o of orders) {
         if (o.state !== "queued" && o.state !== "admitted") continue;
@@ -138,7 +177,17 @@ export function notices(wb: Workbench): string[] {
           return dep === undefined || dep.state === "completed";
         });
         if (!ready) continue;
-        if (o.slot !== null) {
+        if (wb.config.studio) {
+          // Studio: independent = its write globs are allowed and overlap no held lease or earlier independent order.
+          const w = resolveOrderWrites(o, wb);
+          if (
+            !w.ok ||
+            !canAcquire({ held: [...(wb.leases.held ?? []), ...taken] }, o.id, w.globs)
+          ) {
+            continue;
+          }
+          for (const glob of w.globs) taken.push({ glob, order: o.id });
+        } else if (o.slot !== null) {
           const holder = wb.leases.writers[o.slot];
           if ((holder !== undefined && holder !== o.id) || slots.has(o.slot)) continue;
           slots.add(o.slot);

@@ -6,10 +6,13 @@ import { CriticsCorner } from "./CriticsCorner";
 import {
   type CriticSpec,
   type CriticsPhase,
+  describeEvidence,
   grumblesOf,
   type Position,
+  polaroidCaption,
   type Vote,
 } from "./critics-model";
+import { Polaroid } from "./Polaroid";
 
 /* The critics' huddle on a Burrow-sized stage. All data is synthetic: screenshots and the thumbnail are PNG data URIs
    painted on a canvas when the story first renders (no files, no network). */
@@ -435,5 +438,164 @@ export const WalkThrough: Story = {
     await expect(canvas.getByTestId("grumbles")).toHaveAttribute("data-value", "1.00");
     await userEvent.click(canvas.getByRole("button", { name: "Land a fix" }));
     await expect(Number(canvas.getByTestId("grumbles").dataset.value)).toBeLessThan(1);
+  },
+};
+
+/* ---------- studio evidence (frames, regions, text, files...) ---------- */
+
+const LONG_QUOTE =
+  "Welcome, traveller! Press START to begin your adventure. Use the arrow keys to move, SPACE to jump, and Z to throw a snowball at anything that looks suspicious or cold. Good luck out there, and mind the ice. Seriously, the ice.";
+const MARKUP_QUOTE = "<b>Press</b> START <img src=x onerror=alert(1)>";
+
+const STUDIO_FINDINGS: FindingRecord[] = [
+  finding({
+    id: "f-21",
+    persona: "speedrunner",
+    category: "feel",
+    severity: "major",
+    claim: "The jump feels floaty: the hero hangs in the air for almost a second.",
+    evidence: [{ kind: "frame", frame: 412 }],
+    quip: "I've seen glaciers with better air control.",
+  }),
+  finding({
+    id: "f-22",
+    persona: "confused-newcomer",
+    category: "readability",
+    severity: "minor",
+    claim: "The start screen text is a wall of words and hides the button.",
+    evidence: [{ kind: "text", frame: 3, text: LONG_QUOTE }],
+    quip: "I read the whole thing and still don't know where to click.",
+  }),
+  finding({
+    id: "f-23",
+    persona: "grumpy-art-critic",
+    category: "bug",
+    severity: "blocker",
+    claim: "The door can't be opened: the handle is drawn but never reacts.",
+    evidence: [
+      { kind: "region", shotId: "shot-door", frame: 280, region: { x: 52, y: 44, w: 38, h: 34 } },
+    ],
+    quip: "A door that doesn't open is a wall with ambitions.",
+  }),
+];
+const [S1, S2, S3] = STUDIO_FINDINGS as [FindingRecord, FindingRecord, FindingRecord];
+
+/** Studio findings on the table: a frame with no screenshot yet ("Frame 412"), text on screen quoted (cut at 200
+    characters) and a region of a screenshot that exists, ringed in red. */
+export const StudioEvidence: Story = {
+  name: "Studio evidence: frame, quoted text, ringed region",
+  args: { phase: "filing", findings: [S1, S2, S3], grumbles: 1 },
+  play: async ({ canvas }) => {
+    await waitFor(() => expect(canvas.getAllByTestId("polaroid")).toHaveLength(3), {
+      timeout: 4000,
+    });
+    const notes = canvas.getAllByTestId("polaroid-note");
+    await expect(notes).toHaveLength(2);
+    await expect(notes[0]).toHaveTextContent("Frame 412");
+    await expect(notes[1]).toHaveTextContent("Text at frame 3");
+    const quote = canvas.getByTestId("polaroid-quote");
+    await expect(quote.textContent?.length ?? 0).toBeLessThanOrEqual(202);
+    await waitFor(() => expect(canvas.getAllByTestId("polaroid-circle")).toHaveLength(1), {
+      timeout: 4000,
+    });
+    // The margin uses the plain-words label.
+    await expect(canvas.getByText("game feel · major")).toBeInTheDocument();
+    await expect(canvas.getByText("readability · minor")).toBeInTheDocument();
+  },
+};
+
+export const StudioEvidenceDark: Story = {
+  name: "Studio evidence (dark)",
+  globals: { theme: "dark" },
+  args: { phase: "filing", findings: [S1, S2, S3], grumbles: 1 },
+};
+
+export const StudioEvidenceReducedMotion: Story = {
+  name: "Studio evidence (reduced motion)",
+  globals: { reducedMotion: "on" },
+  args: { phase: "filing", findings: [S1, S2, S3], grumbles: 1 },
+  play: async ({ canvas }) => {
+    await expect(canvas.getAllByTestId("polaroid")).toHaveLength(3);
+    await expect(canvas.getAllByTestId("polaroid-note")).toHaveLength(2);
+    await expect(canvas.getAllByTestId("polaroid-circle")).toHaveLength(1);
+  },
+};
+
+const VARIANTS: { label: string; evidence: FindingRecord["evidence"][number] }[] = [
+  { label: "frame", evidence: { kind: "frame", frame: 412 } },
+  {
+    label: "region",
+    evidence: {
+      kind: "region",
+      shotId: "shot-none",
+      frame: 280,
+      region: { x: 5, y: 5, w: 20, h: 20 },
+    },
+  },
+  {
+    label: "state-diff",
+    evidence: {
+      kind: "state-diff",
+      fromFrame: 380,
+      toFrame: 412,
+      paths: ["player.health", "score", "door.open"],
+    },
+  },
+  { label: "route", evidence: { kind: "route", routeId: "r-4", toFrame: 900 } },
+  { label: "file", evidence: { kind: "file", path: "src/player/jump.ts", line: 42 } },
+  { label: "text", evidence: { kind: "text", frame: 7, text: MARKUP_QUOTE } },
+];
+
+/** Every new evidence kind as a card with no screenshot. Markup in game text stays plain characters. */
+export const EvidenceVariants: StoryObj = {
+  name: "Every new evidence kind, no screenshot",
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(3, 180px)",
+        gap: 34,
+        padding: "34px 40px 20px",
+        background: "var(--ce-canvas)",
+        justifyContent: "center",
+      }}
+    >
+      {VARIANTS.map((v, i) => {
+        const f = finding({
+          id: `f-${40 + i}`,
+          persona: "speedrunner",
+          category: "feel",
+          evidence: [v.evidence],
+        });
+        return (
+          <div key={v.label} style={{ position: "relative", height: 150 }}>
+            <Polaroid
+              findingId={f.id}
+              note={describeEvidence(v.evidence)}
+              claim={v.label}
+              caption={polaroidCaption(f)}
+              slot={{ x: 50, y: 55 }}
+              age={0}
+              tilt={i % 2 ? 2.5 : -3}
+              order={i}
+            />
+          </div>
+        );
+      })}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await waitFor(() => expect(c.getAllByTestId("polaroid")).toHaveLength(6));
+    const titles = c.getAllByTestId("polaroid-note").map((n) => n.textContent ?? "");
+    await expect(titles[0]).toContain("Frame 412");
+    await expect(titles[2]).toContain("Frames 380 to 412 · 3 changes: player.health");
+    await expect(titles[3]).toContain("Route r-4 · up to frame 900");
+    await expect(titles[4]).toContain("src/player/jump.ts, line 42");
+    // Text is text: the markup shows as characters and creates no elements.
+    await expect(titles[5]).toContain("<b>Press</b> START");
+    await expect(canvasElement.querySelector("b")).toBeNull();
+    await expect(canvasElement.querySelector("img[src='x']")).toBeNull();
   },
 };

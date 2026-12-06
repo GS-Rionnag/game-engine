@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { EngineEvent, StageId } from "../src/events";
+import { AssetSource, EngineEvent, StageId } from "../src/events";
+import { ArtSource, SoundSource } from "../src/project";
 import { ProviderError, ProviderErrorShape, ProviderEvent, ProviderStatus } from "../src/provider";
 
 const base = { buildId: "b1", at: "2026-12-05T10:00:00.000Z" };
@@ -8,13 +10,13 @@ const samples = [
   { type: "build.started", prompt: "a game" },
   {
     type: "asset.created",
-    assetId: "a1",
-    path: "assets/a1.png",
-    kind: "portrait",
-
-    thumbnailPath: "assets/a1.thumb.png",
+    path: "assets/hero.png",
+    kind: "image",
+    source: "ai-image",
+    by: "o-3",
+    hash: "a".repeat(64),
+    bytes: 2048,
   },
-  { type: "asset.created", assetId: "a2", path: "assets/a2.png", kind: "tile" },
 
   { type: "test.result", ok: true, details: "all good" },
   {
@@ -192,7 +194,6 @@ describe("provider", () => {
 describe("EngineEvent world refs accept dataset slugs", () => {
   const b = { ...base, seq: 1 };
   const withId = (id: string) => [
-    { type: "asset.created", assetId: "a", path: "p.png", kind: "portrait", factId: id },
     {
       type: "blueprint.patched",
       stage: "builder",
@@ -315,7 +316,8 @@ describe("Burrow events", () => {
   it("has unique event type names", () => {
     const types = EngineEvent.options.map((o) => o.shape.type.value);
     expect(new Set(types).size).toBe(types.length);
-    expect(types.length).toBe(8 + burrow.length - 1);
+    // asset.created is in both lists; the studio adds 14 events (§3).
+    expect(types.length).toBe(8 + burrow.length - 1 + STUDIO_TYPES.length);
   });
   it("usage.updated parses with and without cache fields", () => {
     const b = { ...base, seq: 1, type: "usage.updated", status: "allowed" };
@@ -359,5 +361,399 @@ describe("Burrow events", () => {
     expect(EngineEvent.safeParse({ ...b, costUsd: 0.12, stage: "writer" }).success).toBe(true);
     expect(EngineEvent.safeParse({ ...b, costUsd: -1 }).success).toBe(false);
     expect(EngineEvent.safeParse({ ...b, stage: "nope" }).success).toBe(false);
+  });
+});
+
+/* ---------- studio events (Phase N §3) ---------- */
+
+function fixture(name: string): unknown {
+  return JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8"));
+}
+
+const SHA = "a".repeat(64);
+const BUILD = fixture("build-result.json") as object;
+const GAME = fixture("game.phaser.json") as object;
+const PROOF = fixture("proof-passed.json") as object;
+const BRIEF = fixture("brief.json");
+const ROUND = (fixture("rounds.json") as { rounds: { questions: object[]; answers: object[] }[] })
+  .rounds[1] as { questions: object[]; answers: object[] };
+const FUZZ = { key: SHA, runs: 8, frames: 3600, crashes: [], stuck: [], wins: [], passed: true };
+const RECORD = { version: 2, brief: BRIEF, status: "proposed", by: "director", at: base.at };
+const DIFF = { from: 1, to: 2, changes: [{ field: "title", before: "Old", after: "New" }] };
+
+/** Twenty exact paths: the most an order spec may name. */
+function many20(): string[] {
+  return Array.from({ length: 20 }, (_, i) => `src/f${i}.ts`);
+}
+
+const STUDIO_TYPES = [
+  "file.written",
+  "file.deleted",
+  "file.opened",
+  "order.rerun",
+  "build.result",
+  "questions.asked",
+  "questions.answered",
+  "brief.proposed",
+  "brief.approved",
+  "design.updated",
+  "game.updated",
+  "proof.result",
+  "fuzz.result",
+  "strings.checked",
+];
+
+const studio: Record<string, unknown>[] = [
+  {
+    type: "file.written",
+    path: "src/game/player.ts",
+    by: "o-1",
+    botId: "coder-1",
+    bytes: 1200,
+    hash: SHA,
+    version: 4,
+    created: true,
+  },
+  {
+    type: "file.written",
+    path: "game.json",
+    by: "engine",
+    bytes: 10,
+    hash: SHA,
+    version: 1,
+    created: false,
+  },
+  { type: "file.deleted", path: "src/game/old.ts", by: "o-2", botId: "coder-1", version: 5 },
+  { type: "file.deleted", path: "assets/uploads/a.png", by: "customer", version: 6 },
+  { type: "file.opened", botId: "coder-1", path: "design.md" },
+  { type: "order.rerun", orderId: "o-1", stalePaths: ["src/game/player.ts", "design.md"] },
+  { type: "build.result", result: BUILD },
+  { type: "questions.asked", round: 2, questions: ROUND.questions },
+  { type: "questions.answered", round: 2, answers: ROUND.answers },
+  { type: "brief.proposed", record: { ...RECORD, version: 1 } },
+  { type: "brief.proposed", record: RECORD, diff: DIFF },
+  { type: "brief.approved", version: 2, editedFields: [] },
+  { type: "brief.approved", version: 3, editedFields: ["title", "tone"] },
+  {
+    type: "design.updated",
+    modules: [
+      { id: "player", owner: "coder", paths: ["src/game/**"] },
+      { id: "sprites", owner: "artist", paths: ["assets/sprites/**", "assets/hero.png"] },
+    ],
+  },
+  { type: "game.updated", game: GAME },
+  { type: "proof.result", result: PROOF },
+  { type: "fuzz.result", result: FUZZ },
+  { type: "strings.checked", key: SHA, extracted: 12, captured: 9 },
+  // changed during the migration
+  {
+    type: "asset.created",
+    path: "sounds/jump.wav",
+    kind: "sfx",
+    source: "procedural",
+    by: "o-4",
+    hash: SHA,
+    bytes: 512,
+  },
+  {
+    type: "asset.created",
+    path: "src/assets/tiles.json",
+    kind: "sheet",
+    source: "code",
+    by: "o-5",
+    hash: SHA,
+    bytes: 90,
+  },
+  { type: "crew.paused", reason: "budget" },
+  {
+    type: "order.queued",
+    orderId: "o-7",
+    botId: "coder-1",
+    writes: ["src/game/**", "src/game/player.ts"],
+    module: "player",
+  },
+  { type: "order.queued", orderId: "o-8", botId: "coder-1", writes: many20() },
+  { type: "workbench.versioned", version: 4, paths: ["src/game/player.ts", "design.md"] },
+  {
+    type: "build.awaiting-answers",
+    questions: [{ id: "tone", text: "Tone?", options: ["dark", "light"], default: "dark" }],
+  },
+].map((s, i) => ({ ...base, seq: 400 + i, ...s }));
+
+describe("studio events", () => {
+  it.each(studio)("round-trips $type", (sample) => {
+    expect(EngineEvent.parse(sample)).toEqual(sample);
+  });
+
+  it("covers every studio event", () => {
+    expect(new Set(studio.map((s) => s.type))).toEqual(
+      new Set([
+        ...STUDIO_TYPES,
+        "asset.created",
+        "crew.paused",
+        "order.queued",
+        "workbench.versioned",
+        "build.awaiting-answers",
+      ]),
+    );
+    const types = EngineEvent.options.map((o) => o.shape.type.value as string);
+    for (const t of STUDIO_TYPES) expect(types).toContain(t);
+  });
+
+  const b = { ...base, seq: 1 };
+  const valid = (type: string): Record<string, unknown> => {
+    const s = studio.find((x) => x.type === type);
+    if (!s) throw new Error(type);
+    return s;
+  };
+  const q = (id: string) => ({ id, text: "Tone?", options: ["a", "b"], default: "a" });
+  const many = <T>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+  const fileWritten = valid("file.written");
+  const asked = valid("questions.asked");
+  const answered = valid("questions.answered");
+  const q0 = ROUND.questions[0];
+  const a0 = ROUND.answers[0];
+  const coder = (i: number, id = `m${i}`) => ({ id, owner: "coder", paths: [`src/m${i}/**`] });
+
+  it.each([
+    ["file.written: a path outside the project roots", { ...fileWritten, path: "notes/x.ts" }],
+    ["file.written: a dot-dot path", { ...fileWritten, path: "src/../x.ts" }],
+    ["file.written: too many bytes", { ...fileWritten, bytes: 8 * 1024 * 1024 + 1 }],
+    ["file.written: a short hash", { ...fileWritten, hash: "abc" }],
+    ["file.written: no created flag", { ...fileWritten, created: undefined }],
+    ["file.written: an unknown author", { ...fileWritten, by: "Somebody Else" }],
+    ["file.written: an extra field", { ...fileWritten, extra: 1 }],
+    ["file.deleted: a negative version", { ...valid("file.deleted"), version: -1 }],
+    ["file.opened: a bad bot id", { ...valid("file.opened"), botId: "Not A Bot" }],
+    [
+      "order.rerun: 21 stale paths",
+      { ...valid("order.rerun"), stalePaths: many(21, (i) => `src/f${i}.ts`) },
+    ],
+    ["order.rerun: a glob as a stale path", { ...valid("order.rerun"), stalePaths: ["src/**"] }],
+    [
+      "build.result: ok with errors",
+      { type: "build.result", result: { ...BUILD, counts: { errors: 1, warnings: 1 } } },
+    ],
+    ["questions.asked: no questions", { ...asked, questions: [] }],
+    ["questions.asked: nine questions", { ...asked, questions: many(9, () => q0) }],
+    ["questions.asked: ids repeat", { ...asked, questions: [q0, q0] }],
+    ["questions.asked: round 0", { ...asked, round: 0 }],
+    ["questions.answered: an answer twice", { ...answered, answers: [a0, a0] }],
+    ["questions.answered: no answers", { ...answered, answers: [] }],
+    [
+      "questions.answered: nine answers",
+      {
+        ...answered,
+        answers: many(9, (i) => ({ questionId: `q${i}`, answer: { kind: "you-decide" } })),
+      },
+    ],
+    [
+      "brief.proposed: an approved record",
+      { type: "brief.proposed", record: { ...RECORD, status: "approved" } },
+    ],
+    [
+      "brief.proposed: a diff to another version",
+      { type: "brief.proposed", record: RECORD, diff: { ...DIFF, to: 3 } },
+    ],
+    [
+      "brief.proposed: a diff from the same version",
+      { type: "brief.proposed", record: RECORD, diff: { ...DIFF, from: 2 } },
+    ],
+    ["brief.approved: version 0", { type: "brief.approved", version: 0, editedFields: [] }],
+    [
+      "brief.approved: fields repeat",
+      { type: "brief.approved", version: 2, editedFields: ["title", "title"] },
+    ],
+    [
+      "brief.approved: an unknown field",
+      { type: "brief.approved", version: 2, editedFields: ["mood"] },
+    ],
+    ["brief.approved: no field list", { type: "brief.approved", version: 2 }],
+    ["design.updated: 41 modules", { type: "design.updated", modules: many(41, (i) => coder(i)) }],
+    ["design.updated: no modules", { type: "design.updated", modules: [] }],
+    [
+      "design.updated: ids repeat",
+      { type: "design.updated", modules: many(2, (i) => coder(i, "m")) },
+    ],
+    [
+      "design.updated: a director module",
+      { type: "design.updated", modules: [{ id: "m", owner: "director", paths: ["src/**"] }] },
+    ],
+    [
+      "design.updated: no paths",
+      { type: "design.updated", modules: [{ id: "m", owner: "coder", paths: [] }] },
+    ],
+    ["game.updated: a bad game", { type: "game.updated", game: { ...GAME, schema: 2 } }],
+    [
+      "proof.result: passed disagrees",
+      { type: "proof.result", result: { ...PROOF, passed: false } },
+    ],
+    [
+      "fuzz.result: passed with a crash",
+      {
+        type: "fuzz.result",
+        result: { ...FUZZ, crashes: [{ seed: 1, frame: 2, message: "boom" }] },
+      },
+    ],
+    [
+      "strings.checked: a negative count",
+      { type: "strings.checked", key: SHA, extracted: -1, captured: 0 },
+    ],
+    [
+      "strings.checked: too many strings",
+      { type: "strings.checked", key: SHA, extracted: 5001, captured: 0 },
+    ],
+    [
+      "asset.created: the old shape",
+      { type: "asset.created", assetId: "a1", path: "assets/a1.png", kind: "portrait" },
+    ],
+    [
+      "asset.created: a sound from an image source",
+      { ...valid("asset.created"), source: "ai-image" },
+    ],
+    [
+      "asset.created: an image from a sound source",
+      { ...valid("asset.created"), kind: "image", source: "ai-audio" },
+    ],
+    ["asset.created: sound source none", { ...valid("asset.created"), source: "none" }],
+    ["crew.paused: an unknown reason", { type: "crew.paused", reason: "boredom" }],
+    ["order.queued: a single-star glob", { ...valid("order.queued"), writes: ["src/*"] }],
+    ["order.queued: a bad module id", { ...valid("order.queued"), module: "Player" }],
+    [
+      "order.queued: 21 writes",
+      { ...valid("order.queued"), writes: many(21, (i) => `src/f${i}.ts`) },
+    ],
+    ["order.queued: an empty write list", { ...valid("order.queued"), writes: [] }],
+    [
+      "workbench.versioned: 21 paths",
+      { type: "workbench.versioned", version: 1, paths: many(21, (i) => `src/f${i}.ts`) },
+    ],
+    ["build.awaiting-answers: no questions", { type: "build.awaiting-answers", questions: [] }],
+    [
+      "build.awaiting-answers: six questions",
+      { type: "build.awaiting-answers", questions: many(6, (i) => q(`q${i}`)) },
+    ],
+  ])("rejects %s", (_name, e) => {
+    expect(EngineEvent.safeParse({ ...e, ...b }).success).toBe(false);
+  });
+
+  it("builds asset sources from ArtSource and SoundSource, so a new source needs no edit here", () => {
+    const sounds = SoundSource.options.filter((x) => x !== "none");
+    expect(new Set(AssetSource.options)).toEqual(new Set([...ArtSource.options, ...sounds]));
+    const asset = (kind: string, source: string) =>
+      EngineEvent.safeParse({ ...valid("asset.created"), ...b, kind, source }).success;
+    for (const source of sounds) {
+      for (const kind of ["sfx", "music"])
+        expect(asset(kind, source), `${kind} ${source}`).toBe(true);
+    }
+    for (const source of ArtSource.options) {
+      for (const kind of ["image", "sheet", "model", "font"]) {
+        expect(asset(kind, source), `${kind} ${source}`).toBe(true);
+      }
+    }
+    // A source only one side has fits only that side's kinds.
+    for (const source of AssetSource.options) {
+      expect(asset("sfx", source)).toBe((sounds as string[]).includes(source));
+      expect(asset("image", source)).toBe((ArtSource.options as string[]).includes(source));
+    }
+    expect(asset("sfx", "none")).toBe(false);
+  });
+
+  it("allows up to ROUND_SIZE.max questions and answers in a round", () => {
+    const eight = many(8, (i) => ({ ...q0, id: `q${i}`, kind: "free", topic: "other" }));
+    const qs = eight.map((x) => ({
+      id: x.id,
+      text: "What should happen?",
+      topic: "other",
+      kind: "free",
+      options: [],
+      multi: null,
+      allowText: true,
+      allowYouDecide: true,
+    }));
+    expect(
+      EngineEvent.safeParse({ ...b, type: "questions.asked", round: 1, questions: qs }).success,
+    ).toBe(true);
+    const answers = qs.map((x) => ({ questionId: x.id, answer: { kind: "you-decide" } }));
+    expect(
+      EngineEvent.safeParse({ ...b, type: "questions.answered", round: 1, answers }).success,
+    ).toBe(true);
+  });
+
+  const HOSTILE: unknown[] = [
+    null,
+    undefined,
+    0,
+    -1,
+    Number.NaN,
+    "",
+    "../../etc/passwd",
+    [],
+    [null],
+    [{}],
+    {},
+    JSON.parse('{"__proto__": {"polluted": true}}'),
+    { to: "x", from: {}, changes: null, status: 3, version: "2" },
+    [{ id: 1, owner: null, paths: [1, null] }],
+    [{ questionId: null }, { questionId: null }],
+    "x".repeat(100_000),
+  ];
+  const ZERO_OK = new Set([
+    "file.written.bytes",
+    "file.written.version",
+    "file.deleted.version",
+    "strings.checked.extracted",
+    "strings.checked.captured",
+    "asset.created.bytes",
+  ]);
+  const OPTIONAL = new Set([
+    "file.written.botId",
+    "brief.proposed.diff",
+    "order.queued.writes",
+    "order.queued.module",
+    "workbench.versioned.paths",
+  ]);
+  const FIELDS: Record<string, string[]> = {
+    "file.written": ["path", "by", "hash", "bytes", "version", "created", "botId"],
+    "file.deleted": ["path", "by", "version"],
+    "file.opened": ["botId", "path"],
+    "order.rerun": ["orderId", "stalePaths"],
+    "build.result": ["result"],
+    "questions.asked": ["round", "questions"],
+    "questions.answered": ["round", "answers"],
+    "brief.proposed": ["record", "diff"],
+    "brief.approved": ["version", "editedFields"],
+    "design.updated": ["modules"],
+    "game.updated": ["game"],
+    "proof.result": ["result"],
+    "fuzz.result": ["result"],
+    "strings.checked": ["key", "extracted", "captured"],
+    "asset.created": ["path", "kind", "source", "by", "hash", "bytes"],
+    "order.queued": ["writes", "module"],
+    "workbench.versioned": ["paths"],
+  };
+
+  it("never throws on hostile input, and refuses it", () => {
+    for (const [type, fields] of Object.entries(FIELDS)) {
+      const good = valid(type);
+      for (const field of fields) {
+        for (const bad of HOSTILE) {
+          const input = { ...good, [field]: bad };
+          let ok: boolean | undefined;
+          expect(() => {
+            ok = EngineEvent.safeParse(input).success;
+          }, `${type}.${field}`).not.toThrow();
+          // Every hostile value is refused, except leaving an optional field out, an empty list where the
+          // contract allows one, and zero for a count or version.
+          const empty = Array.isArray(bad) && bad.length === 0;
+          const allowed =
+            (bad === undefined && OPTIONAL.has(`${type}.${field}`)) ||
+            (empty && ["paths", "editedFields"].includes(field)) ||
+            (bad === 0 && ZERO_OK.has(`${type}.${field}`));
+          expect(ok, `${type}.${field} = ${JSON.stringify(bad)?.slice(0, 30)}`).toBe(allowed);
+        }
+      }
+      expect(() => EngineEvent.safeParse({ ...b, type })).not.toThrow();
+    }
   });
 });

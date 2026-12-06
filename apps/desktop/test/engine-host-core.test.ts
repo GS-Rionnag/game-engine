@@ -718,6 +718,54 @@ describe("engine host controller", () => {
       parsesAll(posted);
     });
 
+    it("replaces an unavailable message with a fixed string for its reason", async () => {
+      const leaky = (
+        reason: "signed-out" | "unsupported" | "probe-failed" | "offline" | "not-installed",
+      ) =>
+        ({
+          checkedAt: 3,
+          windows: [],
+          unavailable: { reason, message: `leak ${SENTINEL} ${CONFIG_DIR}` },
+        }) satisfies UsageProbeResult;
+      const reasons = [
+        "signed-out",
+        "unsupported",
+        "probe-failed",
+        "offline",
+        "not-installed",
+      ] as const;
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () => fakeProvider({ usage: async () => leaky("signed-out") }),
+        readCodexUsage: async () => leaky("not-installed"),
+      });
+      host.handle(claudeUsage("u1"));
+      host.handle(codexUsage("u2"));
+      await tick();
+      const texts = posted.map((m) =>
+        m.kind === "usageResult" ? m.result.unavailable?.message : undefined,
+      );
+      expect(texts[0]).toBe("Sign in to see usage.");
+      expect(texts[1]).toBe("Not installed.");
+      const seen = new Set<string>();
+      for (const reason of reasons) {
+        const probe = setup(() => hanging(), {
+          providerFor: () => fakeProvider({ usage: async () => leaky(reason) }),
+        });
+        probe.host.handle(claudeUsage("u"));
+        await tick();
+        const message = probe.posted[0];
+        const text =
+          message?.kind === "usageResult" ? message.result.unavailable?.message : undefined;
+        expect(text).toBeTruthy();
+        expect(text).not.toContain(SENTINEL);
+        seen.add(text ?? "");
+      }
+      expect(seen.size).toBe(reasons.length);
+      expect(JSON.stringify(posted)).not.toContain(SENTINEL);
+      expect(JSON.stringify(posted)).not.toContain(CONFIG_DIR);
+      parsesAll(posted);
+    });
+
     it("posts nothing for a probe that settles after shutdown, and starts none after it", async () => {
       const gate = deferred();
       let probes = 0;

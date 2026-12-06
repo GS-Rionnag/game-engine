@@ -444,3 +444,95 @@ finding the user may waive after one fix attempt.
   a "someone new" description comes from a follow-up free question (topic `other`); the Director prompt says so. Free
   topics can repeat within a round — "latest answer" follows question order. The edit-and-approve UI strips line
   breaks from pasted text.
+- **A1a review → B2 / B4:** a free question id `card-<topic>` can collide with an engine-built card id and fail
+  `QuestionRound` uniqueness — B2 refuses free ids starting `card-`; a `studio` ask during a mystery build is accepted by
+  `validate.ts` without a card (the Director could wait forever) — B4 rejects it. The scribe running cap stays 3 until D3.
+- **Owner direction (2026-12-06) → §1.5, B9:** every bot runs on Claude — `BotProviders` / `Settings.bots` are void (A1c
+  omitted them), B0 added only `pins.cliVersions?` (no per-role `providers?`), B9 freezes CLI versions only.
+- **B0 (merged) → later orders:** the order's read set lives in `OrderRecord.readSet` (`reads` already holds slots; the
+  action keeps `reads`) — B1b and B8 store/read `readSet`; D1e decides whether to rename it to `reads` and updates §2.2.
+  B0 also added (beyond §2): `files.engine { files ≤200, reason: template|world|brief|lore|credits }` — the only action
+  that may write ENGINE_OWNED paths (B1b enforces; engine writes bump file versions like bot writes; `game.write` and
+  the brief render `game.json` / `brief.md` through it — see `plans/2026-12-06-m12-phase-wt.md` A1); `wb.importedFrom?:
+  ProjectRef` (B2/B4: a remix's parent brief counts as answered); `budget.raise { hardCapUsd?, maxOrders?,
+  maxDirectorTurns? }` — host-origin only, each value above the current one (B9 enforces; the needs-you card's
+  "raise"); `reads` on the run outcome; `key` on `gate.result` / `canon.result` (B1b stores it).
+- **B0 review → B5 / B6:** B5 ties the zod role schemas to `TesterReport` / `BotReport` with a type-level check
+  (`BotReport`'s `unknown` index signature admits non-JSON values); B6 stores a fuzz win as a `FindingRecord` (persona
+  `"fuzz"`, category `bug`) and keeps the last PASSED route somewhere — `wb.proof` holds only the latest, so a failed
+  recheck would lose it; a user waiver of a fuzz win needs a host action (Phase R).
+- **C1/C3 reviews → Phase U / B2 / D3:** the phase rail isn't mounted yet and picks the studio rail from orders (a
+  studio-only role or a Director questions/brief plan line); when Phase U mounts it, pass `studio` from C1's studio state
+  (`config.studio` or the first `questions.asked`) so the rail is right from the first event, keeping the order guess as
+  a fallback; the Director plan lines are keyed on `slot`, which D3 removes — give them a `plan` field before D3. The
+  critics' corner speech bubbles overlap Polaroid captions (pre-existing, seat/slot layout) — Phase U's composition fix.
+  `brief.approved` carries only edited field NAMES, so "approve with edits" shows edited text only if the engine first
+  emits a user-authored `brief.proposed` (as the C1 fixture does), which flashes needs-you briefly — B2 confirms the
+  event order (or emits the edited record with the approval); nothing clears a superseded proposal except a newer one.
+- **Phase W+T plan (frozen rev. 2) → B1b:** enforce a `files.engine` reason → paths table (`brief` → `brief.md` +
+  `game.json`; `template` → create-only outside `ENGINE_OWNED`, never over a live file; `world`/`lore`/`credits` → their
+  engine-owned roots); engine writes bump versions and emit `file.written { by: "engine" }`. B1b also wires the
+  `budget.raise` reducer case using B9's pure `applyRaise` (host origin only).
+- **B1a review (accept with notes) → B1b (B1b may edit `files.ts` for the first item):** `stage()` doesn't apply the
+  200-write cap to deletes (200 puts + 1 delete stages 201; `checkCommit` refuses only at commit) — cap at stage time;
+  `checkCommit` takes no role, so the `outside-role` check (ROLE_WRITE_ROOTS) must be added in B1b; keep `files.engine`
+  off paths a live order has leased; pre-parse read-set globs (worst case `staleReads` ~0.77 s at 2000 tree reads ×
+  2000 files, paid again on replay). **→ B2:** `project.import` stamps versions ≥ 1 (a live file at version 0 would make a
+  later delete invisible to readers). **→ Phase W:** `readFile`/`listTree` don't validate paths — the fs tools must;
+  `fs_edit` reads through `readFile` so the read is recorded; check `staleReads` early so an order can stop before
+  stale work. Customer uploads (`by: "customer"`) have no write path yet (Phase P).
+- **B5 review (accept with notes) → B10 / B7a / Phase P / D1a:** `to-records` lets any asset with `source: "uploads"`
+  through without a write — require uploads assets under `assets/uploads/**` / `sounds/uploads/**` (B10 or Phase P);
+  call `toRecords` inside the executor's try so `invalid` retries (a `ToRecordsCallerError` in `settle` would leave the
+  order `running`; type `RoleRun.role` as `ReportRole`); the noop branch drops `memoKey` (mystery keeps it — align);
+  `design.set` can be refused after `order.complete` was accepted (design.md written, no meta) — check physics before
+  commit; studio catalogue variants make `promptPins` skip the mystery archivist/scribe/artist/inspector until their
+  `*-studio.md` prompts exist (memo key falls back to ""). **B7a:** an Inspector noop has no verdict — never a pass.
+  **Phase P:** engine-fetched media (Codex images, AI audio, CC0 sounds) must be staged into the order's overlay or
+  recorded by the engine itself — `to-records` rejects assets the run didn't write; `SoundSource` lacks `internet` (S6
+  addendum). **D1a:** move the `LoreCard` import before `schemas.ts` is deleted.
+- **B9 (merged, re-review: accept with notes) → B9b follow-up + B1b/B10:** continue steps journal an engine `heads-up`
+  message ("Budget limit <which>: N.") that `budgetLimits` parses back — not forgeable today (engine-only, anchored) but
+  brittle: **interim only**. Replace it with a dedicated engine-only record or `budget.raise` stored in `wb` (B1b wires
+  `applyRaise`, host origin only); keep the message as display text. **B9b (small, queued):** step from
+  `max(used, limit)` (an overshoot — limit $10, spent $16 — now re-pauses at once); `ledger.ts` ~L170 reads
+  `budgetLimits` instead of the constants; a test that resumes an engine from a journal after a continue. Mystery builds
+  lost the forced finish at turn 16 — they run until a stall or the turn-150 pause.
+- **B1b review (accept with notes) → B9b / B2 / B3a / B8 / B10 / Phase P:** B9b also narrows `ENGINE_WRITE_PATHS` in
+  `state.ts`: `world` → exactly `src/ce/world-data.ts`; `template` outside `ENGINE_OWNED` → create-only under `src/**`
+  only (never `design.md`/`assets/**`), and refused when `wb.importedFrom` is set; B9b wires `applyRaise` into a `wb`
+  limits field (a host raise is accepted but changes nothing until then) and replaces B9's message trick. Until B3a,
+  glob leases aren't acquired at admission — the commit check uses the order's own `writes` (fine meanwhile). A commit
+  both stale and with a bad path re-runs before failing (acceptable). **B10:** the live reduce (`engine.ts` ~L182)
+  passes no `origin` while replay (~L447) passes the record — pass it live too. **B2:** roles with no write roots can
+  complete with neither report nor noop — require one. **B8:** a stale run's `memoKey` stays on the re-run order.
+  **Phase P:** until A4, credits paths are bot-writable; an artist's `assets/**` lease makes a credits engine write throw —
+  the emitter waits and retries.
+- **B8 review (accept; consult perf fixed in B8-fix) → B10 / B2:** `engine-loop.ts` ~L414 switches to
+  `completionMemoKey`; `state.ts` must stop carrying a stale run's memoKey through `order.rerun`; the memo `inputSlice`
+  must include read versions (else a replayed hit re-runs on stale reads until it escalates); resume's replay ignores
+  `files.engine` writes (e.g. lore re-rendered after an archivist re-run) — B10 decides; ledger `keys` option must be
+  passed (stale lines by input key).
+- **W4 (blob store) → W5:** temp files are `.tmp-*` in the shard folder (gc cleans them, not a `tmp/` sweep on open);
+  one store per game; run gc only when no orders are running (put-return → journal record is unprotected).
+- **B2 review (reject → B2-fix: host-only studio answers + import, import refuses engine-owned paths, `untouched`
+  covers all records, `roundsAtApproval` so user edits persist, no propose while a round is open) → B4 / B7b / B10:**
+  B4 enforces "only Archivist orders before the first approval" and "a pending revision blocks maker orders" in the
+  REDUCER too (engine-origin orders bypass validate); in a remix the Director re-asks parent art/sound sources no longer
+  available and slugs missing from the current world. B7b's fallback never proposes with stale answers. B10 passes
+  `origin` on live reduces and journals answers / import / approve as `host`.
+- **B3a review (accept) → B3b / B4:** B3b's scheduler runs `checkWrites` + `canAcquire` BEFORE journaling
+  `order.admit` (a refused/blocked admit throws and could retry forever) — export one shared resolver. B4: run
+  `checkWrites` in `validate` at order creation; refuse a maker order with `writes: []` (it leases nothing); designer /
+  builder orders naming a module are refused (stricter than §2.1 — align validate); a design change doesn't re-check globs
+  already leased by live orders. Studio journals from before B3a won't replay `order.start` (fine: studio not wired yet).
+- **T16 (merged) → T15 / Phase Q:** `no-captured-text` joined canon v2's code union (additive); `unknown-name` stays a
+  warning — show warnings to the Inspector.
+- **B4 review (accept; reducer gate added in B4-fix) → B6 / B7b / B10:** validate has no gate keys — the Tester accepts a
+  stale `test.ok` at an old project key and the Critic/Inspector a proof from an old dist; B6 passes `keys` into validate
+  (B4-fix adds the cheap critic check `proof.key === build.test.dist?.key`). B7b/B10: the Director's actions emit
+  `brief.propose` before `order.create`. `designProblems` checks only physics + paths — a design older than the latest
+  brief still passes (B6/B7b decide whether a re-approval invalidates the design).
+- **B3b review (accept) → next state.ts order / B10:** `state.ts` ~L320 must call `dupGuard(d.wb, given.slot, given)` (else
+  the studio duplicate guard never fires in the reducer); B10 fails each `Schedule.refused` order exactly once
+  (`order.end failed`); dedupe the two `workKey` implementations (state.ts ~L624 vs order-machine).
