@@ -9,15 +9,19 @@
  * Recording a spawn: call `record` the moment the child has a pid, with `spawnedAt` (the parent's wall clock at
  * spawn) and no `startedAt`. The line is written synchronously, before `record` returns, so a crash right after
  * the spawn still leaves the pid in the ledger (the OS start-time lookup takes ~1 s on Windows; waiting for it
- * would orphan the child if the app died meanwhile). The ledger then looks up the OS start time with its probe and
- * appends the entry again with `startedAt` (dropped when the run was removed first, or when the lookup finds a
- * process that didn't start near `spawnedAt`).
+ * would orphan the child if the app died meanwhile). Where lookups are cheap (POSIX: `ps`, a few ms) the ledger
+ * then looks up the OS start time with its probe and appends the entry again with `startedAt` (dropped when the
+ * run was removed first, or when the lookup finds a process that didn't start inside the spawn window). On
+ * Windows that lookup is a PowerShell/CIM process (~0.5 s wall clock and a CPU spike per spawn, measured; the
+ * cost is the same for one pid or many), so there the spawn-time entry is all that is written (`fillStartTime`).
+ * The spawn window below is already tight, so the late fill buys little.
  *
  * The sweep kills an entry's tree only when the process still exists AND is still the same process: with
- * `startedAt` (OS start time, both sides from the same clock), within `toleranceMs` of it; without (the app died
- * before the lookup returned), its OS start time within `SPAWN_TOLERANCE_MS` of `spawnedAt`. A reused pid belongs
- * to someone else and is left alone. Entries written before `spawnedAt` existed carry only `startedAt` and sweep
- * as they always did.
+ * `startedAt` (OS start time), within `toleranceMs` of it (both values come from the same probe, so a live process
+ * reads back the very value that was stored; the ±1 s is slack for entries written by older builds and for clock
+ * adjustments, and stays as it was); without, its OS start time inside the spawn window `[spawnedAt −
+ * SPAWN_BEFORE_MS, spawnedAt + SPAWN_AFTER_MS]`. A reused pid belongs to someone else and is left alone. Entries
+ * written before `spawnedAt` existed carry only `startedAt` and sweep as they always did.
  */
 import { execFile } from "node:child_process";
 import {
@@ -53,12 +57,20 @@ export interface ProcessProbe {
 const PROBE_TIMEOUT_MS = 10_000;
 
 /**
- * How far a live process's OS start time may sit from an entry's `spawnedAt` (when the entry has no `startedAt`)
- * and still count as ours: ±2 s. `spawnedAt` is read just after `spawn()` returns, so the OS time precedes it by
- * the spawn latency (milliseconds; up to ~1 s on a saturated machine), and `ps -o lstart` truncates to whole
- * seconds (up to 1 s more). A recycled pid would have to be reissued inside that window around our own spawn.
+ * The window a live process's OS start time must fall in, relative to an entry's `spawnedAt` (when the entry has
+ * no `startedAt`), to count as ours. It is asymmetric on purpose:
+ *  - Before `spawnedAt`, up to 2 s: `spawnedAt` is read just after `spawn()` returns, so the OS start time
+ *    precedes it by the spawn latency (milliseconds; up to ~1 s on a saturated machine), and `ps -o lstart`
+ *    truncates to whole seconds (up to 1 s more); timer slack adds a little.
+ *  - After `spawnedAt`, only 50 ms: our process already existed when we read the clock, and a process that reuses
+ *    our pid can only be created after ours is gone, i.e. after the spawn. The 50 ms covers only clock
+ *    granularity between `Date.now()` and the OS clock, so a pid reused soon after the spawn is not mistaken for ours.
  */
-const SPAWN_TOLERANCE_MS = 2000;
+const SPAWN_BEFORE_MS = 2000;
+const SPAWN_AFTER_MS = 50;
+
+const inSpawnWindow = (started: number, spawnedAt: number): boolean =>
+  started >= spawnedAt - SPAWN_BEFORE_MS && started <= spawnedAt + SPAWN_AFTER_MS;
 
 const noop = (): void => {};
 
@@ -151,6 +163,14 @@ function isNotFound(e: unknown): boolean {
   return typeof e === "object" && e !== null && (e as { code?: unknown }).code === "ENOENT";
 }
 
+export interface PidLedgerOptions {
+  /**
+   * Look up the OS start time of every spawn-time entry and append it (default: off on Windows, on elsewhere).
+   * Off, entries stay spawn-time-only and sweep on the spawn window.
+   */
+  fillStartTime?: boolean;
+}
+
 export class PidLedger {
   readonly #path: string;
   readonly #probe: ProcessProbe;
@@ -159,10 +179,17 @@ export class PidLedger {
   /** Spawn-time entries whose OS start time is still being looked up, by pid. */
   readonly #pending = new Map<number, PidEntry>();
 
-  /** `probe` fills in the OS start time of entries recorded with only `spawnedAt`. */
-  constructor(path: string, probe: ProcessProbe = osProcessProbe()) {
+  readonly #fillStartTime: boolean;
+
+  /** `probe` fills in the OS start time of entries recorded with only `spawnedAt` (see `PidLedgerOptions`). */
+  constructor(
+    path: string,
+    probe: ProcessProbe = osProcessProbe(),
+    options: PidLedgerOptions = {},
+  ) {
     this.#path = path;
     this.#probe = probe;
+    this.#fillStartTime = options.fillStartTime ?? process.platform !== "win32";
   }
 
   /**
@@ -178,7 +205,7 @@ export class PidLedger {
     } catch (err) {
       return Promise.reject(err);
     }
-    if (entry.startedAt === undefined) {
+    if (entry.startedAt === undefined && this.#fillStartTime) {
       this.#pending.set(entry.pid, entry);
       this.#fill(entry).catch(noop);
     } else {
@@ -209,11 +236,12 @@ export class PidLedger {
           continue;
         }
         const started = await probe.startTimeOf(e.pid);
-        const [recorded, tolerance] =
-          e.startedAt !== undefined
-            ? [e.startedAt, toleranceMs]
-            : [e.spawnedAt as number, SPAWN_TOLERANCE_MS];
-        if (started === undefined || Math.abs(started - recorded) > tolerance) {
+        const same =
+          started !== undefined &&
+          (e.startedAt !== undefined
+            ? Math.abs(started - e.startedAt) <= toleranceMs
+            : inSpawnWindow(started, e.spawnedAt as number));
+        if (!same) {
           skipped.push(e.pid); // gone, or the pid now belongs to another process
           continue;
         }
@@ -238,8 +266,7 @@ export class PidLedger {
   /** Looks up a spawn-time entry's OS start time and records it, unless the run is gone or the pid isn't ours. */
   async #fill(e: PidEntry): Promise<void> {
     const started = await this.#probe.startTimeOf(e.pid).catch(() => undefined);
-    const ours =
-      started !== undefined && Math.abs(started - (e.spawnedAt as number)) <= SPAWN_TOLERANCE_MS;
+    const ours = started !== undefined && inSpawnWindow(started, e.spawnedAt as number);
     await this.#serial(async () => {
       if (this.#pending.get(e.pid) !== e) return; // removed, re-recorded or swept meanwhile
       this.#pending.delete(e.pid);
