@@ -268,8 +268,12 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 |---|---|
 | N1 paths (reject: node_modules writes → fixed → accept, Opus security) | done 73d7994 — 34 tests |
 | A0 desktop role maps (accept) | done 5c880b8 |
-| A0b engine role maps (reject: catalogue tests iterate every BotType → fix running) | fix running |
+| A0b engine role maps (reject: catalogue tests iterate every BotType → fixed → accept) | done f0df64b — wave 1 complete |
 | N2 project contracts (Opus) | running |
 ### Phase 0c usage meter (owner request)
 - Research done (`research/2026-12-06-usage-meter.md`): CLI only — Claude `get_usage` control request, Codex
   `app-server` `account/rateLimits/read`; owner OK'd Codex CLI use for usage. U0 verification running (read-only).
+- 2026-12-06 17:40–17:50 UTC: the Claude Work 5-hour limit stopped all four delegates (N2, U1, the 10.4c fix-2
+  re-review, the K2b vetting); the other Claude account was already at 0 %. Resumed in their own threads (same
+  worktrees, partial work kept) right after the 12:50 pm ET reset. Lesson: pace Opus-xhigh reviews; check the usage
+  meter before a wave once it exists.
