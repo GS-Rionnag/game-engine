@@ -5,6 +5,7 @@ export * from "./constants";
 export * from "./consult";
 export * from "./cost";
 export * from "./director";
+export * from "./engine";
 export * from "./gates";
 export * from "./journal";
 export * from "./journal-codec";

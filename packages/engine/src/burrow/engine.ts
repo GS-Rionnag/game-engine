@@ -1,0 +1,493 @@
+/**
+ * The Burrow engine shell (WO11.B2b5, spec §4.1–§4.7): wires the pure modules and adapters into one
+ * journaled, deterministic (under an injected `Clock`) orchestrator loop. The order loop lives in
+ * `engine-loop.ts`; this module owns the journal, the Director, the checks after a refused finish, the
+ * customer's commands and the build's ending.
+ *
+ * Every state change is one `BurrowAction`: journaled (fsynced per `needsSync`), reduced, and its events
+ * emitted with `buildId`, `seq` (0, 1, 2… per engine, like the fixed pipeline) and `at`. An action that
+ * doesn't fit the state is dropped unjournaled (`options.onDropped` sees it). So `fold(journal)` always
+ * equals the live workbench.
+ *
+ * Director wakes (`wake.ts`, debounced): at start (no debounce), when the running set drains, on an
+ * order failure, rejection, bounce or stale result, on customer messages and answers, on a refused
+ * finish, on mailbox flags, and after a turn that leaves nothing live (the stall counter then forces the
+ * final turn). No turn starts while a question card is open: chat sent then is journaled (never taken as
+ * the answer, never canceling anything) and reaches the Director with the answers. A turn is forced when
+ * `checkBudgets` says `forceFinal`; a fatal budget fails the build.
+ *
+ * Endings: before `build.finish` / `build.fail` is journaled, live orders are canceled and their runs
+ * aborted, so the ending's event is the last one. A finish emits `build.completed` with a `gameId` the
+ * caller saves under (the blueprint's `meta.id`, else the build id) and the blueprint; `done` carries
+ * the title and pitch too (the event's contract has no field for them).
+ */
+import { Blueprint, type EngineEvent } from "@ce/contracts";
+import { checkBudgets } from "./budgets";
+import type { ChecksRunner } from "./checks-runner";
+import { runDirectorTurn } from "./director";
+import { createOrderLoop } from "./engine-loop";
+import { evaluateFinish } from "./gates";
+import { needsSync } from "./journal-codec";
+import { flagsFor } from "./mailbox";
+import type { ResultMemo } from "./memo";
+import { isTerminal } from "./order-machine";
+import type { PidLedger } from "./pid-ledger";
+import type { ResourceProbe } from "./resources";
+import { reduce } from "./state";
+import type {
+  BotExecutor,
+  BurrowAction,
+  BurrowConfig,
+  Clock,
+  DatasetIndex,
+  DirectorRunner,
+  EventBody,
+  JournalRecord,
+  Workbench,
+} from "./types";
+import { due, onTrigger, onTurnEnd, onTurnStart, WAKE_IDLE, type WakeState } from "./wake";
+import { emptyWorkbench } from "./workbench";
+
+/** The engine-run checks: canon/case lock/tester after writes, and the checks a refused finish needs. @public */
+export type GateChecks = Pick<ChecksRunner, "afterWrite" | "onFinishRefused">;
+
+/** Where records go: a `JournalWriter`, or anything with its `append`. @public */
+export interface BurrowJournal {
+  append(r: JournalRecord, opts?: { sync?: boolean }): Promise<void>;
+}
+
+/** The world the Director plans in: the slug index (`validateTurn`) and the summary's world map. @public */
+export interface BurrowDataset {
+  index: DatasetIndex;
+  worldSummary: string;
+  /** The Director's rules, catalogue and playbook; the ledger's default otherwise. */
+  staticRules?: string;
+}
+
+/** Engine tuning and debug hooks. @public */
+export interface BurrowEngineOptions {
+  /** The new build's id; a random UUID otherwise. */
+  newBuildId?: () => string;
+  /** The Director wake debounce (default `DIRECTOR_DEBOUNCE_MS`). */
+  debounceMs?: number;
+  /** Sees every action dropped because it didn't fit the state (debugging, tests). */
+  onDropped?: (a: BurrowAction, error: unknown) => void;
+}
+
+export interface BurrowEngineDeps {
+  executor: BotExecutor;
+  director: DirectorRunner;
+  journal: BurrowJournal;
+  clock: Clock;
+  resources: ResourceProbe;
+  memo: ResultMemo;
+  pidLedger: Pick<PidLedger, "record" | "remove">;
+  checks: GateChecks;
+  dataset: BurrowDataset;
+  onEvent(e: EngineEvent): void;
+  config?: BurrowEngineOptions;
+}
+
+/** How a build ended. @public */
+export interface BurrowResult {
+  status: "finished" | "failed" | "canceled";
+  reason?: string;
+  /** Finished builds: what to save the game under, and its title and pitch. */
+  gameId?: string;
+  title?: string;
+  pitch?: string;
+}
+
+export interface BurrowEngine {
+  /** Starts a build; returns its id. */
+  start(prompt: string, config: BurrowConfig): string;
+  /** Continues a build from its journal: replays the events, re-queues in-flight orders. */
+  resume(records: readonly JournalRecord[]): void;
+  /** A customer chat message: never cancels orders, wakes the Director (unless a card is open). */
+  message(text: string): void;
+  /** Answers to the open question card. */
+  answer(answers: Workbench["request"]["answers"]): void;
+  cancel(): void;
+  /** Pause the crew: nothing new starts, in-flight work finishes. */
+  pause(): void;
+  /** Lifts a customer or sign-in pause (a quota pause lifts itself at the reset). */
+  resumeCrew(): void;
+  /** The live workbench (undefined before `start` / `resume`). */
+  workbench(): Workbench | undefined;
+  done: Promise<BurrowResult>;
+}
+
+type Ending = Extract<BurrowAction, { t: "build.finish" | "build.fail" }>;
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
+  const { clock, config: opts = {} } = deps;
+  let wb: Workbench | undefined;
+  let nextSeq = 1;
+  let eventSeq = 0;
+  let startedAt = 0;
+  /** The build is ending: no new work, no new turns; commits still allowed until `closed`. */
+  let ending = false;
+  /** The final event is out: nothing more is journaled or emitted. */
+  let closed = false;
+  let ws: WakeState = WAKE_IDLE;
+  let directorCtl: AbortController | undefined;
+  let cancelDirectorTimer: (() => void) | undefined;
+  let cancelWallClock: (() => void) | undefined;
+  let flagSeq = 0;
+  let tail: Promise<void> = Promise.resolve();
+  let queue: Promise<void> = Promise.resolve();
+  let kickQueued = false;
+  let resolveDone!: (r: BurrowResult) => void;
+  const done = new Promise<BurrowResult>((r) => {
+    resolveDone = r;
+  });
+
+  const live = (): boolean => wb !== undefined && wb.status === "running" && !ending;
+  const current = (): Workbench => wb as Workbench;
+  /** `reduce` ignores the workbench for `build.start`; anything else needs the live one. */
+  const baseFor = (a: BurrowAction): Workbench => {
+    if (a.t === "build.start") return emptyWorkbench(a.buildId, a.prompt, a.config);
+    if (!wb) throw new Error(`${a.t} before build.start`);
+    return wb;
+  };
+
+  // ── Journal, reduce, emit ─────────────────────────────────────────────────────────────────────
+
+  function emit(body: EventBody): void {
+    if (closed || !wb) return;
+    const at = new Date(clock.now()).toISOString();
+    deps.onEvent({ ...body, buildId: wb.buildId, seq: eventSeq++, at } as EngineEvent);
+  }
+
+  function append(r: JournalRecord): void {
+    const p = deps.journal.append(r, { sync: needsSync(r) }).catch((e: unknown) => crash(e));
+    tail = tail.then(() => p);
+  }
+
+  function commit(a: BurrowAction): boolean {
+    if (closed || (!wb && a.t !== "build.start")) return false;
+    const rec = { seq: nextSeq, at: clock.now(), a };
+    let r: ReturnType<typeof reduce>;
+    try {
+      r = reduce(baseFor(a), a, { seq: rec.seq, at: rec.at });
+    } catch (e) {
+      opts.onDropped?.(a, e);
+      return false;
+    }
+    nextSeq += 1;
+    wb = r.wb;
+    append(rec);
+    for (const ev of r.events) {
+      emit(ev);
+      wakeOn(ev);
+    }
+    loop.afterCommit();
+    return true;
+  }
+
+  function ephemeral(body: EventBody): void {
+    if (closed || !wb) return;
+    append({ seq: nextSeq++, at: clock.now(), ephemeral: body });
+    emit(body);
+  }
+
+  /** The journal failed: nothing can be trusted to disk any more. */
+  function crash(e: unknown): void {
+    if (closed) return;
+    ending = true;
+    stopAll();
+    emit({ type: "build.failed", reason: "engine-crashed", detail: errorText(e).slice(0, 2000) });
+    closed = true;
+    resolveDone({ status: "failed", reason: `the journal failed: ${errorText(e)}` });
+  }
+
+  function serial(fn: () => Promise<void> | void): Promise<void> {
+    const run = queue.then(fn);
+    queue = run.catch((e: unknown) => {
+      if (!closed) void endBuild({ t: "build.fail", reason: "engine-crashed" }, errorText(e));
+    });
+    return queue;
+  }
+
+  // ── Wakes and the Director ────────────────────────────────────────────────────────────────────
+
+  function wakeOn(ev: EventBody): void {
+    switch (ev.type) {
+      case "order.failed":
+      case "order.rejected":
+      case "order.stale":
+        trigger(ev.type);
+        return;
+      case "message.sent":
+        if (ev.kind === "bounce") trigger("bounce");
+        else if (ev.from !== "engine" && ev.from !== "customer" && wb) {
+          if (flagsFor(wb, { sinceSeq: flagSeq }).length > 0) trigger("flags");
+          flagSeq = wb.seq;
+        }
+        return;
+    }
+  }
+
+  function trigger(_reason: string, debounceMs = opts.debounceMs): void {
+    if (!live()) return;
+    ws = onTrigger(ws, clock.now(), debounceMs);
+    armDirector();
+  }
+
+  function armDirector(): void {
+    cancelDirectorTimer?.();
+    cancelDirectorTimer = undefined;
+    if (ws.running || !ws.pending || ws.dueAt === undefined) return;
+    const wait = ws.dueAt - clock.now();
+    if (wait > 0) cancelDirectorTimer = clock.setTimer(wait, kick);
+    else kick();
+  }
+
+  function maybeDirector(): void {
+    const w = current();
+    const now = clock.now();
+    if (!live() || w.questionCards.open || !due(ws, now)) return;
+    ws = onTurnStart(ws, now);
+    const forced = checkBudgets(w, now, startedAt).forceFinal;
+    const ctl = new AbortController();
+    directorCtl = ctl;
+    runDirectorTurn(
+      w,
+      {
+        runner: deps.director,
+        idx: deps.dataset.index,
+        worldSummary: deps.dataset.worldSummary,
+        ...(deps.dataset.staticRules !== undefined
+          ? { staticRules: deps.dataset.staticRules }
+          : {}),
+        clock,
+        signal: ctl.signal,
+      },
+      forced,
+    ).then(
+      (actions) => serial(() => applyTurn(actions, ctl)),
+      (e: unknown) =>
+        serial(async () => {
+          if (ctl.signal.aborted || !live()) return;
+          commit({ t: "director.failed", reason: errorText(e).slice(0, 300) });
+          await endBuild({ t: "build.fail", reason: "engine-crashed" });
+        }),
+    );
+  }
+
+  /** Drops what a turn computed on an older workbench can no longer do (cancel an ended order…). */
+  function fit(a: BurrowAction): BurrowAction {
+    if (a.t !== "director.turn") return a;
+    const w = current();
+    const { cancel, retire, ...rest } = a.turn;
+    const c = (cancel ?? []).filter((id) => {
+      const o = w.orders[id];
+      return o !== undefined && !isTerminal(o.state);
+    });
+    const r = (retire ?? []).filter((id) => w.bots[id]?.alive === true);
+    const turn = {
+      ...rest,
+      ...(c.length > 0 ? { cancel: c } : {}),
+      ...(r.length > 0 ? { retire: r } : {}),
+    };
+    return { ...a, turn };
+  }
+
+  async function applyTurn(actions: BurrowAction[], ctl: AbortController): Promise<void> {
+    if (directorCtl === ctl) directorCtl = undefined;
+    if (ctl.signal.aborted || !live()) return;
+    let refused = false;
+    for (const a of actions) {
+      if (a.t === "build.finish" || a.t === "build.fail") {
+        await endBuild(a);
+        return;
+      }
+      commit(fit(a));
+      if (a.t === "director.turn" && a.rejections.some((r) => r.path === "finish")) refused = true;
+    }
+    ws = onTurnEnd(ws, clock.now(), opts.debounceMs);
+    if (refused) {
+      const verdict = evaluateFinish(current());
+      const acts = await deps.checks.onFinishRefused(
+        current(),
+        verdict.ok ? undefined : verdict.missing,
+      );
+      for (const a of acts) if (live()) commit(a);
+      trigger("finish-refused");
+    }
+    if (live() && !Object.values(current().orders).some((o) => !isTerminal(o.state))) {
+      trigger("idle");
+    }
+    armDirector();
+    kick();
+  }
+
+  // ── The tick ──────────────────────────────────────────────────────────────────────────────────
+
+  function tick(): void {
+    kickQueued = false;
+    if (!live()) return;
+    const b = checkBudgets(current(), clock.now(), startedAt);
+    const fatal = b.exceeded.filter((x) => x.fatal);
+    if (fatal.length > 0) {
+      const reason = fatal.some((x) => x.kind === "wallClock")
+        ? "timeout"
+        : `budget exceeded: ${fatal.map((x) => x.reason).join("; ")}`;
+      void serial(() => endBuild({ t: "build.fail", reason }));
+      return;
+    }
+    loop.pump();
+    maybeDirector();
+  }
+
+  /** A tick on the next microtask (coalesced), so callers never re-enter the loop. */
+  function kick(): void {
+    if (kickQueued || closed) return;
+    kickQueued = true;
+    queueMicrotask(tick);
+  }
+
+  // ── Endings ───────────────────────────────────────────────────────────────────────────────────
+
+  function stopAll(): void {
+    directorCtl?.abort();
+    directorCtl = undefined;
+    cancelDirectorTimer?.();
+    cancelWallClock?.();
+    loop.stop();
+  }
+
+  async function endBuild(a: Ending, crashDetail?: string, canceled = false): Promise<void> {
+    if (ending || !wb) return;
+    ending = true;
+    stopAll();
+    const why = canceled ? "the build was canceled" : "the build ended";
+    for (const o of Object.values(current().orders)) {
+      if (!isTerminal(o.state))
+        commit({ t: "order.end", orderId: o.id, to: "canceled", reason: why });
+    }
+    if (crashDetail !== undefined)
+      commit({ t: "director.failed", reason: crashDetail.slice(0, 300) });
+    commit(a);
+    let result: BurrowResult;
+    if (a.t === "build.finish") {
+      const bp = Blueprint.safeParse(current().slots.blueprint?.value);
+      const gameId = bp.success ? bp.data.meta.id : current().buildId;
+      emit({ type: "build.completed", gameId, ...(bp.success ? { blueprint: bp.data } : {}) });
+      result = { status: "finished", gameId, title: a.title, pitch: a.pitch };
+    } else {
+      result = { status: canceled ? "canceled" : "failed", reason: a.reason };
+    }
+    closed = true;
+    await tail;
+    resolveDone(result);
+  }
+
+  // ── The order loop ────────────────────────────────────────────────────────────────────────────
+
+  const loop = createOrderLoop({
+    executor: deps.executor,
+    clock,
+    resources: deps.resources,
+    memo: deps.memo,
+    pidLedger: deps.pidLedger,
+    checks: deps.checks,
+    wb: current,
+    live,
+    commit,
+    ephemeral,
+    flushed: () => tail,
+    serial,
+    trigger: (reason) => trigger(reason),
+    fail: (reason) => void serial(() => endBuild({ t: "build.fail", reason })),
+    kick,
+  });
+
+  function begin(): void {
+    const left = current().config.wallClockMs - (clock.now() - startedAt);
+    cancelWallClock = clock.setTimer(Math.max(0, left), kick);
+  }
+
+  // ── Public API ────────────────────────────────────────────────────────────────────────────────
+
+  return {
+    start(prompt, config) {
+      if (wb) throw new Error("this engine already runs a build");
+      const buildId = opts.newBuildId?.() ?? globalThis.crypto.randomUUID();
+      commit({ t: "build.start", buildId, prompt, config });
+      startedAt = clock.now();
+      begin();
+      trigger("start", 0);
+      return buildId;
+    },
+
+    resume(records) {
+      if (wb) throw new Error("this engine already runs a build");
+      for (const r of records) {
+        if ("ephemeral" in r) {
+          nextSeq = r.seq + 1;
+          if (wb) emit(r.ephemeral);
+          continue;
+        }
+        const out = reduce(baseFor(r.a), r.a, r);
+        if (r.a.t === "build.start") startedAt = r.at;
+        wb = out.wb;
+        nextSeq = r.seq + 1;
+        for (const ev of out.events) emit(ev);
+      }
+      if (!wb) throw new Error("the journal has no build.start");
+      flagSeq = wb.seq;
+      if (wb.status !== "running") {
+        closed = true;
+        resolveDone({ status: wb.status === "finished" ? "finished" : "failed" });
+        return;
+      }
+      for (const o of Object.values(wb.orders)) {
+        if (o.state === "admitted" || o.state === "running" || o.state === "input-required") {
+          commit({ t: "order.end", orderId: o.id, to: "interrupted", reason: "the app restarted" });
+          commit({ t: "order.requeue", orderId: o.id });
+        }
+      }
+      const paused = wb.crew.paused;
+      if (paused?.reason === "quota" && paused.resumesAt !== undefined) {
+        loop.armResume(paused.resumesAt);
+      }
+      begin();
+      trigger("resume", 0);
+    },
+
+    message(text) {
+      if (!live()) return;
+      commit({ t: "customer.message", text });
+      if (!current().questionCards.open) trigger("customer");
+    },
+
+    answer(answers) {
+      if (!live()) return;
+      commit({ t: "answers", answers });
+      trigger("answers");
+    },
+
+    cancel() {
+      if (!live()) return;
+      void endBuild({ t: "build.fail", reason: "cancelled" }, undefined, true);
+    },
+
+    pause() {
+      if (!live() || current().crew.paused) return;
+      commit({ t: "crew.pause", reason: "customer" });
+    },
+
+    resumeCrew() {
+      const p = wb?.crew.paused;
+      if (!live() || !p || p.reason === "quota") return;
+      commit({ t: "crew.resume" });
+      kick();
+    },
+
+    workbench: () => wb,
+    done,
+  };
+}
