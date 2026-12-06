@@ -5,8 +5,9 @@ description: "Picking with raycasting, camera controls, transform gizmos, drag, 
 
 > **Studio preamble (three.js).** Written for r186; the studio pins r187 (three 0.187.0): see `skills/three/SKILL.md` for r187 changes.
 > There is NO network and no installs. Import from the bundled `three` and `three/examples/jsm/...`; import maps, CDN script tags and `npx`/`npm` lines do not apply. Every asset (models, textures, HDR, audio, fonts) is packed into the build as `data:`/`blob:` URLs, so examples that load by relative path or URL (`"model.glb"`, `"color.jpg"`) are illustrations: load the project's embedded asset URLs instead (fonts are inline `data:` URIs). `import.meta.url` is defined by the build (do not build asset URLs from it). KTX2/Basis is not usable (the transcoder files are not packaged). Draco works only if the template supplies the decoder files: call `setDecoderPath({ js, wasm })` with the template's URLs. The template's fixed-timestep loop owns simulation: `renderer.setAnimationLoop` / `requestAnimationFrame` examples are render-only, so keep game logic and `Timer` deltas out of them (use the template's `dt`). The studio renders with `WebGLRenderer`; the WebGPU/TSL sections are reference only and untested in the sandbox.
+> The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a `WebGLRenderer` or appends a canvas is illustrative.
 
-<!-- studio-kit: added studio preamble (assets, no network, bundled imports, KTX2/Draco, template loop, r186 note) -->
+<!-- studio-kit: added studio preamble (template-handles line, assets, no network, bundled imports, KTX2/Draco, template loop, r186 note) -->
 
 # Three.js Interaction
 
@@ -242,6 +243,9 @@ renderer.setAnimationLoop(animate);
 ```
 
 ### PointerLockControls
+
+> **Unavailable in the studio:** the game frame's sandbox blocks the Pointer Lock API.
+<!-- studio-kit: PointerLockControls unavailable marker moved directly under the heading -->
 
 ```javascript
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";

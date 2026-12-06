@@ -1369,10 +1369,11 @@
             "marked the requestAnimationFrame -> setAnimationLoop mistake as not applicable (the template's loop owns rendering)",
             "removed the 'three/examples/jsm does not resolve under the import map' mistake line (bundled build: the studio imports from three/examples/jsm)",
             "rewrote 4 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)"
           ],
           "original_sha256": "0ab1b79cb977a1b5b03b247f9ef677acc76c3ee80d42904afb1b66838a19c481",
-          "sha256": "c312b9c1f5bd0e821803c3d4c00b50f4513e47c15ba529089814db2efd2060e6"
+          "sha256": "1e83e5599dbeff629a60ad685a3f3b42feb4517b72bcd6131416eb6d1067ccd3"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1413,10 +1414,12 @@
             "marked the 'Draco file without a DRACOLoader' mistake with the studio decoder-path requirement",
             "removed the threejs-react-three-fiber See Also pointer (React Three Fiber is not a studio engine; the skill is not vendored)",
             "rewrote 5 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)",
+            "added setDecoderPath({ js: dracoJsUrl, wasm: dracoWasmUrl }) to the DRACOLoader mistake-example code; annotated first use of dracoJsUrl/dracoWasmUrl (template-provided data:/blob: URLs, never from import.meta.url) (WO12.K2c)"
           ],
           "original_sha256": "25ca0a26ce01a1151c6757757569ef7bea56bc1af77b216c386c136060e5952d",
-          "sha256": "c3f373d8df4d363498629522bc5af64860254f430c427269a4e78d1b5c498a57"
+          "sha256": "add22a5017485343c95886dba2ac6dca10e72d82b63a3acc72e823c0d7a74026"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1442,10 +1445,11 @@
             "removed the '<script src=three.min.js> -> module import map' mistake line (script-tag loading does not apply to a bundled build)",
             "removed the threejs-react-three-fiber See Also pointer (React Three Fiber is not a studio engine; the skill is not vendored)",
             "rewrote 2 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)"
           ],
           "original_sha256": "cb6a0db8f05bb7d8196cad0ca6ae245e2baec53da4675e1b94be4fa735ed8a09",
-          "sha256": "10e8f1ddd4e1a7c8a92744d902cefc422980b288fdbf0c2ddf2e756eb68cb66f"
+          "sha256": "d70a6c7ee5ad573e5b8e3d85f69c7ea60e2368e9d7c8f977490d0aab30d9e769"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1468,10 +1472,11 @@
             "added a note that the TextGeometry typeface font must be an embedded asset (no network)",
             "removed the 'three/examples/jsm does not resolve under the import map' mistake line (bundled build: the studio imports from three/examples/jsm)",
             "rewrote 6 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)"
           ],
           "original_sha256": "c29c1568cb56e902999b6a50316cd5079c53ee620138148897d269e9716e8da7",
-          "sha256": "37bd58706b3dbaab25937c80df476d2e18b7aacdbd58a3070eb9e978240d99d2"
+          "sha256": "4d1c65fe2d2f3948cdbe10e96dd0c66d5e26af6876924bf0d9c0585da93525af"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1496,10 +1501,12 @@
             "marked the requestAnimationFrame -> setAnimationLoop mistake as not applicable (the template's loop owns rendering)",
             "removed the threejs-react-three-fiber See Also pointer (React Three Fiber is not a studio engine; the skill is not vendored)",
             "rewrote 13 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)",
+            "moved the PointerLockControls 'Unavailable in the studio' marker directly under its heading (WO12.K2c)"
           ],
           "original_sha256": "46f60f3235aa11f2b89320cc2fb5b0adc167f3e8f0c717ba60ad1b006b41621f",
-          "sha256": "507b75d066d984c5681eb1300f1545d38896b31f0a949b198fa9efdcf67f5c31"
+          "sha256": "4a98bd5dc56ad0d0a8318f00e832fdf4c8169774b4037a5191aa885e8cf5317e"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1521,10 +1528,11 @@
           "edits": [
             "removed the 'addons must be imported from three/addons/ for the import map' clause from the RGBELoader -> HDRLoader mistake (kept the rename)",
             "rewrote 16 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)"
           ],
           "original_sha256": "f12faf79625a7f42952124a5456d338e8399a65e16326c1a6a3239aa8e5ce489",
-          "sha256": "10e59f060f405b4c6682a8cfe5631f03c69f2b04222e81688d79deb925214d92"
+          "sha256": "c4baadbc13c22a0669719338e3f5b9832ca6f61f49019f5beec9c2bd9c47196a"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1555,10 +1563,12 @@
             "marked the WebGPU-section KTX2Loader.detectSupport bullet as not available in the studio",
             "reworded the threejs-asset-pipeline See Also line (the optimisation CLI is not available)",
             "rewrote 31 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)",
+            "annotated first use of dracoJsUrl/dracoWasmUrl (template-provided data:/blob: URLs); frontmatter description no longer advertises KTX2 (WO12.K2c)"
           ],
           "original_sha256": "ddf6ed2d7dfc809ce722482541fe88af7d349cd8066a4617fabaea865a2a831d",
-          "sha256": "bf2434056d1c922faa1a543b8835ffa95873d6ff37fff14feee804c26907d146"
+          "sha256": "5341e7bb987ef61ce14b0277e559849efb42df6a05ea6f42b09c1d69a29770bb"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1580,10 +1590,12 @@
           "edits": [
             "removed the 'three/examples/jsm does not resolve under the import map' mistake line (bundled build: the studio imports from three/examples/jsm)",
             "rewrote 7 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)",
+            "r187 iridescenceThicknessRange deprecation note added as a JS comment on the code line (HTML comments do not render inside code fences) (WO12.K2c)"
           ],
           "original_sha256": "7d17cefac80196f3dd5068e2042e66244073925d24a55b7ca77534d594c5bc81",
-          "sha256": "470818000178124168c804babf510b0744566461075b0c2a42e52f8735d50df6"
+          "sha256": "4a494995991c3657e5cac2964891a9c635df266790a8c2f9ab8899182a31b8a9"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1609,10 +1621,12 @@
             "marked the requestAnimationFrame -> setAnimationLoop mistake as not applicable (the template's loop owns rendering)",
             "reworded the threejs-asset-pipeline See Also line (gltf-transform commands not available)",
             "rewrote 1 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)",
+            "threejs-loaders cross-reference no longer promises KTX2 wiring (marked not available in the studio) (WO12.K2c)"
           ],
           "original_sha256": "dacbf6a43ed280bdfcda2ce9fcf7a3f0ae54c25ed264e62f6e9a0117d6534285",
-          "sha256": "9653813e9490040498a8584ae52d13f095c4bfc9f25df255db52e26dbbb0589e"
+          "sha256": "57badd16b53cc751643268102aeef088ca901188e1c986b92ca50239cfb527f1"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1635,10 +1649,11 @@
             "removed the 'three/examples/jsm does not resolve under the import map' mistake line (bundled build: the studio imports from three/examples/jsm)",
             "marked the requestAnimationFrame -> setAnimationLoop mistake as not applicable (the template's loop owns rendering)",
             "rewrote 50 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)"
           ],
           "original_sha256": "0063f5f544215748ed666d878f1d69112094e662792228445a3ab9a56d209fb1",
-          "sha256": "91f955a73a2a8489bec4c69eaadc9e05744f6c03b02f024fe69c7ba59205c3bd"
+          "sha256": "1ae149951dda05c90f449b3cc6d3fe72831ede71a71efd8e058fb521601730d8"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1658,10 +1673,11 @@
       "files": {
         "SKILL.md": {
           "edits": [
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)"
           ],
           "original_sha256": "8dc55ed6cc348abaad60851ae9f3f5ebcc6e3027dd7f7a55acc1832c73f11bca",
-          "sha256": "07fe279690dcbd3b891c3d84364234e486e3e1cae7e208f07e0d0ce10b2c0a89"
+          "sha256": "fc9dc147038c1cfd56290c95ed61d158e9ee6fea32c7ea644b7b889f11343744"
         }
       },
       "license": "licenses/three-core-MIT.txt",
@@ -1687,10 +1703,12 @@
             "marked the WebGPU-section KTX2Loader.detectSupport sentence as not available in the studio",
             "reworded the threejs-asset-pipeline See Also line (gltf-transform commands not available)",
             "rewrote 3 import/specifier mentions of three/addons/ to three/examples/jsm/ (same files; the studio bundles three and uses the examples/jsm specifier)",
-            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)"
+            "added studio preamble after the frontmatter (no network, bundled imports, data:/blob: assets, import.meta.url, KTX2 unavailable, Draco only with template decoders, template loop is render-only; written-for-r186 note pointing to skills/three/SKILL.md)",
+            "added to the studio preamble: 'The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a WebGLRenderer or appends a canvas is illustrative' (WO12.K2c)",
+            "frontmatter description no longer advertises KTX2 (marked not available in the studio) (WO12.K2c)"
           ],
           "original_sha256": "43b4fde95cf9fe42b05f38fe6a6c6d5f36eb062cb15b3fd21a0eed376a5d1d9b",
-          "sha256": "bb2ec4b18770f271de3118500812e341a4d037864f3af401ed614763166f40c2"
+          "sha256": "1fe5b6a72c5644d80dfd879364c0c07d7564bb8a397feb229a6a13dd1f13bbe9"
         }
       },
       "license": "licenses/three-core-MIT.txt",

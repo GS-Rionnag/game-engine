@@ -67,6 +67,7 @@ embedded keys/aliases; examples that load by path or URL in the other skills poi
 cannot work in the studio (remote loader types, KTX2/Basis, Web Workers, Node adapters) are labelled as
 unavailable, and Phaser source-path tables are marked reference-only. Phaser files were CRLF upstream and
 are normalised to LF (repo `.gitattributes`); that is recorded as an edit too.
+Bulk mechanical rewrites (e.g. `three/addons/` → `three/examples/jsm/`) are recorded in the lock's edit notes rather than marked inline.
 
 ## Moving the pins
 

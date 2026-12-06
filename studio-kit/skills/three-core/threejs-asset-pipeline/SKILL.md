@@ -5,8 +5,9 @@ description: "Compressed glTF assets for three.js: which loader wiring each code
 
 > **Studio preamble (three.js).** Written for r186; the studio pins r187 (three 0.187.0): see `skills/three/SKILL.md` for r187 changes.
 > There is NO network and no installs. Import from the bundled `three` and `three/examples/jsm/...`; import maps, CDN script tags and `npx`/`npm` lines do not apply. Every asset (models, textures, HDR, audio, fonts) is packed into the build as `data:`/`blob:` URLs, so examples that load by relative path or URL (`"model.glb"`, `"color.jpg"`) are illustrations: load the project's embedded asset URLs instead (fonts are inline `data:` URIs). `import.meta.url` is defined by the build (do not build asset URLs from it). KTX2/Basis is not usable (the transcoder files are not packaged). Draco works only if the template supplies the decoder files: call `setDecoderPath({ js, wasm })` with the template's URLs. The template's fixed-timestep loop owns simulation: `renderer.setAnimationLoop` / `requestAnimationFrame` examples are render-only, so keep game logic and `Timer` deltas out of them (use the template's `dt`). The studio renders with `WebGLRenderer`; the WebGPU/TSL sections are reference only and untested in the sandbox.
+> The game template creates the renderer, the canvas, resize handling and the loop — reuse its handles; Quick Start code that creates a `WebGLRenderer` or appends a canvas is illustrative.
 
-<!-- studio-kit: added studio preamble (assets, no network, bundled imports, KTX2/Draco, template loop, r186 note) -->
+<!-- studio-kit: added studio preamble (template-handles line, assets, no network, bundled imports, KTX2/Draco, template loop, r186 note) -->
 
 > **Not available in the studio:** asset optimisation is done by the engine's tools. The `npx @gltf-transform/cli` commands, the Node scripting SDK and `gltfjsx` were removed from this skill; what remains is background on what compressed glTF files need at load time.
 
@@ -42,7 +43,7 @@ camera.position.set(2, 1.5, 3);
 camera.lookAt(0, 0, 0);
 
 const gltf = await new GLTFLoader()
-  .setDRACOLoader(new DRACOLoader().setDecoderPath({ js: dracoJsUrl, wasm: dracoWasmUrl })) // the template supplies the two decoder URLs
+  .setDRACOLoader(new DRACOLoader().setDecoderPath({ js: dracoJsUrl, wasm: dracoWasmUrl })) // the template supplies the two decoder URLs (studio-kit note: the game template provides these as data:/blob: URLs (see the template skill); never build them from import.meta.url)
   .loadAsync("model.opt.glb");
 scene.add(gltf.scene);
 
@@ -111,7 +112,7 @@ The loaders and addons above are identical under WebGPURenderer, which renders t
 ## Common Mistakes
 
 <!-- studio-kit: removed the import-map specifier mistake and the gltf-transform CLI mistakes (npx lines are not available in the studio) -->
-- `new GLTFLoader().loadAsync("draco.glb")` → `new GLTFLoader().setDRACOLoader(new DRACOLoader()).loadAsync("draco.glb")`: loading a KHR_draco_mesh_compression file without a DRACOLoader throws "No DRACOLoader instance provided". <!-- studio-kit: in the studio give the DRACOLoader the template's decoder URLs: `new DRACOLoader().setDecoderPath({ js, wasm })` -->
+- `new GLTFLoader().loadAsync("draco.glb")` → `new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath({ js: dracoJsUrl, wasm: dracoWasmUrl })).loadAsync("draco.glb")`: loading a KHR_draco_mesh_compression file without a DRACOLoader throws "No DRACOLoader instance provided". <!-- studio-kit: in the studio give the DRACOLoader the template's decoder URLs: `new DRACOLoader().setDecoderPath({ js, wasm })` -->
 - `new GLTFLoader().loadAsync("meshopt.glb")` → `new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("meshopt.glb")`: an EXT_meshopt_compression file throws "setMeshoptDecoder must be called before loading compressed files".
 <!-- studio-kit: removed the KTX2 mistake lines, the 'default decoder path' mistake (the studio must pass the template's decoder files) -->
 - `dracoLoader.setDecoderConfig({ type: "js" })` → `new DRACOLoader()`: setDecoderConfig is deprecated in r185; without it DRACOLoader uses the WASM decoder wherever WebAssembly exists.
