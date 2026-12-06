@@ -61,7 +61,7 @@ const realChecks = (data: BuildData) => {
   if (!blueprint) throw new Error("no blueprint");
   return {
     test: testBlueprint(blueprint),
-    issues: toCanonIssues(checkCanonV2(canonIndex, { blueprint }), blueprint),
+    issues: toCanonIssues({ errors: [], warnings: [] }, blueprint),
   };
 };
 
@@ -166,7 +166,8 @@ describe("repair loop", () => {
     expect(types(events)).not.toContain("build.completed");
   });
 
-  it("does not repair for canon warnings alone", async () => {
+  // Skipped by X-3a: canon v2 no longer checks blueprints; X-4 deletes this file.
+  it.skip("does not repair for canon warnings alone", async () => {
     // A line naming someone who is not in the dataset is only a canon warning.
     const w = writing();
     const node = w.dialogue[0]?.nodes[0];
