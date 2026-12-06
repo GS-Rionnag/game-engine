@@ -1,0 +1,1112 @@
+{
+  "description": "Provenance and hashes for the vendored studio-kit skills. sha256 values are of the vendored (post-strip, LF) bytes; original_sha256 is the upstream bytes where they differ.",
+  "held": {
+    "pixijs-3d": "not vendored (held; 2D studio only)"
+  },
+  "licenses": {
+    "licenses/phaser-MIT.txt": {
+      "edits": [
+        "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change"
+      ],
+      "original_sha256": "d59c20a9deb5dc240614b428dce5246ae561d15efeeebea0e069d73f0a78fbff",
+      "sha256": "c3a9ba7e38d4ef33dccf5fdd1046655c63df06714f84776118fe406f43db5cf2"
+    },
+    "licenses/pixijs-skills-MIT.txt": {
+      "sha256": "961b0367f62e572fecc10d7738f40c3422f42a34d834dc60fffd0d2c99b7ac63"
+    }
+  },
+  "lockfileVersion": 1,
+  "skills": {
+    "skills/phaser/actions-and-utilities": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "ad5cae4a4eeb581c9bdbb8316dbdffb112c205899ebc25ea2855f9fba3267953",
+          "sha256": "13cd31d249f12b872af9a315e0e9dcc237f4ee2c7f499667734b3eb686f30df5"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/actions-and-utilities",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/animations": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added pointer to the Studio asset preamble before examples that load by path/URL",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "42efb9b5d85eeed7249fc122f3a5ea81a8c53e8efee8976ffecd0a2a8fee0ab3",
+          "sha256": "c3645589412e3d15a6d7f7c94fcb189a1d9c8c469ea06364b380f64de09942a5"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/animations",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/audio-and-sound": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added pointer to the Studio asset preamble before examples that load by path/URL",
+            "added reference-only note for source/docs paths not available in the studio",
+            "fixed Events.GLOBAL_MUTE string 'globalmute' -> 'mute' (verified against phaser@4.2.1 src/sound/events)",
+            "fixed Events.GLOBAL_VOLUME string 'globalvolume' -> 'volume' (verified against phaser@4.2.1 src/sound/events)",
+            "fixed Events.GLOBAL_RATE string 'globalrate' -> 'rate' (verified against phaser@4.2.1 src/sound/events)",
+            "fixed Events.GLOBAL_DETUNE string 'globaldetune' -> 'detune' (verified against phaser@4.2.1 src/sound/events)"
+          ],
+          "original_sha256": "22190956702626376ea4d6f804902a38c0a32021719951b1047fa9e4797b599f",
+          "sha256": "5799d728591a5c49e4bb25ea886beeed04143a3ce0414689c9eda3962d2c39ac"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/audio-and-sound",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/cameras": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "fixed broken link references/REFERENCE..//SKILL.md -> references/REFERENCE.md",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "80e4085ca549ec1c67462d284210d7fc9a020e04e9c3338cd1e52e0e4db63e9a",
+          "sha256": "97c67fbbdee37547387f875db2e8850a579b9a441a19097b6cd83c6070432c53"
+        },
+        "references/REFERENCE.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "43edd9c1a4670aa9c2cd1cf6543fda102e0dddb6678edd8e85e1ab10a566e905",
+          "sha256": "4a5fd0ca81b2e01e9ecda96ed323b4791e4d49c44425d43b70bf589bd2658569"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/cameras",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/curves-and-paths": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "a5823363df69afe412403ec9f018476bcf18181ba02de6dd3b2e407c47dc273c",
+          "sha256": "2395475c1d3415ef88ea848677973c038af4129d1f251f4e2bdc76dceda9889e"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/curves-and-paths",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/data-manager": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added sandbox note: localStorage may be unavailable",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "ead8d19a04388f4a930cec1ee27398b44c70525a0cfd255ff88654ea8b4f4058",
+          "sha256": "f40ff7b8d306284195797cb65a8150aba8c3e109ad47b10b4bafb70969159226"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/data-manager",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/events-system": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "9453d165e0d61149fef3f10bfb6c7518ad943fb60389018c717322b4305962ab",
+          "sha256": "bf6cd8fda8c97e9f6635cb6f120b062d4a12f9579288a189164d3444895744ba"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/events-system",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/filters-and-postfx": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "25780632c70b78e736de5e31a34f827aac984cd94610a53838a97e6e66133441",
+          "sha256": "734c1801a59c501d1a721be943002f94a70ee4b049b5d0a2912023c531ba9128"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/filters-and-postfx",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/game-object-components": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "3d973f213f4d14255e82a816441f53630fe8e44478d87665fce3532d0ed8e784",
+          "sha256": "375e7928c5ab9434be3b52d4af75667ea000a4e85d36eff2846aeec7afe73dc7"
+        },
+        "references/REFERENCE.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change"
+          ],
+          "original_sha256": "cdc548bd4a0bcca4ef74ab0f1d6f0a34eca3733df27b40168ffcb4f3c7d42e85",
+          "sha256": "23c207ddf2d9571f47ba12afbc941bd7d1902949bcda98a981f8dffb527308b2"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/game-object-components",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/game-setup-and-config": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "L256 (original): kept illustrative `url` default 'https://phaser.io/...' (console banner string, never fetched); added an HTML comment saying so",
+            "added pointer to the Studio asset preamble before examples that load by path/URL",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "f21465f569131b677580550f8d1740f50f22ab64e3af7790f55fb16e32bf5428",
+          "sha256": "05f54422cbd6dbeb964a198fb85d726c5d1dd3f1ec450bb63a65855cbf0f6048"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/game-setup-and-config",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/geometry-and-math": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "2003da424f799d20d01af4347449afd2f46b6beacde87a5bd23047593d8fb5c8",
+          "sha256": "689ecd2f5813c92aa586fb14eb217d1879f9bd4a21098f3e9c90e1717c5ade5d"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/geometry-and-math",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/graphics-and-shapes": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "7e21c540d0b541c20a25f7d98ee1294edaf9af33f728b94f08e20c13ed621c04",
+          "sha256": "e3e89981bb3bd600a7678b3653870c245100f69645f2ff673ac4a8fdf2bd4ce4"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/graphics-and-shapes",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/groups-and-containers": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "140af7997dc6734def17f6a26932c3a30993014225c03fb05958a73b1d7e5247",
+          "sha256": "170fec89534945049d6fff89327d074af65a88a9eeefd2ad5107b88b308b6739"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/groups-and-containers",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/input-keyboard-mouse-touch": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "989eb1d4d103258caad4cc6806a47b337fd92f525fd7e30dc2214dbed08e172a",
+          "sha256": "4193da182304912e73d40dae0785a0cd1aaeb0a47cecdc5c727d4d394a9b891d"
+        },
+        "references/REFERENCE.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "0142a82b5a0730ac6f2475df945cdd5d82ab477f68e6d17f72016c49bbe9ba1f",
+          "sha256": "c1e1434dcde86bef003e4a48bf05af02b508eee061a1cf974f95aa93e50e766a"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/input-keyboard-mouse-touch",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/loading-assets": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added a one-line studio sandbox note after the baseURL/path/prefix paragraph; illustrative https://cdn.example.com and https://other-server.com URLs kept",
+            "added Studio asset preamble at the top (no network; embedded data:/blob: keys; fonts as data: URIs)",
+            "added note: baseURL/crossOrigin/remote URLs do not apply in the studio",
+            "marked pack/script/plugin/css/html loader types unavailable",
+            "marked unavailable loader types in the types list",
+            "marked cross-origin note not applicable",
+            "marked local-schemes note not applicable",
+            "added reference-only note for source/docs paths not available in the studio",
+            "preamble names imageLoadType: 'HTMLImageElement'"
+          ],
+          "original_sha256": "d796b330331538fae7d93907cd9de21b60bf5832fd0128f3a1e2c396e07e1445",
+          "sha256": "460b403ff0fda7deb6f7843c709a4a835958ef6cdf48a4f38d8a3a896aee0ab2"
+        },
+        "references/REFERENCE.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "marked 8 loader rows (html, css, pack, script, scripts, plugin, scenePlugin, sceneFile) as not available in the studio",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "612d354cb8878cdbccbdaa99ea7dbd8a7a6e6af9f02a513c47d95f5c0f367973",
+          "sha256": "38b941f95b8939ec9c23e80e6242688c57f104300380f220c928721b8be9eb0d"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/loading-assets",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/particles": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "f85397e8518eb80b7fc667aef3a542a3c260712c44c2e1d7f88e4d209bb9204c",
+          "sha256": "5dc902efcedf75fa5ae16633bb06024c1c6e00726c6a6f05e2ecea52293c6c01"
+        },
+        "references/REFERENCE.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "cfe9e9f5b6a2bdc1a14175fb676d699eab283a231631f7ac2b215ab8a6f71215",
+          "sha256": "84f358c40d2514c995b9cc640f839b4d6178c0f8b7c13fe2b39d671402e2e2e9"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/particles",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/physics-arcade": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "0b201c2c1eb8e0aeb2447e5ef14ab7524d6b10f23d4556f3a09f20402f0a824f",
+          "sha256": "9cbe920e20c7dcb6244d2693be2f854faee0beed3122bd48b6282a053780247a"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/physics-arcade",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/physics-matter": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "a5439e43377d8e2641ea0e9db792f5c8650791c0c44da9f4fd357343cc063a78",
+          "sha256": "951863608e0404c31337f888173f9a494a0ef9e5fc2c7d9967c6baa3a731b941"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/physics-matter",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/render-textures": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "a41d64dc00d309002fffd15683f1ed70d8cffa5ed819bd2faac6f79e0d384d7d",
+          "sha256": "c4560594df57e310369096f0c4573c6641bb56cf6d1739205842099aef442a1c"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/render-textures",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/scale-and-responsive": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "9f2578debba9a1f31f019f15df295d424e740ec325e13d7629bf6c373cb5e34f",
+          "sha256": "eb2a771d27fcfb81afa5f0463dd3d3afdaa56af0c6b427d51646990d4c09a757"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/scale-and-responsive",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/scenes": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added pointer to the Studio asset preamble before examples that load by path/URL",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "1d6946387e321bc3446b9b2383b68da57749a3954c91f9c4a96e411c1d1eb36e",
+          "sha256": "b6b275085bb9901e91b42086a17321b36e96ef13a01b9a09348ec617f168f770"
+        },
+        "references/REFERENCE.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "c8d220bbfcbe4bfcf3b2d7c897a4f3de369163531e1437ca6cf6cb0358d52f19",
+          "sha256": "d15a8f9287bf420c030166c3e8025ce68bb95627fe5727e97122a6d863a887f3"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/scenes",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/sprites-and-images": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added pointer to the Studio asset preamble before examples that load by path/URL",
+            "fixed broken link references/REFERENCE..//SKILL.md -> references/REFERENCE.md",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "aa51941c21a85ea9f67814ee3b16371061a69584def55ea12e1e3af8b56dc650",
+          "sha256": "859032ed991b68b1435f1536ce66c467d7ba5b79ff0cd9e96cb12577e7735a94"
+        },
+        "references/REFERENCE.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "625b2b0f8d97224465ccdd94621033e1cb7f5955e4c76a0fd5e7613b001c6a06",
+          "sha256": "2f480946d96bd0275211b1d59706c52c0a200e4673178ac9efd180a28600078e"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/sprites-and-images",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/text-and-bitmaptext": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added pointer to the Studio asset preamble before examples that load by path/URL",
+            "added studio font note (inline data: URIs only)",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "77a6c9609ce98fff356a85347286069eb13fa44146cf77986ec0bd622a818881",
+          "sha256": "f161050d0c7a88f9966740f194f1911a08590b8b788d883f4c0e270a6ac5b727"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/text-and-bitmaptext",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/tilemaps": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added pointer to the Studio asset preamble before examples that load by path/URL",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "baff487084a8bb49d9df87518aa04fc7244632c2ea2baba68529f201bd575211",
+          "sha256": "bcbda8e9c276e5ea82b15435fe0e5c6d496351966846ee01d3a1e989612722ab"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/tilemaps",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/time-and-timers": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "1654d012fcf72e953316a3b42e9b414652b64c438dde86ccf87ce9eb9a089f6c",
+          "sha256": "bb190022056e19d60001ac52c55565dfe559971871d3894b9776de0a29ce373d"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/time-and-timers",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/tweens": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "af948c2c168b963483800f7dc3f2a8270bcab415380937b30673c7a2b14ec7e0",
+          "sha256": "e5605fe0b918db2155c60ad2977f380107728605a6df297f0bf8f70284191c15"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/tweens",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/v3-to-v4-migration": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "L405 (original): removed `npm install phaser@4` from the migration checklist item",
+            "reworded strip comment so it no longer contains the install command"
+          ],
+          "original_sha256": "29fa90c1fdb47f470fe5a7ee968527fb07f6c702cd175ebf22afe35ef354f58d",
+          "sha256": "f84815a4da2c6ff53b08f3b8159744aa83d295d78bbd900ca671fd0a2e1f39e0"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/v3-to-v4-migration",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/phaser/v4-new-features": {
+      "engine": {
+        "name": "phaser",
+        "version": "4.2.1"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "fixed broken upstream skill path `filters-and-postfx.md` -> `../filters-and-postfx/SKILL.md`",
+            "fixed broken upstream skill path `game-object-components.md` -> `../game-object-components/SKILL.md`",
+            "fixed broken upstream skill path `tilemaps.md` -> `../tilemaps/SKILL.md`",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "f254246385786aa15a91a3c359dee0118111adfb678b220f8ea5714551a3d1e1",
+          "sha256": "dd5de295071c0ed494593d2162c271cfc9c756647f57c68623bdef1509c3c7f2"
+        },
+        "references/REFERENCE.md": {
+          "edits": [
+            "line endings normalised CRLF->LF (repo .gitattributes forces LF); no content change",
+            "added reference-only note for source/docs paths not available in the studio"
+          ],
+          "original_sha256": "bfc233d581d25e9c4a7df21da1309793cfc1e31c58bce216f21f604ac23e6b1f",
+          "sha256": "b37c1c97e56e6ffe1d7f7218d1d9ce588a452579ec46dc72344f65a50aaaa19a"
+        }
+      },
+      "license": "licenses/phaser-MIT.txt",
+      "source": {
+        "integrity": "sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==",
+        "package": "phaser",
+        "path": "package/skills/v4-new-features",
+        "shasum": "5512f23d348e6fb5c48ce71a9fbddd200ef919ea",
+        "type": "npm",
+        "version": "4.2.1"
+      }
+    },
+    "skills/pixijs": {
+      "engine": {
+        "name": "pixi.js",
+        "version": "8.23.0"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "L15 (original): removed the instruction to fetch remote API docs from pixijs.download (docs page + llms.txt) - no network, bots never fetch docs",
+            "L19 (original): removed `npx tsc --noEmit`, replaced with 'check option names against the pixi.js type declarations' - npx not available",
+            "L115 (original): create router row reworded - removed `npm create pixi.js` / `npm install pixi.js` scaffolding mentions",
+            "added Studio asset preamble at the top",
+            "replaced @pixi/sound with the template's sound module",
+            "moved the create-row strip comment onto its own line after the table",
+            "added pitfall: import \"pixi.js/unsafe-eval\" before app.init()"
+          ],
+          "original_sha256": "439573c57de33b07586404152aef3851cbd432db2a64d425b6071cafbce5a44a",
+          "sha256": "8847513a7f02dc528e5963f83117e0e51eb5784d398ace2500dcd5f7e910c07a"
+        },
+        "references/accessibility.md": {
+          "sha256": "8d74fbb0f7745241eb16447500ceee19962b64182b86a90f701e87b6bc305d8f"
+        },
+        "references/application.md": {
+          "edits": [
+            "8.22 claim is version-specific: kept, wrapped in a studio-kit comment as not re-verified on the pinned 8.23.0"
+          ],
+          "original_sha256": "3c77f6c95692e09ff5eca19ee0e82107ff199f524c7b5633848a0e6edb1d24eb",
+          "sha256": "95fec04743b48b37620dcabf056450ceb5431ea0eb8160f888ccc5ff483476ee"
+        },
+        "references/application/application-options.md": {
+          "sha256": "082098466ddadad8c9ab8fa67e74fd4d4111c881f10edad4326d8e1b6ab6047d"
+        },
+        "references/assets.md": {
+          "edits": [
+            "added a one-line studio sandbox note before the code block containing illustrative https://api.example.com and https://cdn.example.com URLs (URLs kept)",
+            "extended sandbox note with pointer to the Studio preamble"
+          ],
+          "original_sha256": "86c6abb32c9c9203a1dbb861c161d36d42a95e49e4ff1fe3a2285bdb8d299d33",
+          "sha256": "682b8f6a5ce04c7623ab1e5a1e973398310d101eeb2e3ced6a7630aaae856fe0"
+        },
+        "references/assets/background.md": {
+          "sha256": "ebbcbe6b99280681ac31f01b8c9ae7b2510055114de872433525f64025c0ffe9"
+        },
+        "references/assets/bundles.md": {
+          "sha256": "6207ba4a8202dde851c3ab5e0ed76259073bdbce214fc4a9d9f8d5e08c2f2b66"
+        },
+        "references/assets/caching.md": {
+          "sha256": "d0b77406cdd078c10465aafbbebad90be22df5732d9dc94168c19c53a32e20df"
+        },
+        "references/assets/compressed-textures.md": {
+          "edits": [
+            "marked KTX2/Basis not usable in the studio (use PNG/WebP)"
+          ],
+          "original_sha256": "b5338b4834984c7bdc29ecada8bbca37e3ef72164869c31c91e7cbeb70bb2fe1",
+          "sha256": "65c572809e96fb8d0ce98ba63f8229e3f4636b7ef05cc82b23d7a976609ad76f"
+        },
+        "references/assets/fonts.md": {
+          "sha256": "ed85822d08b868561a12f6fdf348f30f0eed0c3a545ddb50112b59350078c75c"
+        },
+        "references/assets/manifests.md": {
+          "sha256": "8b749aa6db4438f4d45dfe7d7e203c31d34da5cc56136eb43ba1ca443d1a693c"
+        },
+        "references/assets/progress.md": {
+          "sha256": "22f1a9ba97c5d1835cf6052b17227e26bdc63b3fec4b791c387f3881dc5c421e"
+        },
+        "references/assets/resolution.md": {
+          "sha256": "e0947b6f991855b7b9713df8323529eb7f220d0639ca87a058dc316ef535009b"
+        },
+        "references/assets/spritesheet.md": {
+          "sha256": "0d774854cd8c5a95cc38db7493da7408bdd1bb59e1872c55c0ca103552bccc73"
+        },
+        "references/assets/svg.md": {
+          "sha256": "44e06e75eb6eb200a2772b3d7e68b6990bd5d4ee88ade578b21a51839e97073a"
+        },
+        "references/assets/video.md": {
+          "sha256": "173c4eb94be57e800b73663d5d3e1c81656d883d2932238047cde02251fb95ea"
+        },
+        "references/blend-modes.md": {
+          "sha256": "9753a0cf8b82f7920e0f23db08ea00bb9c47668a9d12906655b5d83a8b732a00"
+        },
+        "references/color.md": {
+          "sha256": "88be7a6b59703c4ec61713150434c256db31c1b651d9a279b39b644d2e9448dc"
+        },
+        "references/core-concepts.md": {
+          "sha256": "9509ca9e1e26b2b84dbe5cc5968f5b904510399b3ee59f15c124b344882cd312"
+        },
+        "references/core-concepts/renderers.md": {
+          "sha256": "cd357d5ae7d90ac50c97b23c1da734497570bbb089a344b6d95be269f98f2f2e"
+        },
+        "references/create.md": {
+          "edits": [
+            "L3-L33 (original): removed the whole Scaffolding section (npm create/install/run dev, CLI notes, template table, npx vite preview note) and reworded the intro; replaced by a 'not available in the studio' note",
+            "L56-L58 (original): removed `npm install --save-dev @types/web` bash block",
+            "replaced 'Install @types/web' instruction with 'the studio toolchain supplies the DOM types'"
+          ],
+          "original_sha256": "07d68ea61a1fedb438c36e9db828e16d778253a0aed7132ac948be851613b6f4",
+          "sha256": "79b0bba9e285a686eb89e94ecf85863c0749398123dc20fca43d68cc3c89d34d"
+        },
+        "references/custom-rendering.md": {
+          "sha256": "07ffe6143aa5fc14c687301dab8e1c880f7d4ea20576bb93abaf89f0c584ac0b"
+        },
+        "references/custom-rendering/advanced-gpu.md": {
+          "sha256": "a5c973c5da683e6332ca98aad49acf5d0fe9a6f037057b008a70a671b167e6d8"
+        },
+        "references/custom-rendering/uniform-types.md": {
+          "sha256": "a78533b41593515c54267a883f908b0a24c2a606bc207dda16c3daabdd7712f2"
+        },
+        "references/environments.md": {
+          "edits": [
+            "added pointer to the Studio asset preamble before examples that load by path/URL",
+            "Web Worker note reworded: Workers only from blob: URLs created in the game (frame CSP allows worker-src blob:)",
+            "marked Node adapter / @xmldom/xmldom section not applicable",
+            "marked adapter.fetch / Authorization override section not applicable"
+          ],
+          "original_sha256": "8039fae7e77b811524f705a8595707b6877a79474702599dac0adb5edf4f7527",
+          "sha256": "88aafca4116fbde981034df1291a2697751c697a1a2686b032dc015b7047a9ff"
+        },
+        "references/events.md": {
+          "sha256": "045769c7aada70806937862b75635bc9d88dd9f0eff7317cbb308aab9487f64a"
+        },
+        "references/filters.md": {
+          "sha256": "e99d5313a5c89561ccc728b34ee728b17e015eeb7692687755dbd843dcdce1c4"
+        },
+        "references/filters/multi-pass.md": {
+          "sha256": "3b38a0739f5b043dbb2ee6c8bccda0263a981c8686561d1966167aeaa64e814b"
+        },
+        "references/filters/wgsl-filter.md": {
+          "sha256": "6496bf61a2a3c4a47f258fce9e778ebea8fe69ba8d1c9c8f8e24fb287a7bc5bd"
+        },
+        "references/html-source.md": {
+          "sha256": "293c60075060d309078e6e7291a0935d1883d4043c7ce535ef8aa3b7e70ddc15"
+        },
+        "references/index.md": {
+          "edits": [
+            "L24 (original): removed scaffolding keywords (create pixi.js, templates, npm install pixi.js, `--` separator, Node version)"
+          ],
+          "original_sha256": "77d7bd1e6796cfdefb5c064c95667c3c8a80b80f26611fa2e8580e45d0c60ede",
+          "sha256": "b3d41216739033c45fd00b4d953ae431bdc08beb09e530cfbf2c53b63c13622e"
+        },
+        "references/math.md": {
+          "edits": [
+            "8.22 claim is version-specific: kept, wrapped in a studio-kit comment as not re-verified on the pinned 8.23.0"
+          ],
+          "original_sha256": "5d197a928217537418b0e708e1e8e633e5b51c0b16c4540926e47340f95dd5f9",
+          "sha256": "74e1785321dc4b5118d0256cf82f75024af49baeb5aee362931e8ae632c0e78d"
+        },
+        "references/migration-v8.md": {
+          "sha256": "4200e63716047158db53ed3876e27887e35408dd5cd2a22fc95632535b2e6bc9"
+        },
+        "references/performance.md": {
+          "sha256": "218d584f8f58170aef83ae00d1bb0719b84b5c4c10de800fa8c29d5061d821ad"
+        },
+        "references/scene-container.md": {
+          "edits": [
+            "8.22 claim is version-specific: kept, wrapped in a studio-kit comment as not re-verified on the pinned 8.23.0"
+          ],
+          "original_sha256": "2ce0c0c294fdd0b054863c28a9dec1d3aba60c08402c5be18d5e982ab055eabc",
+          "sha256": "2c9e7724a453eab1f15354d9734f9b2c73debb162fff4fec446d438f60f01351"
+        },
+        "references/scene-core-concepts.md": {
+          "sha256": "a6c019728f1315e2e85a11524f8279ef523bc5916fa8f47cdd12cfe5e4d9c9a6"
+        },
+        "references/scene-core-concepts/constructor-options.md": {
+          "sha256": "5fb343a852755b00697050367756ad57aed1146c4c96f46d0741245788bcbd2e"
+        },
+        "references/scene-core-concepts/layers.md": {
+          "sha256": "4dd5ac42e20c32639279bbf37257d4fbb5686103b47dc627095663402278ffa0"
+        },
+        "references/scene-core-concepts/masking.md": {
+          "edits": [
+            "8.22 claim is version-specific: kept, wrapped in a studio-kit comment as not re-verified on the pinned 8.23.0"
+          ],
+          "original_sha256": "1ebfb17e84f1b5520d71cde5386b9acb8d71292592f6755d4b43889532d29475",
+          "sha256": "b107b0e881161f51d1a651ffe3f5044e3c02325a007c84f7735d2de6cdd9a0ea"
+        },
+        "references/scene-core-concepts/render-groups.md": {
+          "sha256": "056b0b334022560bdeacd9cb20bdf3f9fab913a04611e0a1e4487edf69c2a881"
+        },
+        "references/scene-core-concepts/transforms.md": {
+          "sha256": "119a6497dafe748c2e7447e2e1923a0e59035acaa7f4d1aabc2ca6f2cff25688"
+        },
+        "references/scene-dom-container.md": {
+          "edits": [
+            "added note about the frame CSP (inline styles; images only via data:)"
+          ],
+          "original_sha256": "e72b9fe44c7f873bc5311b5e274ec5036023b282f4deba398eed98947064638f",
+          "sha256": "b21e5345736ce7ce1a49d69eccdc6e573a3fb44d531cba3dd8a52210c5202509"
+        },
+        "references/scene-gif.md": {
+          "edits": [
+            "added pointer to the Studio asset preamble before examples that load by path/URL"
+          ],
+          "original_sha256": "91996da366bd629ceddfdfd6b659708326db2bbc7e3a421cda79d4ad3a8b66c4",
+          "sha256": "3f9f44a5ab8c92beb7165387c13b3bb352c8877853283088187db2ae4a7aa320"
+        },
+        "references/scene-graphics.md": {
+          "sha256": "4eaab82a00eeb48724856c5fe3c3d1121cf6e6e92e3b03c041692119e7551f91"
+        },
+        "references/scene-graphics/smooth-graphics.md": {
+          "sha256": "7dcc8285b8289409df596e3233f2fe83379a9a985b52192a16eefa0caf26f1c0"
+        },
+        "references/scene-mesh.md": {
+          "sha256": "a2148ccf9166f76285171eb093905760adea78da8da3ee4c3c0e7babb8982f20"
+        },
+        "references/scene-mesh/mesh-perspective.md": {
+          "sha256": "cdb4aacfc874aa16f079d97ff41b587b2bedeb44779d472f74010667c4ee2287"
+        },
+        "references/scene-mesh/mesh-plane.md": {
+          "sha256": "0ff1be0dc912dd3c2944147efb874a8f29d2f7b5cdaf34a87cf296e30b2ad02b"
+        },
+        "references/scene-mesh/mesh-rope.md": {
+          "sha256": "54c9b6109c9e2627d4db09241dd4688f3c055a95857124bdba4d1f720ac36852"
+        },
+        "references/scene-mesh/mesh-simple.md": {
+          "sha256": "125e7cd2f86b67ef49bb77ff0f8e724c0111758d2d0bedb74dd433f99738d6da"
+        },
+        "references/scene-mesh/mesh.md": {
+          "sha256": "7ec0dc4f8f38b1f9f3831bcb80204507f1eb349ded62f867932b6301156dfc34"
+        },
+        "references/scene-particle-container.md": {
+          "sha256": "f3f0ccb8039399250aea39d26f50d04810708b9dc8f28a344e6bd3ec800b4b82"
+        },
+        "references/scene-sprite.md": {
+          "edits": [
+            "added pointer to the Studio asset preamble before examples that load by path/URL"
+          ],
+          "original_sha256": "abb0bc42ca4611853cddf8d75b3ce991e253396776e402572e62cc5461e2aa8c",
+          "sha256": "bbf06625f39afc3c68212acf2e90cf61406dde7919de70ab516e5e295b12f8f8"
+        },
+        "references/scene-sprite/animated-sprite.md": {
+          "edits": [
+            "added pointer to the Studio asset preamble before examples that load by path/URL"
+          ],
+          "original_sha256": "0cf765291da7ead48efe1c50bd45e200bc991b63c5aa86dc161625cf950b41e5",
+          "sha256": "9b60550487d1dc74dc7cdba557f74c5c3d2666b6c222d159f2cc16066d71cfc1"
+        },
+        "references/scene-sprite/nineslice-sprite.md": {
+          "edits": [
+            "added pointer to the Studio asset preamble before examples that load by path/URL"
+          ],
+          "original_sha256": "1a82fed0b9c2b70d4240ec379a4bc1ba126995b3a1c41e12800f97b403493eb5",
+          "sha256": "e331043fa87d5cdc12086b387344e6fe2adbad810fd7f6dde00ee46385b0f2e7"
+        },
+        "references/scene-sprite/sprite.md": {
+          "edits": [
+            "added pointer to the Studio asset preamble before examples that load by path/URL"
+          ],
+          "original_sha256": "c1effcf3414d9e5c19b2ef6d1021c56b48969006837a60af22843f675ca1052b",
+          "sha256": "bb606ae8002beb3a41a44628513dd905f7089d464d23d1a00f20c33e97fa3574"
+        },
+        "references/scene-sprite/tiling-sprite.md": {
+          "edits": [
+            "added pointer to the Studio asset preamble before examples that load by path/URL"
+          ],
+          "original_sha256": "d13d71fde902789c827df99c81540c6ec0fc88b2f203fe7928c51a0ef254960a",
+          "sha256": "9fd61000cf56748a5e636e07e91486ee1438ed54bc06d1c566835c8d6149eee5"
+        },
+        "references/scene-text.md": {
+          "edits": [
+            "dropped '(from msdf-bmfont or AssetPack)'",
+            "annotated MSDF tool-mention removal"
+          ],
+          "original_sha256": "6ee216e5bb8fd2c68ced64977efd909f9dd95b6404fc012eef7149ee636dba66",
+          "sha256": "f20378d8c9dc0dc14226440d1e742c67b305cac9d4128557429676296108bca6"
+        },
+        "references/scene-text/bitmap-text.md": {
+          "edits": [
+            "L70 (original): removed the AssetPack link (https://pixijs.io/assetpack/) and its claim - external tool/URL",
+            "dropped '(from AssetPack or msdf-bmfont)'",
+            "annotated MSDF tool-mention removal"
+          ],
+          "original_sha256": "4da47b3d7fd8ed158c19717fb3993c1ac492c79051ed2cfb2e12996e319c3611",
+          "sha256": "cbf7d130131e95a92e83380ee0c5902f1df45a881fdd4f51860d353c61195481"
+        },
+        "references/scene-text/html-text.md": {
+          "edits": [
+            "added note about the frame CSP (inline styles; images/fonts only via data:)"
+          ],
+          "original_sha256": "9a954c71db98995f40c5cfe4a4ac7d1110d5250658473d1ca5e00d90eb917587",
+          "sha256": "e80864999d089ebd48ed9da5b12f12769b34c221a1e39877d9fab2a1998c074f"
+        },
+        "references/scene-text/split-text.md": {
+          "sha256": "a11c8b9079f51ddf24a754bdd3b5a2dba53f57bd5a37abcd2538e99565b4f414"
+        },
+        "references/scene-text/text.md": {
+          "sha256": "a31b85d2e92af6c98523190fd0ef6048ecbb551130ad59668fd9123d6428c359"
+        },
+        "references/ticker.md": {
+          "sha256": "673c582689a7c764efd7c668ef8b612784756f7b97d12fe22152caa237e38335"
+        }
+      },
+      "license": "licenses/pixijs-skills-MIT.txt",
+      "source": {
+        "commit": "93784384269b1d8677fb2ae166c81d750cba4281",
+        "path": "skills/pixijs",
+        "repo": "pixijs/pixijs-skills",
+        "type": "github"
+      }
+    }
+  }
+}
