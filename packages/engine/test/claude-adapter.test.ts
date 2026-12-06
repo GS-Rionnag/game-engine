@@ -1,11 +1,18 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ProviderError, type ProviderEvent } from "@ce/contracts";
+import {
+  type AgentProvider,
+  type AgentRunRequest,
+  type AgentRunResult,
+  ProviderError,
+  type ProviderEvent,
+} from "@ce/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ClaudeProvider } from "../src/providers/claude/adapter";
+import { runStage, type StageUsage } from "../src/stages/run-stage";
 
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const Mystery = z.object({ title: z.string(), suspects: z.array(z.string()) });
@@ -116,6 +123,88 @@ describe("ClaudeProvider.run", () => {
     };
     expect(files).toEqual({ "world.json": '{"a":1}', "notes/brief.md": "# Brief" });
     expect(existsSync(cwd)).toBe(false);
+  });
+
+  const cwdOf = async (extra: Record<string, unknown>): Promise<string> => {
+    const events: ProviderEvent[] = [];
+    await new ClaudeProvider().run({
+      ...base,
+      prompt: "x",
+      output: Mystery,
+      onEvent: (e) => events.push(e),
+      ...extra,
+    });
+    const report = texts(events).find((t) => t.startsWith("cwd:"));
+    return (JSON.parse((report ?? "").slice(4)) as { cwd: string }).cwd;
+  };
+  const cacheEnv = () =>
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"), FAKE_CLAUDE_REPORT_CWD: "1" });
+
+  it("runs every call with the same workKey in the same surviving directory", async () => {
+    cacheEnv();
+    const key = `wk-same-${process.pid}`;
+    const a = await cwdOf({ workKey: key });
+    const b = await cwdOf({ workKey: key });
+    try {
+      expect(b).toBe(a);
+      expect(realpathSync(a)).toBe(realpathSync(join(tmpdir(), "ce-claude", key)));
+      expect(existsSync(a)).toBe(true);
+    } finally {
+      rmSync(a, { recursive: true, force: true });
+    }
+  });
+
+  it("gives different workKeys different directories", async () => {
+    cacheEnv();
+    const a = await cwdOf({ workKey: `wk-a-${process.pid}` });
+    const b = await cwdOf({ workKey: `wk-b-${process.pid}` });
+    try {
+      expect(a).not.toBe(b);
+    } finally {
+      rmSync(a, { recursive: true, force: true });
+      rmSync(b, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a fresh removable temp dir when there is no workKey", async () => {
+    cacheEnv();
+    const a = await cwdOf({});
+    const b = await cwdOf({});
+    expect(a).not.toBe(b);
+    expect(basename(dirname(a))).not.toBe("ce-claude");
+    expect(existsSync(a)).toBe(false);
+  });
+
+  it("rejects a workKey that is not a plain slug", async () => {
+    cacheEnv();
+    for (const workKey of ["../evil", "a/b", "a\\b", "", "Upper", "x y"]) {
+      await expect(
+        new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, workKey }),
+      ).rejects.toThrow(/workKey/);
+    }
+  });
+
+  it("keeps runs that carry files out of the shared workKey directory", async () => {
+    cacheEnv();
+    const key = `wk-files-${process.pid}`;
+    const cwd = await cwdOf({ workKey: key, files: { "a.txt": "1" } });
+    expect(cwd).not.toContain(join("ce-claude", key));
+    expect(existsSync(cwd)).toBe(false);
+  });
+
+  it("passes cache token usage through to the result", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "b0", "result-cache-miss-then-hit.jsonl") });
+    const r = await new ClaudeProvider().run({
+      ...base,
+      prompt: "x",
+      output: z.object({ n: z.number() }),
+    });
+    expect(r.usage).toEqual({
+      inputTokens: 2,
+      outputTokens: 51,
+      cacheReadTokens: 4473,
+      cacheCreationTokens: 0,
+    });
   });
 
   it("rejects files that escape the temp dir", async () => {
@@ -330,5 +419,47 @@ describe("ClaudeProvider.detect", () => {
 
   it("has id claude", () => {
     expect(new ClaudeProvider().id).toBe("claude");
+  });
+});
+
+describe("runStage", () => {
+  const spec = {
+    id: "lorekeeper" as const,
+    instructions: "Be brief.",
+    output: Mystery,
+    model: "haiku",
+    timeoutMs: 1000,
+  };
+  const stubProvider = (seen: AgentRunRequest<unknown>[]): AgentProvider => ({
+    id: "claude",
+    detect: async () => ({ installed: true }),
+    run: async <T>(req: AgentRunRequest<T>): Promise<AgentRunResult<T>> => {
+      seen.push(req as AgentRunRequest<unknown>);
+      return {
+        output: { title: "t", suspects: [] } as T,
+        costUsd: 0.5,
+        usage: { cacheReadTokens: 4473, cacheCreationTokens: 0 },
+        durationMs: 7,
+      };
+    },
+  });
+
+  it("uses the stage id as the work key", async () => {
+    const seen: AgentRunRequest<unknown>[] = [];
+    await runStage(stubProvider(seen), spec, "go");
+    expect(seen[0]?.workKey).toBe("lorekeeper");
+  });
+
+  it("reports cache tokens, cost and duration for each call", async () => {
+    const reports: StageUsage[] = [];
+    await runStage(stubProvider([]), spec, "go", { onUsage: (u) => reports.push(u) });
+    expect(reports).toEqual([
+      {
+        stage: "lorekeeper",
+        costUsd: 0.5,
+        durationMs: 7,
+        usage: { cacheReadTokens: 4473, cacheCreationTokens: 0 },
+      },
+    ]);
   });
 });

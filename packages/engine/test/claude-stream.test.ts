@@ -44,6 +44,31 @@ describe("parseClaudeStream", () => {
     ]);
   });
 
+  it("reads cache read/creation tokens from a cache miss and then a cache hit", async () => {
+    const lines = readFileSync(
+      fileURLToPath(new URL("./fixtures/b0/result-cache-miss-then-hit.jsonl", import.meta.url)),
+      "utf8",
+    )
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== "");
+    const one = (line: string | undefined) =>
+      parseClaudeStream(
+        (async function* () {
+          yield line ?? "";
+        })(),
+      );
+    const miss = await one(lines[0]);
+    expect(miss.usage).toMatchObject({ cacheReadTokens: 1087, cacheCreationTokens: 3386 });
+    const hit = await one(lines[1]);
+    expect(hit.usage).toMatchObject({ cacheReadTokens: 4473, cacheCreationTokens: 0 });
+    expect(hit.usage).toMatchObject({ inputTokens: 2, outputTokens: 51 });
+  });
+
+  it("leaves cache usage out when the result carries none", async () => {
+    const r = await parseClaudeStream(fixture("success.jsonl"));
+    expect(r.usage?.cacheReadTokens).toBeUndefined();
+  });
+
   it("maps input_json_delta partial_json to live text-delta events", async () => {
     const events: ProviderEvent[] = [];
     await parseClaudeStream(fixture("success.jsonl"), (e) => events.push(e));

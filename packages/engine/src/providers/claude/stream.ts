@@ -1,4 +1,4 @@
-import { ProviderError, type ProviderEvent } from "@ce/contracts";
+import { type AgentRunResult, ProviderError, type ProviderEvent } from "@ce/contracts";
 
 type Json = Record<string, unknown>;
 
@@ -27,10 +27,25 @@ function rateLimitEvent(info: Json): ProviderEvent {
   };
 }
 
+export type ClaudeUsage = NonNullable<AgentRunResult<unknown>["usage"]>;
+
+/** Token counts from the result's `usage`; undefined when it reports none. */
+function readUsage(raw: unknown): ClaudeUsage | undefined {
+  if (!isObj(raw)) return undefined;
+  const fields = {
+    inputTokens: num(raw.input_tokens),
+    outputTokens: num(raw.output_tokens),
+    cacheReadTokens: num(raw.cache_read_input_tokens),
+    cacheCreationTokens: num(raw.cache_creation_input_tokens),
+  };
+  const present = Object.entries(fields).filter(([, v]) => v !== undefined);
+  return present.length > 0 ? (Object.fromEntries(present) as ClaudeUsage) : undefined;
+}
+
 export async function parseClaudeStream(
   lines: AsyncIterable<string>,
   onEvent?: (e: ProviderEvent) => void,
-): Promise<{ structured: unknown; costUsd?: number; durationMs: number }> {
+): Promise<{ structured: unknown; costUsd?: number; usage?: ClaudeUsage; durationMs: number }> {
   let result: Json | undefined;
   let rejectedResetsAt: number | undefined;
   let rejected = false;
@@ -115,9 +130,11 @@ export async function parseClaudeStream(
     throw new ProviderError("bad-output", "Claude result has no structured_output");
   }
   const costUsd = num(result.total_cost_usd);
+  const usage = readUsage(result.usage);
   return {
     structured: result.structured_output,
     ...(costUsd !== undefined && { costUsd }),
+    ...(usage !== undefined && { usage }),
     durationMs: num(result.duration_ms) ?? 0,
   };
 }

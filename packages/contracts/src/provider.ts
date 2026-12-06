@@ -57,6 +57,11 @@ export interface AgentRunRequest<T> {
   systemPrompt: string;
   prompt: string;
   files?: Record<string, string>;
+  /**
+   * Additive: a stable cache key (e.g. the stage id; lowercase letters, digits and hyphens). Runs
+   * that share it use the same working directory so the provider's prompt cache can hit.
+   */
+  workKey?: string;
   output: z.ZodType<T>;
   model?: string;
   tools?: string[];
@@ -68,7 +73,14 @@ export interface AgentRunRequest<T> {
 export interface AgentRunResult<T> {
   output: T;
   costUsd?: number;
-  usage?: { inputTokens?: number; outputTokens?: number };
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    /** Additive: prompt tokens served from the provider's cache. */
+    cacheReadTokens?: number;
+    /** Additive: prompt tokens written to the provider's cache. */
+    cacheCreationTokens?: number;
+  };
   durationMs: number;
 }
 

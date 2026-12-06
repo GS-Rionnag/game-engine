@@ -128,6 +128,26 @@ async function writeFiles(dir: string, files: Record<string, string> | undefined
   }
 }
 
+const WORK_KEY = /^[a-z0-9-]+$/;
+
+/** A work key becomes a directory name: lowercase letters, digits and hyphens only. */
+function checkWorkKey(key: string): string {
+  if (!WORK_KEY.test(key)) {
+    throw new Error(`workKey "${key}" must match [a-z0-9-]+ (no path separators)`);
+  }
+  return key;
+}
+
+/**
+ * A directory per work key, reused and never deleted: the CLI's prompt cache is keyed on the
+ * working directory, so a stable one lets later runs read the prefix instead of re-creating it.
+ */
+async function stableDir(workKey: string): Promise<string> {
+  const dir = path.join(tmpdir(), "ce-claude", workKey);
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
 function execute(
   exe: ClaudeExecutable,
   args: string[],
@@ -282,6 +302,7 @@ export class ClaudeProvider implements AgentProvider {
 
   async run<T>(req: AgentRunRequest<T>): Promise<AgentRunResult<T>> {
     if (req.signal?.aborted) throw new ProviderError("cancelled", "Run cancelled");
+    const workKey = req.workKey === undefined ? undefined : checkWorkKey(req.workKey);
     const exe = await this.#resolve();
     if (!exe) {
       const wanted = this.#executable ?? process.env.CE_CLAUDE_PATH;
@@ -299,7 +320,10 @@ export class ClaudeProvider implements AgentProvider {
       ...(req.tools !== undefined && { tools: req.tools }),
     });
 
-    const dir = await mkdtemp(path.join(tmpdir(), "ce-claude-"));
+    const stable = workKey !== undefined && Object.keys(req.files ?? {}).length === 0;
+    const dir = stable
+      ? await stableDir(workKey)
+      : await mkdtemp(path.join(tmpdir(), "ce-claude-"));
     try {
       await writeFiles(dir, req.files);
       const r = await execute(exe, args, dir, req);
@@ -314,12 +338,16 @@ export class ClaudeProvider implements AgentProvider {
       return {
         output: checked.data,
         ...(r.costUsd !== undefined && { costUsd: r.costUsd }),
+        ...(r.usage !== undefined && { usage: r.usage }),
         durationMs: r.durationMs,
       };
     } finally {
-      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(
-        () => {},
-      );
+      // A stable dir is kept so the prompt cache keeps hitting.
+      if (!stable) {
+        await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(
+          () => {},
+        );
+      }
     }
   }
 }
