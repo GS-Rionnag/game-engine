@@ -52,3 +52,5 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 - M7 T4A done. Wiring notes: PromptInput maxLength must come from contracts (2000, not 1000); knip needs src/**/*.stories.tsx as desktop entry once screens consume components.
 
 
+- 2026-12-06 M7 DONE (Red Thread, light + dark): crew cards, cue lights, book pane with footnoted quotes, pencil→ink board with paced red threads, inspectable finished board + Play button, themed game (dialogue with real book quote, notebook, accuse, spoiler-free lose), in-app Motion setting (System/Full/Reduced), hidden test mode (CE_HIDDEN; agents never show/focus windows). 881 unit, 106 storybook, 10 e2e. Demo shots: docs/demo/2026-12-06/.
+
