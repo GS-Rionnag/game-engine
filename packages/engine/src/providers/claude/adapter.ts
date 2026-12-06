@@ -4,16 +4,27 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import {
+  type AccountStatus,
   type AgentProvider,
   type AgentRunRequest,
   type AgentRunResult,
   ProviderError,
   type ProviderEvent,
   type ProviderStatus,
+  type SignInMethod,
 } from "@ce/contracts";
 import { z } from "zod";
 import { mergeAccountEnv } from "./account-env";
 import { buildClaudeArgs } from "./args";
+import {
+  type AuthLimits,
+  type AuthRuntime,
+  DEFAULT_AUTH_LIMITS,
+  readAuthStatus,
+  runSignIn,
+  runSignOut,
+  type SignInUpdate,
+} from "./auth";
 import { type ClaudeExecutable, resolveClaudeExecutable } from "./resolve";
 import { toCliJsonSchema } from "./schema";
 import { parseClaudeStream } from "./stream";
@@ -277,6 +288,7 @@ function execute(
 export class ClaudeProvider implements AgentProvider {
   readonly id = "claude" as const;
   readonly #executable: string | undefined;
+  readonly #authLimits: AuthLimits;
   /** Set only for an account-scoped provider; a plain `new ClaudeProvider()` keeps today's env. */
   readonly #account: { env: Record<string, string>; configDir: string | undefined } | undefined;
 
@@ -287,9 +299,16 @@ export class ClaudeProvider implements AgentProvider {
    * (see `mergeAccountEnv`). Their values are never logged or put in an error.
    */
   constructor(
-    opts: { executable?: string; env?: Record<string, string>; configDir?: string } = {},
+    opts: {
+      executable?: string;
+      env?: Record<string, string>;
+      configDir?: string;
+      /** Test seam: shorter auth timeouts. */
+      authLimits?: Partial<AuthLimits>;
+    } = {},
   ) {
     this.#executable = opts.executable;
+    this.#authLimits = { ...DEFAULT_AUTH_LIMITS, ...opts.authLimits };
     this.#account =
       opts.env === undefined && opts.configDir === undefined
         ? undefined
@@ -327,6 +346,62 @@ export class ClaudeProvider implements AgentProvider {
     if (stdout === undefined) return { installed: false, path: exePath };
     const version = /(\d+\.\d+\.\d+(?:[-+][\w.]+)?)/.exec(stdout)?.[1];
     return { installed: true, ...(version !== undefined && { version }), path: exePath };
+  }
+
+  async #authRuntime(): Promise<AuthRuntime | null> {
+    const exe = await this.#resolve();
+    if (!exe) return null;
+    return {
+      exe,
+      env: this.#childEnv(),
+      configDir: this.#account?.configDir,
+      killTree,
+      reapGroup,
+    };
+  }
+
+  /** `claude auth status --json` for this account; never throws. */
+  async authStatus(): Promise<AccountStatus> {
+    const rt = await this.#authRuntime();
+    if (!rt) return { installed: false, checkedAt: Date.now() };
+    const [status, detected] = await Promise.all([
+      readAuthStatus(rt, this.#authLimits),
+      this.detect().catch(() => undefined),
+    ]);
+    if (!status.installed) return status;
+    return {
+      ...status,
+      ...(detected?.version !== undefined && { version: detected.version }),
+      ...(detected?.path !== undefined && { path: detected.path }),
+    };
+  }
+
+  /**
+   * Headless `claude auth login`. Reports progress (without the account id, which the caller adds) and
+   * resolves after the terminal state (`signed-in`, `failed` or `canceled`). Never rejects.
+   */
+  async signIn(
+    method: SignInMethod,
+    onProgress: (update: SignInUpdate) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const rt = await this.#authRuntime();
+    if (!rt) {
+      try {
+        onProgress({ state: "failed", error: "Claude Code was not found." });
+      } catch {
+        // a throwing consumer is the consumer's problem
+      }
+      return;
+    }
+    await runSignIn(rt, method, onProgress, signal, this.#authLimits);
+  }
+
+  /** `claude auth logout` for this account. */
+  async signOut(): Promise<{ ok: boolean; error?: string }> {
+    const rt = await this.#authRuntime();
+    if (!rt) return { ok: false, error: "Claude Code was not found." };
+    return runSignOut(rt, this.#authLimits);
   }
 
   async run<T>(req: AgentRunRequest<T>): Promise<AgentRunResult<T>> {

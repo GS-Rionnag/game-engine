@@ -13,8 +13,30 @@
 //   FAKE_CLAUDE_STDERR        text written to stderr
 //   FAKE_CLAUDE_EXIT_CODE      exit code (default 0)
 // The prompt read from stdin is echoed back as one text_delta stream_event.
+//
+// `auth` commands (state is the marker file `.fake-signed-in` in CLAUDE_CONFIG_DIR; no dir = signed out):
+//   auth status --json         signed in: JSON + exit 0; signed out: JSON + exit 1
+//   auth login --claudeai|--console|--sso
+//                              prints the four stdout lines of the real CLI (the sign-in URL is the third), then waits
+//                              until FAKE_CLAUDE_AUTH_TRIGGER (a file path) exists, a pasted "x#y" line arrives or stdin
+//                              closes; then writes the marker and exits 0
+//   auth logout                deletes the marker
+//   FAKE_CLAUDE_AUTH_LOGIN_MODE  ok (default) | bad-url (prints a non-allowlisted URL) | fail (exit 1, stderr names
+//                              FAKE_CLAUDE_AUTH_SECRET so tests can prove stderr is never echoed)
+//   FAKE_CLAUDE_AUTH_STATUS_RAW  status prints this text instead of JSON (exit code from FAKE_CLAUDE_EXIT_CODE)
+//   FAKE_CLAUDE_AUTH_STATUS_HANG_MS  status sleeps this long first
+//   FAKE_CLAUDE_AUTH_DUMP_FILE   appends {argv, env} as one JSON line per auth call
+//   FAKE_CLAUDE_PID_FILE         (see above) also receives the pid of auth calls
 import { spawn } from "node:child_process";
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,6 +46,93 @@ if (process.argv.slice(2).includes("--version")) {
   process.stdout.write("2.1.330 (Claude Code)\n");
   process.exit(0);
 }
+
+async function exitAfterFlush(code) {
+  await new Promise((r) => process.stdout.write("", r));
+  await new Promise((r) => process.stderr.write("", r));
+  process.exit(code);
+}
+
+async function fakeAuth(args) {
+  if (env.FAKE_CLAUDE_PID_FILE) appendFileSync(env.FAKE_CLAUDE_PID_FILE, `${process.pid}\n`);
+  if (env.FAKE_CLAUDE_AUTH_DUMP_FILE) {
+    appendFileSync(env.FAKE_CLAUDE_AUTH_DUMP_FILE, `${JSON.stringify({ argv: args, env })}\n`);
+  }
+  const [cmd] = args;
+  const dir = env.CLAUDE_CONFIG_DIR;
+  const marker = dir ? join(dir, ".fake-signed-in") : undefined;
+  const signedIn = () => marker !== undefined && existsSync(marker);
+
+  if (cmd === "status") {
+    const hang = Number(env.FAKE_CLAUDE_AUTH_STATUS_HANG_MS ?? 0);
+    if (hang > 0) await new Promise((r) => setTimeout(r, hang));
+    if (env.FAKE_CLAUDE_AUTH_STATUS_RAW !== undefined) {
+      process.stdout.write(env.FAKE_CLAUDE_AUTH_STATUS_RAW);
+      await exitAfterFlush(Number(env.FAKE_CLAUDE_EXIT_CODE ?? 0));
+    }
+    if (signedIn()) {
+      process.stdout.write(
+        `${JSON.stringify({
+          loggedIn: true,
+          authMethod: "claude.ai",
+          email: "fake@example.com",
+          orgName: "Fake Org",
+          subscriptionType: "max",
+          loginExpiresAt: "2027-01-01T00:00:00.000Z",
+          configDirectory: dir,
+          somethingNew: { ignored: true },
+        })}\n`,
+      );
+      await exitAfterFlush(0);
+    }
+    process.stdout.write(`${JSON.stringify({ loggedIn: false, authMethod: "none" })}\n`);
+    await exitAfterFlush(1);
+  }
+
+  if (cmd === "logout") {
+    if (marker) rmSync(marker, { force: true });
+    process.stdout.write("Successfully logged out from your Anthropic account.\n");
+    await exitAfterFlush(env.FAKE_CLAUDE_EXIT_CODE ? Number(env.FAKE_CLAUDE_EXIT_CODE) : 0);
+  }
+
+  if (cmd === "login") {
+    const mode = env.FAKE_CLAUDE_AUTH_LOGIN_MODE ?? "ok";
+    const url =
+      mode === "bad-url"
+        ? "https://evil.example.com/oauth/authorize?code_challenge=fake&state=fake"
+        : "https://claude.ai/oauth/authorize?code=true&client_id=fake&state=fake&code_challenge=fake";
+    process.stdout.write(
+      `Opening browser to sign in…\nIf the browser didn't open, visit:\n${url}\nPaste code here if prompted > `,
+    );
+    if (mode === "fail") {
+      process.stderr.write(`Couldn't log in: rejected ${env.FAKE_CLAUDE_AUTH_SECRET ?? ""}\n`);
+      await exitAfterFlush(1);
+    }
+    await new Promise((done) => {
+      const finish = () => done(undefined);
+      const timer = setInterval(() => {
+        if (env.FAKE_CLAUDE_AUTH_TRIGGER && existsSync(env.FAKE_CLAUDE_AUTH_TRIGGER)) finish();
+      }, 25);
+      process.stdin.on("data", (d) => {
+        if (/\S+#\S+/.test(String(d))) finish();
+      });
+      process.stdin.on("end", finish);
+      process.stdin.on("error", finish);
+      process.once("exit", () => clearInterval(timer));
+    });
+    if (marker) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(marker, "signed-in\n");
+    }
+    process.stdout.write("\nLogin successful.\n");
+    await exitAfterFlush(0);
+  }
+
+  process.stderr.write("fake-claude: unknown auth command\n");
+  await exitAfterFlush(2);
+}
+
+if (process.argv[2] === "auth") await fakeAuth(process.argv.slice(3));
 
 const stageOf = (argv) => {
   const i = argv.indexOf("--append-system-prompt");
