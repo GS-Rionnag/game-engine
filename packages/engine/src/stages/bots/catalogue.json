@@ -1,0 +1,153 @@
+[
+  {
+    "type": "director",
+    "label": "Director",
+    "model": "sonnet",
+    "prompt": "director.md",
+    "schema": "DirectorTurn",
+    "maxTurns": 3,
+    "maxBudgetUsd": 0.6,
+    "tools": "",
+    "timeoutMs": 120000,
+    "writes": []
+  },
+  {
+    "type": "archivist",
+    "label": "Archivist",
+    "model": "haiku",
+    "prompt": "archivist.md",
+    "schema": "ArchivistSelect",
+    "maxTurns": 3,
+    "maxBudgetUsd": 0.1,
+    "tools": "",
+    "timeoutMs": 60000,
+    "writes": ["lore"]
+  },
+  {
+    "type": "planner",
+    "label": "Planner",
+    "model": "sonnet",
+    "prompt": "planner.md",
+    "schema": "PlannerCase",
+    "maxTurns": 12,
+    "maxBudgetUsd": 1.5,
+    "tools": "Skill,Read",
+    "plugin": "planner",
+    "timeoutMs": 240000,
+    "writes": ["case", "board"],
+    "variants": {
+      "case": { "schema": "PlannerCase" },
+      "board": { "schema": "PlannerBoard" }
+    }
+  },
+  {
+    "type": "scribe",
+    "label": "Scribe",
+    "model": "sonnet",
+    "prompt": "scribe.md",
+    "schema": "ScribeDialogue",
+    "maxTurns": 12,
+    "maxBudgetUsd": 1,
+    "tools": "Skill,Read",
+    "plugin": "scribe",
+    "mcp": ["consult"],
+    "timeoutMs": 180000,
+    "writes": ["dialogue"]
+  },
+  {
+    "type": "artist",
+    "label": "Artist",
+    "model": "sonnet",
+    "prompt": "artist.md",
+    "schema": "ArtistArt",
+    "maxTurns": 3,
+    "maxBudgetUsd": 0.5,
+    "tools": "",
+    "timeoutMs": 120000,
+    "writes": ["art"]
+  },
+  {
+    "type": "tinker",
+    "label": "Tinker",
+    "model": "sonnet",
+    "prompt": "tinker.md",
+    "schema": "TinkerRepair",
+    "maxTurns": 10,
+    "maxBudgetUsd": 1,
+    "tools": "Skill,Read",
+    "plugin": "tinker",
+    "timeoutMs": 180000,
+    "writes": ["blueprint"]
+  },
+  {
+    "type": "tuner",
+    "label": "Tuner",
+    "model": "haiku",
+    "prompt": "tuner.md",
+    "schema": "TunerTuning",
+    "maxTurns": 3,
+    "maxBudgetUsd": 0.15,
+    "tools": "",
+    "timeoutMs": 60000,
+    "writes": ["tuning"]
+  },
+  {
+    "type": "inspector",
+    "label": "Inspector",
+    "model": "haiku",
+    "prompt": "inspector.md",
+    "schema": "InspectorReport",
+    "maxTurns": 8,
+    "maxBudgetUsd": 0.4,
+    "tools": "Skill,Read",
+    "plugin": "inspector",
+    "timeoutMs": 120000,
+    "writes": ["report"]
+  },
+  {
+    "type": "critic",
+    "label": "Critic",
+    "model": "sonnet",
+    "prompt": "critic.md",
+    "schema": "CriticReport",
+    "maxTurns": 30,
+    "maxBudgetUsd": 2,
+    "tools": "Skill,Read",
+    "plugin": "critic",
+    "mcp": ["play"],
+    "timeoutMs": 600000,
+    "writes": [],
+    "variants": {
+      "report": {},
+      "vote": {
+        "model": "haiku",
+        "prompt": "critic-vote.md",
+        "schema": "VoteBallot",
+        "maxTurns": 3,
+        "maxBudgetUsd": 0.1,
+        "tools": "",
+        "mcp": [],
+        "timeoutMs": 60000
+      },
+      "cross": {
+        "prompt": "critic-cross.md",
+        "schema": "CrossExamination",
+        "maxTurns": 3,
+        "maxBudgetUsd": 0.3,
+        "tools": "",
+        "mcp": [],
+        "timeoutMs": 90000
+      },
+      "judge": {
+        "model": "haiku",
+        "prompt": "critic-judge.md",
+        "schema": "CriticJudge",
+        "maxTurns": 3,
+        "maxBudgetUsd": 0.1,
+        "tools": "",
+        "mcp": [],
+        "timeoutMs": 60000
+      }
+    }
+  }
+]
