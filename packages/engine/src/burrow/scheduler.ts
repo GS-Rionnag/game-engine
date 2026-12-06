@@ -8,9 +8,10 @@
  * plus a renderer lane for critics. Dispatch order: critical path first, then Director priority,
  * then age. Spawn stagger: at most one start per call, and none within 300 ms of `lastSpawnAt`.
  *
- * Wait-reason mapping (the `WaitReason` enum has no member for these, so they borrow the closest):
+ * Wait-reason mapping:
  *  - throttle, crew paused (quota / auth / customer) → "quota"
- *  - crew running cap, per-type cap, CPU cap, memory cap → "memory" (machine capacity)
+ *  - crew running cap, per-type cap, CPU cap → "crew" (the crew is simply full)
+ *  - memory cap → "memory"
  *  - renderer lane full → "renderer"
  *  - same-prefix hold → internal reason "prefix", reported as "dependency": the order waits on the
  *    leader's first stream event (a prompt-cache dependency), not on a write slot.
@@ -120,16 +121,19 @@ export function criticalPath(wb: Workbench): Record<OrderId, number> {
 }
 
 /** Cap before the quota throttle: crew running cap, ⌊cpus/2⌋ (at least 1), and the memory cap. */
+function perRunMb(i: SchedulerInput, orderId?: OrderId): number {
+  return orderId !== undefined && i.mcpOrders.has(orderId)
+    ? MEM_PER_RUN_MB + MCP_EXTRA_MB
+    : MEM_PER_RUN_MB;
+}
+
+/** Crew running cap and ⌊cpus/2⌋ (at least 1): the limits that wait as "crew". */
+function nonMemoryCap(i: SchedulerInput): number {
+  return Math.min(CREW_CAPS[i.wb.config.crew].running, Math.max(1, Math.floor(i.res.cpus / 2)));
+}
+
 function machineCap(i: SchedulerInput, orderId?: OrderId): number {
-  const perRunMb =
-    orderId !== undefined && i.mcpOrders.has(orderId)
-      ? MEM_PER_RUN_MB + MCP_EXTRA_MB
-      : MEM_PER_RUN_MB;
-  return Math.min(
-    CREW_CAPS[i.wb.config.crew].running,
-    Math.max(1, Math.floor(i.res.cpus / 2)),
-    memoryCap(i.res.freeMemMb, perRunMb),
-  );
+  return Math.min(nonMemoryCap(i), memoryCap(i.res.freeMemMb, perRunMb(i, orderId)));
 }
 
 /**
@@ -159,9 +163,10 @@ function add(c: Counts, o: OrderRecord): void {
 /** First capacity limit `o` would break given the orders already `c`-counted, if any. */
 function capacityBlock(i: SchedulerInput, o: OrderRecord, c: Counts): WaitReason | undefined {
   if (c.total >= i.throttle) return "quota";
-  if (c.total >= machineCap(i, o.id)) return "memory";
+  if (c.total >= nonMemoryCap(i)) return "crew";
+  if (c.total >= memoryCap(i.res.freeMemMb, perRunMb(i, o.id))) return "memory";
   if (o.botType === "critic" && c.renderer >= RENDERER_LANE_CAP) return "renderer";
-  if ((c.byType[o.botType] ?? 0) >= PER_TYPE_RUNNING_CAPS[o.botType]) return "memory";
+  if ((c.byType[o.botType] ?? 0) >= PER_TYPE_RUNNING_CAPS[o.botType]) return "crew";
   return undefined;
 }
 

@@ -10,7 +10,17 @@ import {
   PER_TYPE_RUNNING_CAPS,
   Slot,
   TERMINAL_ORDER_STATES,
+  WaitReason,
 } from "../src/orchestrator";
+
+describe("WaitReason", () => {
+  it("accepts crew alongside the existing reasons and rejects others", () => {
+    for (const r of ["dependency", "scope", "quota", "memory", "renderer", "crew"]) {
+      expect(WaitReason.safeParse(r).success).toBe(true);
+    }
+    expect(WaitReason.safeParse("cpu").success).toBe(false);
+  });
+});
 
 const fullTurn = {
   assessment: { satisfied: false, progressing: true, looping: false, note: "Lore is thin." },

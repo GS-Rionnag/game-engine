@@ -77,7 +77,7 @@ export const TERMINAL_ORDER_STATES: readonly OrderState[] = [
   "interrupted",
 ];
 
-export const WaitReason = z.enum(["dependency", "scope", "quota", "memory", "renderer"]);
+export const WaitReason = z.enum(["dependency", "scope", "quota", "memory", "renderer", "crew"]);
 export type WaitReason = z.infer<typeof WaitReason>;
 
 export const MessageKind = z.enum([

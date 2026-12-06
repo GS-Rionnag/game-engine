@@ -135,16 +135,16 @@ describe("scheduler: waits", () => {
     expect(roomy.admit).toEqual(["b"]);
   });
 
-  it("memory: the CPU cap (⌊cpus/2⌋) and the crew cap wait as 'memory' (machine capacity)", () => {
+  it("crew: the CPU cap (⌊cpus/2⌋) and the crew cap wait as 'crew'", () => {
     const wb = wbOf([ord("a", { state: "running" }), ord("b")]);
     expect(schedule(inp(wb, { res: { at: NOW, freeMemMb: 64_000, cpus: 2 } })).waits).toEqual({
-      b: "memory",
+      b: "crew",
     });
     const small = wbOf(
       [ord("a", { state: "running" }), ord("a2", { state: "running" }), ord("b")],
       "small",
     );
-    expect(schedule(inp(small)).waits).toEqual({ b: "memory" });
+    expect(schedule(inp(small)).waits).toEqual({ b: "crew" });
   });
 
   it("memory: an MCP order needs 750 MB per run, a plain one 600", () => {
@@ -165,7 +165,7 @@ describe("scheduler: waits", () => {
       ord("a1"),
     ]);
     const r = schedule(inp(wb));
-    expect(r.waits).toEqual({ s4: "memory" });
+    expect(r.waits).toEqual({ s4: "crew" });
     expect(r.admit).toEqual(["a1"]);
   });
 
@@ -174,7 +174,7 @@ describe("scheduler: waits", () => {
       ord("i1", { type: "inspector", state: "admitted" }),
       ord("i2", { type: "inspector" }),
     ]);
-    expect(schedule(inp(wb)).waits).toEqual({ i2: "memory" });
+    expect(schedule(inp(wb)).waits).toEqual({ i2: "crew" });
   });
 
   it("renderer lane: at most 2 critics at once, the third waits 'renderer'", () => {
