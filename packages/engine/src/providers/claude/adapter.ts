@@ -91,11 +91,27 @@ function killTree(child: ChildProcess): Promise<void> {
   if (pid === undefined || child.exitCode !== null || child.signalCode !== null) {
     return Promise.resolve();
   }
+  return killPidTree(pid);
+}
+
+/**
+ * Kills process `pid` and everything it spawned: POSIX kills its process group (a `detached` child leads its
+ * own) and falls back to the pid alone; Windows runs `taskkill /T /F`, falling back to a plain kill. Never
+ * throws; resolves once the kill command has run.
+ */
+export function killPidTree(pid: number): Promise<void> {
+  const killPid = (signal?: NodeJS.Signals): void => {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // already gone
+    }
+  };
   if (!isWin) {
     try {
       process.kill(-pid, "SIGKILL"); // detached → the child leads its own process group
     } catch {
-      child.kill("SIGKILL");
+      killPid("SIGKILL");
     }
     return Promise.resolve();
   }
@@ -106,7 +122,7 @@ function killTree(child: ChildProcess): Promise<void> {
       windowsHide: true,
     });
     k.once("error", () => {
-      child.kill();
+      killPid();
       resolve();
     });
     k.once("close", () => resolve());

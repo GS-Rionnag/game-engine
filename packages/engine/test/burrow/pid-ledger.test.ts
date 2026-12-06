@@ -1,0 +1,152 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { osProcessProbe, type PidEntry, PidLedger, type ProcessProbe } from "../../src/burrow";
+
+const entry = (pid: number, startedAt: number, orderId = `o-${pid}`): PidEntry => ({
+  pid,
+  startedAt,
+  buildId: "b-1",
+  orderId,
+});
+
+/** Fake probe: a table of live pids → start times; records kills. */
+function fakeProbe(live: Record<number, number>): ProcessProbe & { killed: number[] } {
+  const killed: number[] = [];
+  return {
+    killed,
+    startTimeOf: async (pid) => live[pid],
+    killTree: async (pid) => {
+      killed.push(pid);
+    },
+  };
+}
+
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "ce-pids-"));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("PidLedger", () => {
+  it("round-trips record/remove/entries, including across instances", async () => {
+    const path = join(dir, "sub", "runs.jsonl");
+    const l = new PidLedger(path);
+    expect(await l.entries()).toEqual([]);
+    await l.record(entry(10, 1000));
+    await l.record(entry(11, 2000));
+    await l.record(entry(12, 3000));
+    await l.remove(11);
+    expect(await l.entries()).toEqual([entry(10, 1000), entry(12, 3000)]);
+    expect(await new PidLedger(path).entries()).toEqual([entry(10, 1000), entry(12, 3000)]);
+  });
+
+  it("a re-recorded pid replaces the earlier entry", async () => {
+    const l = new PidLedger(join(dir, "runs.jsonl"));
+    await l.record(entry(10, 1000, "o-a"));
+    await l.record(entry(10, 5000, "o-b"));
+    expect(await l.entries()).toEqual([entry(10, 5000, "o-b")]);
+  });
+
+  it("tolerates a torn last line and appends cleanly after it", async () => {
+    const path = join(dir, "runs.jsonl");
+    await new PidLedger(path).record(entry(10, 1000));
+    await appendFile(path, '{"add":{"pid":11,"startedAt":20');
+    const l = new PidLedger(path);
+    expect(await l.entries()).toEqual([entry(10, 1000)]);
+    await l.record(entry(12, 3000));
+    expect(await new PidLedger(path).entries()).toEqual([entry(10, 1000), entry(12, 3000)]);
+    expect((await readFile(path, "utf8")).endsWith("\n")).toBe(true);
+  });
+
+  it("sweep kills only live, start-time-matching entries and clears the ledger", async () => {
+    const path = join(dir, "runs.jsonl");
+    const l = new PidLedger(path);
+    await l.record(entry(10, 1000)); // live, exact match → kill
+    await l.record(entry(11, 2000)); // live, within tolerance → kill
+    await l.record(entry(12, 3000)); // pid reused (start time differs) → skip
+    await l.record(entry(13, 4000)); // gone → skip
+    const probe = fakeProbe({ 10: 1000, 11: 2900, 12: 9000 });
+    expect(await l.sweep(probe)).toEqual({ killed: [10, 11], skipped: [12, 13] });
+    expect(probe.killed).toEqual([10, 11]);
+    expect(await l.entries()).toEqual([]);
+    expect(await new PidLedger(path).entries()).toEqual([]);
+  });
+
+  it("sweep honours a custom tolerance and never kills this process", async () => {
+    const l = new PidLedger(join(dir, "runs.jsonl"));
+    await l.record(entry(10, 1000));
+    await l.record(entry(process.pid, 1000));
+    const probe = fakeProbe({ 10: 1500, [process.pid]: 1000 });
+    expect(await l.sweep(probe, 100)).toEqual({ killed: [], skipped: [10, process.pid] });
+    expect(probe.killed).toEqual([]);
+  });
+
+  it("a failing kill is reported as skipped", async () => {
+    const l = new PidLedger(join(dir, "runs.jsonl"));
+    await l.record(entry(10, 1000));
+    const probe: ProcessProbe = {
+      startTimeOf: async () => 1000,
+      killTree: async () => {
+        throw new Error("denied");
+      },
+    };
+    expect(await l.sweep(probe)).toEqual({ killed: [], skipped: [10] });
+  });
+});
+
+describe("osProcessProbe (real processes on this OS)", () => {
+  const children: ChildProcess[] = [];
+  afterEach(() => {
+    // Only the children this test spawned.
+    for (const c of children.splice(0)) {
+      if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
+    }
+  });
+
+  function sleeper(): Promise<ChildProcess> {
+    const c = spawn(process.execPath, ["-e", "setTimeout(()=>{},30000)"], {
+      stdio: "ignore",
+      windowsHide: true,
+      detached: process.platform !== "win32", // POSIX: lead a process group, like provider runs
+    });
+    children.push(c);
+    return new Promise((resolve, reject) => {
+      c.once("spawn", () => resolve(c));
+      c.once("error", reject);
+    });
+  }
+
+  const exited = (c: ChildProcess): Promise<void> =>
+    c.exitCode !== null || c.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((r) => c.once("exit", () => r()));
+
+  it("reads a start time near spawn, kills a matching entry and spares a mismatched one", async () => {
+    const probe = osProcessProbe();
+    const before = Date.now();
+    const target = await sleeper();
+    const bystander = await sleeper();
+    const pidT = target.pid as number;
+    const pidB = bystander.pid as number;
+
+    const startedAt = await probe.startTimeOf(pidT);
+    expect(startedAt).toBeDefined();
+    expect(Math.abs((startedAt as number) - before)).toBeLessThan(5000);
+
+    const l = new PidLedger(join(dir, "runs.jsonl"));
+    await l.record(entry(pidT, startedAt as number));
+    await l.record(entry(pidB, (startedAt as number) - 3_600_000)); // right pid, wrong start time
+    expect(await l.sweep(probe)).toEqual({ killed: [pidT], skipped: [pidB] });
+
+    await exited(target);
+    expect(bystander.exitCode).toBeNull();
+    expect(bystander.signalCode).toBeNull();
+    expect(await probe.startTimeOf(pidB)).toBeDefined();
+    expect(await probe.startTimeOf(pidT)).toBeUndefined();
+  }, 60_000);
+});
