@@ -424,3 +424,8 @@ finding the user may waive after one fix attempt.
 - **N1 review → Phase T:** S2's project reader must skip only the top-level `dist/` (not `src/dist/…`), and refuse (not
   skip) `node_modules` anywhere; Windows long paths (200-char project path under AppData) need the `\\?\` prefix or long-path
   support for writes.
+- **N1 re-review → Phase T lint / build.check:** reject `declare module '…'` (ambient module declarations override the
+  kit's types before resolution), `declare global`, `/// <reference …>`, `// @ts-nocheck`, `// @ts-ignore` /
+  `@ts-expect-error` in project code.
+- **N1 re-review → engine (B1b and later):** apply `refusePath` to every write path the engine takes — renames/moves and
+  any folder it creates — and to customer uploads (uploads are exempt from bot ownership rules, not from path rules).
