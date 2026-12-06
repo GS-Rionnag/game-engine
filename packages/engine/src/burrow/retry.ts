@@ -78,7 +78,8 @@ function retryHung(attempt: number): RetryDecision {
  * | `exited` (crash) | retry `crash`, backoff, ≤ 3 retries, then fail |
  * | `timeout`, `WatchdogError` | retry `watchdog`, ≤ 2 retries, then to-director |
  * | `rate-limited` | pause the crew for `quota`, `resumesAt` when the error carries it |
- * | `not-signed-in`, `not-installed` (auth / config loss) | pause the crew for `auth` |
+ * | `not-signed-in` (auth loss) | pause the crew for `auth` |
+ * | `not-installed` (Claude Code missing) | fail with a plain install reason (signing in can't fix it) |
  * | `bad-output` (schema-invalid, incl. success without `structured_output`) | to-director |
  * | `cancelled`, anything unknown | fail |
  */
@@ -96,7 +97,10 @@ const BY_KIND: Record<ProviderErrorKind, (err: ErrorLike, attempt: number) => Re
     };
   },
   "not-signed-in": () => ({ action: "pause", reason: "auth" }),
-  "not-installed": () => ({ action: "pause", reason: "auth" }),
+  "not-installed": () => ({
+    action: "fail",
+    reason: "Claude Code isn't installed. Install it, then try again.",
+  }),
   "bad-output": () => ({
     action: "to-director",
     reason: "The bot's answer did not match the required format.",

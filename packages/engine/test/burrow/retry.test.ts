@@ -11,7 +11,7 @@ import {
 
 /** The expected first-attempt action for every ProviderError kind. A new kind fails typecheck here. */
 const FIRST_ATTEMPT: Record<ProviderErrorKind, RetryDecision["action"]> = {
-  "not-installed": "pause",
+  "not-installed": "fail",
   "not-signed-in": "pause",
   "rate-limited": "pause",
   "bad-output": "to-director",
@@ -110,15 +110,19 @@ describe("classify: pauses", () => {
     expect(classify(new ProviderError("rate-limited", "limit"), 7).action).toBe("pause");
   });
 
-  it("not signed in and not installed pause the crew for auth", () => {
+  it("not signed in pauses the crew for auth", () => {
     expect(classify(new ProviderError("not-signed-in", "x"), 1)).toEqual({
       action: "pause",
       reason: "auth",
     });
+  });
+
+  it("not installed fails with a plain install reason, not an auth pause", () => {
     expect(classify(new ProviderError("not-installed", "x"), 1)).toEqual({
-      action: "pause",
-      reason: "auth",
+      action: "fail",
+      reason: "Claude Code isn't installed. Install it, then try again.",
     });
+    expect(classify(new ProviderError("not-installed", "x"), 3).action).toBe("fail");
   });
 });
 
