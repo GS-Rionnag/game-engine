@@ -364,7 +364,8 @@ their wait reason (quota, memory, waiting on Pip…). **Performance gate: Large 
 napping 5", needs-you first. The window title mirrors "1 waiting on you". Clicking a count highlights those bots.
 
 **"Needs you" state.** One reserved colour and motion (amber pulse; optional soft chime, off by default), used only for
-question cards and quota or sign-in pauses. Never reused for ordinary work.
+question cards and quota, sign-in or budget pauses (budget added 2026-12-06, M12 Phase N §2.5: caps pause the crew
+with continue / raise / stop, never fail the build). Never reused for ordinary work.
 
 **Phase rail.** A thin rail shows the plan as phases (Lore → Case → Words → Art → Assemble → Check → Playtest) with live
 counts from the order DAG.

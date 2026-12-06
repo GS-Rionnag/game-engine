@@ -275,7 +275,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | N3 tester API v1 (accept, Opus) | done c585183 — 56 tests |
 | N4 brief contracts (reject ×2: placeholder bypasses, slug `new`, dotted TBD → fixed → accept) | done 48fe6bd |
 | A1a roles, orders, Director turn, critics (accept, Opus) | done (see git log) — check 2323 |
-| A1b events + `budget` pause · A1c IPC + settings (scope cut: no `Settings.bots`, see owner direction) | A1b in review · A1c running |
+| A1c IPC + settings (scope cut: no `Settings.bots`, see owner direction; review: accept with notes, Opus) | done (see git log) — check 2336; e2e 9/9 |
+| A1b events + `budget` pause (review: accept with notes → fix: `AssetSource` derived from Art/SoundSource, `order.queued.writes` 1–20, `design.updated.modules` ≥ 1) | fix running |
 ### Phase 0c usage meter (owner request)
 - Research done (`research/2026-12-06-usage-meter.md`): CLI only — Claude `get_usage` control request, Codex
   `app-server` `account/rateLimits/read`; owner OK'd Codex CLI use for usage. U0 verification running (read-only).
@@ -334,6 +335,16 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   build is accepted by `validate.ts` without a card, so the Director could wait forever — B4 rejects it (or reject now);
   (3) the scribe running cap stays 3 until D3 drops planner/tinker/tuner, then lower it with them; (4) nit: evidence
   `text` allows "" (doc gives only a max).
+- A1c review notes (accept) → carry-forwards for Phase R/P: `ipc.ts` ~L246 comment says "Live files" but `ProjectFile`
+  accepts `deleted: true` (fix the comment or drop the flag when the handler lands); `settings-store.ts` ~L37 logs
+  unrecognised key NAMES — inside `media` a pasted secret used as a key name would be logged (log a count instead);
+  `StudioStartBuildRequest.prompt` accepts whitespace-only (trim like `SendMessageRequest`); `ce-api.ts` ~L55
+  `setSettings: Partial<Settings>` admits `media`, which the store drops (tighten in Phase P); `utf8Bytes` duplicated
+  from brief.ts (export one).
+- Burrow spec: the amber "needs you" state now also covers budget pauses (A1b review).
+- Owner side thread "Bot style: dots" (2026-12-06): a new dots look for the bots, designed with the owner in its own
+  worktree (branch `bot-style-dots`); bots/* and crowd/* are its files until it hands off; the orchestrator reviews and
+  merges after the owner signs off.
 - U4a review carry-forwards: usage probes still running at host shutdown are abandoned (their CLIs exit on stdin close)
   — register probe children in the PID ledger when it is wired to the host; main must never request usage for the
   `discovery` pseudo-account (dedupe keys on accountId); the host should replace `unavailable.message` with fixed
