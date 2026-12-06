@@ -7,7 +7,20 @@ interface Focus {
 export interface FocusTrackerOptions {
   onFocus: (focus: Focus) => void;
   now?: () => number;
+  /**
+   * Dataset mode: announce quoted slugs this returns a kind for ("character" → cast, "place", "object"; any
+   * other kind is ignored). When omitted, the legacy `char.`/`place.`/`obj.` ids are tracked as before.
+   */
+  kindOf?: (id: string) => string | undefined;
 }
+
+const SLUG_KIND: Record<string, Focus["kind"]> = {
+  character: "cast",
+  place: "place",
+  object: "object",
+};
+/** A complete quoted slug: the closing quote is what says the id has fully streamed. */
+const QUOTED_SLUG = /"([a-z0-9]+(?:-[a-z0-9]+)*)"/g;
 
 const KIND: Record<string, Focus["kind"]> = { char: "cast", place: "place", obj: "object" };
 /** An id counts once a character follows it, so "char.ali" waiting for "ce" is not announced. */
@@ -31,6 +44,22 @@ export function createFocusTracker(opts: FocusTrackerOptions): { push(delta: str
   return {
     push(delta) {
       pending += delta;
+      if (opts.kindOf) {
+        let lastEnd = -1;
+        let hit: { id: string; kind: Focus["kind"] } | undefined;
+        for (const m of pending.matchAll(QUOTED_SLUG)) {
+          lastEnd = m.index + m[0].length;
+          const id = m[1] ?? "";
+          const kind = SLUG_KIND[opts.kindOf(id) ?? ""];
+          if (kind !== undefined) hit = { id, kind };
+        }
+        pending = lastEnd < 0 ? pending.slice(-TAIL) : pending.slice(lastEnd);
+        if (!hit || hit.id === lastId || now() - lastAt < MIN_GAP_MS) return;
+        lastId = hit.id;
+        lastAt = now();
+        opts.onFocus({ kind: hit.kind, factIds: [hit.id] });
+        return;
+      }
       let latest: RegExpExecArray | undefined;
       for (const m of pending.matchAll(ID)) latest = m;
       if (!latest) {
