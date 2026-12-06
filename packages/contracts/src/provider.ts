@@ -52,8 +52,37 @@ export const ProviderStatus = z.object({
 });
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
 
+/** The values `claude --permission-mode` accepts (taken from the CLI's own `--help`). */
+export const PermissionMode = z.enum([
+  "acceptEdits",
+  "auto",
+  "bypassPermissions",
+  "manual",
+  "dontAsk",
+  "plan",
+]);
+export type PermissionMode = z.infer<typeof PermissionMode>;
+
+/** What the CLI reported it loaded, parsed from the stream's `system/init` line. */
+export interface ProviderInit {
+  /** Tool names, e.g. `["Read", "Skill", "StructuredOutput"]`. */
+  tools: string[];
+  /** Skill names; a plugin's skills are `<plugin>:<skill>`. Built-in skills are listed too. */
+  skills: string[];
+  /** Plugin names, built-in ones included (their `path` is `builtin`). */
+  plugins: string[];
+  /** MCP servers and their connection status (`connected`, `failed`, ...). */
+  mcpServers: { name: string; status: string }[];
+  model?: string;
+}
+
 export interface AgentRunRequest<T> {
-  stage: StageId;
+  /**
+   * The stage a run is reported under. `"bot"` is for Burrow bot runs (the bot type travels in `workKey`,
+   * `bot-<type>`). It is deliberately not a `StageId`: adding it there would break the exhaustive
+   * `StageId` records and switches in the build pipeline and the live-build view.
+   */
+  stage: StageId | "bot";
   systemPrompt: string;
   prompt: string;
   files?: Record<string, string>;
@@ -86,6 +115,32 @@ export interface AgentRunRequest<T> {
   maxTurns?: number;
   /** Additive: per-run spend cap in USD (`--max-budget-usd`). */
   maxBudgetUsd?: number;
+  /** Additive: plugin directories to load for this run only (`--plugin-dir`, once each). */
+  pluginDirs?: string[];
+  /** Additive: permission rules that auto-allow tools (`--allowedTools`), e.g. `Skill(planner:*)`. */
+  allowedTools?: string[];
+  /** Additive: `--permission-mode`. With `dontAsk`, tools not in `allowedTools` are denied. */
+  permissionMode?: PermissionMode;
+  /**
+   * Additive: `--setting-sources`. Unset keeps the provider's default, `""` (load no user, project or local
+   * settings); `""` is passed explicitly as an empty argument.
+   */
+  settingSources?: string;
+  /** Additive: `--strict-mcp-config` (default on, as before); `false` lets the CLI read other MCP configs too. */
+  strictMcpConfig?: boolean;
+  /**
+   * Additive: MCP servers for this run. The provider writes them to a temp JSON file (`{"mcpServers": ...}`),
+   * passes it with `--mcp-config`, and deletes it when the run ends. Header values are redacted from errors.
+   * Each server `url` must be `http:` on 127.0.0.1, ::1 or localhost, without userinfo; the provider rejects anything else
+   * before writing the file.
+   */
+  mcpConfig?: {
+    servers: Record<string, { type: "http"; url: string; headers?: Record<string, string> }>;
+  };
+  /** Additive: extra environment for this run, merged like account env (the same deny rules apply). */
+  env?: Record<string, string>;
+  /** Additive: called with what the CLI reports it loaded, for each `system/init` line (normally once). */
+  onInit?: (init: ProviderInit) => void;
 }
 
 export interface AgentRunResult<T> {

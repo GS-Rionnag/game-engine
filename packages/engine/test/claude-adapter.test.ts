@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -744,6 +745,380 @@ describe("ClaudeProvider per account", () => {
     );
     expect(err.kind).toBe("exited");
     expect(JSON.stringify({ m: err.message, d: err.detail })).not.toContain(SECRET);
+  });
+});
+
+describe("ClaudeProvider bot-run options", () => {
+  const TOKEN = "tok-3f9c1d7a-secret-bearer";
+  const mcpConfig = {
+    servers: {
+      consult: {
+        type: "http" as const,
+        url: "http://127.0.0.1:43111/mcp",
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      },
+      plain: { type: "http" as const, url: "http://127.0.0.1:43112/mcp" },
+    },
+  };
+
+  /** A fake CLI that records its argv and, at run time, the MCP config file it was pointed at. */
+  function recorder(opts: { exitWithConfigOnStderr?: boolean; stderr?: string } = {}): {
+    script: string;
+    out: string;
+  } {
+    const out = join(root, `rec-${Math.random().toString(36).slice(2)}.json`);
+    const script = writeScript(
+      `rec-${Math.random().toString(36).slice(2)}.mjs`,
+      `import { readFileSync, writeFileSync, existsSync } from "node:fs";
+const argv = process.argv.slice(2);
+const i = argv.indexOf("--mcp-config");
+const file = i === -1 ? undefined : argv[i + 1];
+const content = file !== undefined && existsSync(file) ? readFileSync(file, "utf8") : undefined;
+writeFileSync(${JSON.stringify(out)}, JSON.stringify({ argv, file, content }));
+${opts.exitWithConfigOnStderr ? `process.stderr.write("bad config: " + content); process.exit(3);` : ""}
+${opts.stderr !== undefined ? `process.stderr.write(${JSON.stringify(opts.stderr)}); process.exit(3);` : ""}
+process.stdin.resume(); process.stdin.on("end", () => {
+  process.stdout.write(${JSON.stringify(JSON.stringify(RESULT_LINE))} + "\\n");
+});`,
+    );
+    return { script, out };
+  }
+  const recorded = (out: string) =>
+    JSON.parse(readFileSync(out, "utf8")) as { argv: string[]; file?: string; content?: string };
+
+  it("passes plugin dirs, allowed tools, permission mode and an empty --setting-sources to the child", async () => {
+    const { script, out } = recorder();
+    vi.stubEnv("CE_CLAUDE_PATH", script);
+    await new ClaudeProvider().run({
+      ...base,
+      stage: "bot",
+      prompt: "x",
+      output: Mystery,
+      tools: ["Skill", "Read"],
+      pluginDirs: ["studio-kit/plugins/planner"],
+      allowedTools: ["Skill(planner:*)"],
+      permissionMode: "dontAsk",
+      settingSources: "",
+      strictMcpConfig: true,
+    });
+    const { argv } = recorded(out);
+    const at = (flag: string) => argv[argv.indexOf(flag) + 1];
+    expect(at("--plugin-dir")).toBe("studio-kit/plugins/planner");
+    expect(at("--allowedTools")).toBe("Skill(planner:*)");
+    expect(at("--permission-mode")).toBe("dontAsk");
+    expect(at("--tools")).toBe("Skill,Read");
+    expect(argv.filter((a) => a === "--strict-mcp-config")).toHaveLength(1);
+    // The empty value reaches a real spawn (shell: false) as its own argument.
+    expect(argv.indexOf("--setting-sources")).toBeGreaterThan(-1);
+    expect(at("--setting-sources")).toBe("");
+    expect(argv).not.toContain("--bare");
+  });
+
+  it("emits none of the bot flags when no bot option is set", async () => {
+    const { script, out } = recorder();
+    vi.stubEnv("CE_CLAUDE_PATH", script);
+    await new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery });
+    const { argv } = recorded(out);
+    for (const flag of ["--plugin-dir", "--allowedTools", "--permission-mode", "--mcp-config"]) {
+      expect(argv).not.toContain(flag);
+    }
+  });
+
+  it("writes the MCP config to a temp file for the run, then deletes it", async () => {
+    const { script, out } = recorder();
+    vi.stubEnv("CE_CLAUDE_PATH", script);
+    await new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, mcpConfig });
+    const { argv, file, content } = recorded(out);
+    expect(file).toBeDefined();
+    expect(JSON.parse(content ?? "null")).toEqual({
+      mcpServers: {
+        consult: {
+          type: "http",
+          url: "http://127.0.0.1:43111/mcp",
+          headers: { Authorization: `Bearer ${TOKEN}` },
+        },
+        plain: { type: "http", url: "http://127.0.0.1:43112/mcp" },
+      },
+    });
+    expect(argv.join(" ")).not.toContain(TOKEN); // the token is in the file only, never in argv
+    expect(existsSync(file ?? "")).toBe(false);
+    expect(existsSync(dirname(file ?? ""))).toBe(false);
+  });
+
+  it("deletes the MCP config file when the run fails, and keeps the token out of the error", async () => {
+    const { script, out } = recorder({ exitWithConfigOnStderr: true });
+    vi.stubEnv("CE_CLAUDE_PATH", script);
+    const err = await failure(
+      new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, mcpConfig }),
+    );
+    expect(err.kind).toBe("exited");
+    const { file, content } = recorded(out);
+    expect(content).toContain(TOKEN); // the fake CLI really did echo it to stderr
+    expect(existsSync(file ?? "")).toBe(false);
+    expect(
+      JSON.stringify({ m: err.message, d: err.detail, s: String(err.stack), j: err.toShape() }),
+    ).not.toContain(TOKEN);
+    expect(err.detail).toContain("bad config");
+  });
+
+  /** Point os.tmpdir() at a fresh empty directory so a test can see whether the adapter created anything. */
+  function emptyTmp(): string {
+    const dir = mkdtempSync(join(root, "tmp-"));
+    for (const key of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(key, dir);
+    return dir;
+  }
+
+  it("creates no temp dir and spawns nothing when the signal is already aborted", async () => {
+    const { script, out } = recorder();
+    vi.stubEnv("CE_CLAUDE_PATH", script);
+    const tmp = emptyTmp();
+    const err = await failure(
+      new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        mcpConfig,
+        signal: AbortSignal.abort(),
+      }),
+    );
+    expect(err.kind).toBe("cancelled");
+    expect(existsSync(out)).toBe(false); // never spawned
+    expect(readdirSync(tmp)).toEqual([]); // and no config dir was ever created
+  });
+
+  describe("redacts header credentials echoed on their own", () => {
+    // The CLI may log just the token (not the "Bearer <token>" string). One token has an "s", one does not.
+    for (const token of ["tok-secret-9f3a", "tok-3f9c1d7a-9fb2"]) {
+      it(`bare token ${token}`, async () => {
+        const { script } = recorder({ stderr: `auth rejected for ${token} (401)` });
+        vi.stubEnv("CE_CLAUDE_PATH", script);
+        const err = await failure(
+          new ClaudeProvider().run({
+            ...base,
+            prompt: "x",
+            output: Mystery,
+            mcpConfig: {
+              servers: {
+                consult: {
+                  type: "http",
+                  url: "http://127.0.0.1:43111/mcp",
+                  headers: { Authorization: `Bearer ${token}` },
+                },
+              },
+            },
+          }),
+        );
+        expect(err.kind).toBe("exited");
+        const all = JSON.stringify({ m: err.message, d: err.detail, j: err.toShape() });
+        expect(all).not.toContain(token);
+        expect(all).not.toContain(token.slice(0, 8)); // no partly-redacted remainder either
+        expect(err.detail).toContain("auth rejected for [redacted]");
+      });
+    }
+
+    it("redacts every credential part of a multi-part value, but not the scheme word", async () => {
+      const { script } = recorder({ stderr: "saw Bearer part-one-xyz and part-two-abc" });
+      vi.stubEnv("CE_CLAUDE_PATH", script);
+      const err = await failure(
+        new ClaudeProvider().run({
+          ...base,
+          prompt: "x",
+          output: Mystery,
+          mcpConfig: {
+            servers: {
+              consult: {
+                type: "http",
+                url: "http://localhost:43111/mcp",
+                headers: { Authorization: "Bearer   part-one-xyz  part-two-abc" },
+              },
+            },
+          },
+        }),
+      );
+      expect(err.detail).toBe("saw Bearer [redacted] and [redacted]");
+    });
+  });
+
+  describe("MCP server URLs must be loopback http", () => {
+    for (const url of [
+      "http://example.com:43111/mcp",
+      "https://127.0.0.1:43111/mcp",
+      "http://user:pw@127.0.0.1:43111/mcp",
+      "http://127.0.0.1.evil.test/mcp",
+      "not a url",
+    ]) {
+      it(`rejects ${url} before writing anything`, async () => {
+        const { script, out } = recorder();
+        vi.stubEnv("CE_CLAUDE_PATH", script);
+        const tmp = emptyTmp();
+        const err = await failure(
+          new ClaudeProvider().run({
+            ...base,
+            prompt: "x",
+            output: Mystery,
+            mcpConfig: {
+              servers: {
+                consult: { type: "http", url, headers: { Authorization: `Bearer ${TOKEN}` } },
+              },
+            },
+          }),
+        );
+        expect(err).toBeInstanceOf(ProviderError);
+        expect(
+          JSON.stringify({ m: err.message, d: err.detail, s: String(err.stack) }),
+        ).not.toContain(TOKEN);
+        expect(readdirSync(tmp)).toEqual([]); // no temp dir, so no file
+        expect(existsSync(out)).toBe(false); // never spawned
+      });
+    }
+
+    for (const url of ["http://127.0.0.1:1/mcp", "http://localhost:2/mcp", "http://[::1]:3/mcp"]) {
+      it(`accepts ${url}`, async () => {
+        const { script } = recorder();
+        vi.stubEnv("CE_CLAUDE_PATH", script);
+        await expect(
+          new ClaudeProvider().run({
+            ...base,
+            prompt: "x",
+            output: Mystery,
+            mcpConfig: { servers: { s: { type: "http", url } } },
+          }),
+        ).resolves.toBeDefined();
+      });
+    }
+  });
+
+  describe("per-run env", () => {
+    const dump = (extra: Record<string, string> = {}) =>
+      useFake({
+        FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
+        FAKE_CLAUDE_DUMP_ENV: "1",
+        ...extra,
+      });
+    async function envOf(
+      provider: ClaudeProvider,
+      env: Record<string, string>,
+    ): Promise<Record<string, string>> {
+      const events: ProviderEvent[] = [];
+      await provider.run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        env,
+        onEvent: (e) => events.push(e),
+      });
+      const line = texts(events).find((t) => t.startsWith("env:"));
+      return JSON.parse((line ?? "env:{}").slice(4)) as Record<string, string>;
+    }
+
+    it("merges over the child env and drops names the deny rules refuse", async () => {
+      dump({ CLAUDE_CONFIG_DIR: join(root, "process-cfg") });
+      const env = await envOf(new ClaudeProvider(), {
+        CE_BOT_TYPE: "planner",
+        NODE_OPTIONS: "--require evil",
+        electron_run_as_node: "1",
+      });
+      expect(env.CE_BOT_TYPE).toBe("planner");
+      const names = Object.keys(env).map((k) => k.toUpperCase());
+      expect(names).not.toContain("NODE_OPTIONS");
+      expect(names).not.toContain("ELECTRON_RUN_AS_NODE");
+      // a plain provider keeps its process CLAUDE_CONFIG_DIR when a run adds env
+      expect(env.CLAUDE_CONFIG_DIR).toBe(join(root, "process-cfg"));
+      expect(env.PATH ?? env.Path).toBeDefined();
+    });
+
+    it("lets the run override the account's env and keeps the account's config dir", async () => {
+      dump();
+      const env = await envOf(
+        new ClaudeProvider({
+          env: { SHARED: "account", ACCOUNT_ONLY: "a" },
+          configDir: join(root, "cfg dir"),
+        }),
+        { SHARED: "run" },
+      );
+      expect(env.SHARED).toBe("run");
+      expect(env.ACCOUNT_ONLY).toBe("a");
+      expect(env.CLAUDE_CONFIG_DIR).toBe(join(root, "cfg dir"));
+    });
+
+    it("does not let the process env's secrets in just because a run sets env", async () => {
+      dump({ ANTHROPIC_API_KEY: "from-process" });
+      const env = await envOf(new ClaudeProvider(), { CE_BOT_TYPE: "scribe" });
+      expect(Object.keys(env).map((k) => k.toUpperCase())).not.toContain("ANTHROPIC_API_KEY");
+    });
+  });
+
+  describe("onInit", () => {
+    /** The b0 init line followed by a successful result, as one fixture the fake CLI replays. */
+    function initFixture(name: string): string {
+      const initLine = readFileSync(join(fixtures, "b0", name), "utf8").trim();
+      const file = join(root, `init-${name}`);
+      writeFileSync(file, `${initLine}\n${JSON.stringify(RESULT_LINE)}\n`);
+      return file;
+    }
+
+    it("reports tools, skills, plugin names, MCP servers and model from system/init", async () => {
+      useFake({ FAKE_CLAUDE_FIXTURE: initFixture("system-init-plugin.jsonl") });
+      const inits: unknown[] = [];
+      await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        onInit: (i) => inits.push(i),
+      });
+      expect(inits).toHaveLength(1);
+      expect(inits[0]).toMatchObject({
+        tools: ["Read", "Skill", "StructuredOutput"],
+        mcpServers: [],
+        model: "claude-haiku-5-5",
+      });
+      const init = inits[0] as { skills: string[]; plugins: string[] };
+      expect(init.skills).toContain("b0-kit:code-word");
+      expect(init.plugins).toContain("b0-kit");
+      expect(init.plugins).toContain("cc-plugin-privacy"); // built-ins are reported too: the caller filters
+      expect(init.plugins.every((p) => typeof p === "string")).toBe(true);
+    });
+
+    it("surfaces a failed MCP server with its status", async () => {
+      useFake({ FAKE_CLAUDE_FIXTURE: initFixture("system-init-mcp-failed.jsonl") });
+      const inits: Array<{ tools: string[]; mcpServers: { name: string; status: string }[] }> = [];
+      await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        onInit: (i) => inits.push(i),
+      });
+      expect(inits).toHaveLength(1);
+      expect(inits[0]?.mcpServers).toEqual([{ name: "b0", status: "failed" }]);
+      expect(inits[0]?.tools).toEqual(["StructuredOutput"]);
+    });
+
+    it("a throwing onInit does not break the run", async () => {
+      useFake({ FAKE_CLAUDE_FIXTURE: initFixture("system-init-plugin.jsonl") });
+      const r = await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        onInit: () => {
+          throw new Error("boom");
+        },
+      });
+      expect(r.output.title).toBe("T");
+    });
+
+    it("is not called when the stream has no system/init", async () => {
+      useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "b0", "result-cache-miss-then-hit.jsonl") });
+      let calls = 0;
+      await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: z.object({ n: z.number() }),
+        onInit: () => {
+          calls++;
+        },
+      });
+      expect(calls).toBe(0);
+    });
   });
 });
 

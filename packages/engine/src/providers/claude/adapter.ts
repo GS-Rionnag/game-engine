@@ -10,6 +10,7 @@ import {
   type AgentRunResult,
   ProviderError,
   type ProviderEvent,
+  type ProviderInit,
   type ProviderStatus,
   type SignInMethod,
 } from "@ce/contracts";
@@ -157,6 +158,70 @@ async function writeFiles(dir: string, files: Record<string, string> | undefined
   }
 }
 
+const AUTH_SCHEME = /^(bearer|basic|digest|token)$/i;
+
+/**
+ * Header values of an MCP config, their whitespace-separated parts, and the JSON-escaped forms of each: what
+ * must never reach an error. The auth scheme word of a multi-part value ("Bearer" in "Bearer <token>") is not
+ * a secret on its own; every other part is.
+ */
+function mcpSecrets(config: AgentRunRequest<unknown>["mcpConfig"]): string[] {
+  const out = new Set<string>();
+  for (const server of Object.values(config?.servers ?? {})) {
+    for (const value of Object.values(server.headers ?? {})) {
+      const parts = value.split(/\s+/).filter((p) => p.length > 0);
+      const credentials =
+        parts.length > 1 && AUTH_SCHEME.test(parts[0] ?? "") ? parts.slice(1) : parts;
+      for (const part of [value, ...credentials]) {
+        if (part.length < 4) continue;
+        out.add(part);
+        out.add(JSON.stringify(part).slice(1, -1));
+      }
+    }
+  }
+  return [...out];
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
+/** MCP servers carry bearer tokens, so they may only be loopback http (decision 1 of the B4 split). */
+function checkMcpUrls(config: AgentRunRequest<unknown>["mcpConfig"]): void {
+  for (const [name, server] of Object.entries(config?.servers ?? {})) {
+    let ok = false;
+    try {
+      const u = new URL(server.url);
+      ok =
+        u.protocol === "http:" &&
+        u.username === "" &&
+        u.password === "" &&
+        LOOPBACK_HOSTS.has(u.hostname);
+    } catch {
+      // not a URL
+    }
+    if (!ok) {
+      throw new ProviderError(
+        "exited",
+        `MCP server "${name}" must be a loopback http URL (127.0.0.1, ::1 or localhost, no credentials)`,
+      );
+    }
+  }
+}
+
+function redact(text: string, secrets: string[]): string {
+  return secrets.reduce((t, secret) => t.split(secret).join("[redacted]"), text);
+}
+
+/** A copy of `err` with every secret replaced; other errors pass through (they never carry config text). */
+function redactError(err: unknown, secrets: string[]): unknown {
+  if (secrets.length === 0 || !(err instanceof ProviderError)) return err;
+  return new ProviderError(
+    err.kind,
+    redact(err.message, secrets),
+    err.detail === undefined ? undefined : redact(err.detail, secrets),
+    err.resetsAt,
+  );
+}
+
 const WORK_KEY = /^[a-z0-9-]+$/;
 
 /** A work key becomes a directory name: lowercase letters, digits and hyphens only. */
@@ -199,6 +264,43 @@ async function* tapLines(
 }
 
 const DEFAULT_PROGRESS_INTERVAL_MS = 50;
+
+const strOf = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+
+/** What the CLI loaded, from its `system/init` line. Missing or malformed fields read as empty. */
+function readInit(msg: Record<string, unknown>): ProviderInit {
+  const strings = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  const named = <R>(v: unknown, make: (name: string, o: Record<string, unknown>) => R): R[] =>
+    Array.isArray(v)
+      ? v.flatMap((o) => {
+          const name = isObj(o) ? strOf(o.name) : undefined;
+          return name === undefined || !isObj(o) ? [] : [make(name, o)];
+        })
+      : [];
+  const model = strOf(msg.model);
+  return {
+    tools: strings(msg.tools),
+    skills: strings(msg.skills),
+    plugins: named(msg.plugins, (name) => name),
+    mcpServers: named(msg.mcp_servers, (name, o) => ({
+      name,
+      status: strOf(o.status) ?? "unknown",
+    })),
+    ...(model !== undefined && { model }),
+  };
+}
+
+/** Calls `onInit` when `raw` is the stream's `system/init` line. Never throws. */
+function initFromLine(raw: string, onInit: (init: ProviderInit) => void): void {
+  if (!raw.includes('"init"')) return; // cheap pre-filter: most lines are not the init line
+  try {
+    const msg: unknown = JSON.parse(raw);
+    if (isObj(msg) && msg.type === "system" && msg.subtype === "init") onInit(readInit(msg));
+  } catch {
+    // garbled line: the stream parser reports a missing result
+  }
+}
 
 export interface ProgressFeed {
   /** Feeds one stdout line of the CLI's stream-json output. Never throws. */
@@ -459,14 +561,17 @@ function execute(
       );
     }
     const feed = progress;
+    const onInit = req.onInit;
+    const onLine =
+      feed === undefined && onInit === undefined
+        ? undefined
+        : (line: string) => {
+            feed?.line(line);
+            if (onInit !== undefined) initFromLine(line, (init) => notify(() => onInit(init)));
+          };
     const lines = createInterface({ input: stdout, crlfDelay: Number.POSITIVE_INFINITY });
     const parsed = parseClaudeStream(
-      tapLines(
-        lines,
-        () => notify(req.onActivity),
-        feed && ((line) => feed.line(line)),
-        feed && (() => feed.end()),
-      ),
+      tapLines(lines, () => notify(req.onActivity), onLine, feed && (() => feed.end())),
       onEvent,
     ).then(
       (value) => ({ ok: true as const, value }),
@@ -527,9 +632,19 @@ export class ClaudeProvider implements AgentProvider {
     return v === undefined || v === "" ? undefined : v;
   }
 
-  #childEnv(): NodeJS.ProcessEnv {
+  /** `extra` is a run's own env: it goes through the same merge (and deny rules) as the account's. */
+  #childEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
     const base = childEnv(process.env);
-    return this.#account === undefined ? base : mergeAccountEnv(base, this.#account);
+    if (this.#account === undefined && extra === undefined) return base;
+    // A plain provider keeps the process's CLAUDE_CONFIG_DIR, which mergeAccountEnv would otherwise drop.
+    const processConfigDir = Object.entries(base).find(
+      ([k]) => k.toUpperCase() === "CLAUDE_CONFIG_DIR",
+    )?.[1];
+    const account = this.#account ?? { env: {}, configDir: processConfigDir };
+    return mergeAccountEnv(base, {
+      env: { ...account.env, ...extra },
+      configDir: account.configDir,
+    });
   }
 
   #resolve(): Promise<ClaudeExecutable | null> {
@@ -624,6 +739,38 @@ export class ClaudeProvider implements AgentProvider {
           )
         : notInstalled("Install Claude Code or set CE_CLAUDE_PATH");
     }
+    checkMcpUrls(req.mcpConfig); // before anything is written
+    const secrets = mcpSecrets(req.mcpConfig);
+    // The MCP config may hold a bearer token: it lives in its own private temp dir for this run only.
+    let mcpDir: string | undefined;
+    try {
+      let mcpConfigPath: string | undefined;
+      if (req.mcpConfig !== undefined) {
+        mcpDir = await mkdtemp(path.join(tmpdir(), "ce-mcp-"));
+        mcpConfigPath = path.join(mcpDir, "mcp.json");
+        await writeFile(mcpConfigPath, JSON.stringify({ mcpServers: req.mcpConfig.servers }), {
+          encoding: "utf8",
+          mode: 0o600,
+        });
+      }
+      return await this.#runIn(exe, req, workKey, mcpConfigPath);
+    } catch (e) {
+      throw redactError(e, secrets);
+    } finally {
+      if (mcpDir !== undefined) {
+        await rm(mcpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(
+          () => {},
+        );
+      }
+    }
+  }
+
+  async #runIn<T>(
+    exe: ClaudeExecutable,
+    req: AgentRunRequest<T>,
+    workKey: string | undefined,
+    mcpConfigPath: string | undefined,
+  ): Promise<AgentRunResult<T>> {
     const args = buildClaudeArgs({
       jsonSchema: toCliJsonSchema(req.output),
       systemPrompt: req.systemPrompt,
@@ -631,6 +778,12 @@ export class ClaudeProvider implements AgentProvider {
       ...(req.tools !== undefined && { tools: req.tools }),
       ...(req.maxTurns !== undefined && { maxTurns: req.maxTurns }),
       ...(req.maxBudgetUsd !== undefined && { maxBudgetUsd: req.maxBudgetUsd }),
+      ...(req.pluginDirs !== undefined && { pluginDirs: req.pluginDirs }),
+      ...(req.allowedTools !== undefined && { allowedTools: req.allowedTools }),
+      ...(req.permissionMode !== undefined && { permissionMode: req.permissionMode }),
+      ...(req.settingSources !== undefined && { settingSources: req.settingSources }),
+      ...(req.strictMcpConfig !== undefined && { strictMcpConfig: req.strictMcpConfig }),
+      ...(mcpConfigPath !== undefined && { mcpConfigPath }),
     });
 
     const stable = workKey !== undefined && Object.keys(req.files ?? {}).length === 0;
@@ -639,7 +792,7 @@ export class ClaudeProvider implements AgentProvider {
       : await mkdtemp(path.join(tmpdir(), "ce-claude-"));
     try {
       await writeFiles(dir, req.files);
-      const r = await execute(exe, args, dir, req, this.#childEnv());
+      const r = await execute(exe, args, dir, req, this.#childEnv(req.env));
       const checked = req.output.safeParse(r.structured);
       if (!checked.success) {
         throw new ProviderError(
