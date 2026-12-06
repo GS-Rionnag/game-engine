@@ -1,0 +1,15 @@
+[
+  {
+    "type": "faction",
+    "name": "Lantern Guild",
+    "slug": "lantern-guild-faction",
+    "data": {
+      "id": "lantern-guild-faction",
+      "factionOverview": {
+        "name": "Lantern Guild",
+        "summary": "Keepers of the valley lanterns.",
+        "origin": ""
+      }
+    }
+  }
+]

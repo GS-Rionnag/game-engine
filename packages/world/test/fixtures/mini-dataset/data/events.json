@@ -1,0 +1,27 @@
+[
+  {
+    "type": "event",
+    "name": "Lantern Lighting",
+    "slug": "lantern-lighting-event",
+    "data": {
+      "id": "lantern-lighting-event",
+      "eventOverview": {
+        "name": "Lantern Lighting",
+        "summary": "Pip lights the brass lantern at the bridge.",
+        "timeline": ""
+      }
+    }
+  },
+  {
+    "type": "event",
+    "name": "Bridge Standoff",
+    "slug": "bridge-standoff-event",
+    "data": {
+      "id": "bridge-standoff-event",
+      "eventOverview": {
+        "name": "Bridge Standoff",
+        "summary": "The warden blocks the bridge."
+      }
+    }
+  }
+]

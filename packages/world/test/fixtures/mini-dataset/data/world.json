@@ -1,0 +1,13 @@
+{
+  "type": "world",
+  "name": "Mossglen",
+  "slug": "mossglen-world",
+  "data": {
+    "id": "mossglen-world",
+    "worldOverview": {
+      "name": "Mossglen",
+      "description": "A tiny invented valley of moss and lanterns.",
+      "primaryTone": "gentle"
+    }
+  }
+}

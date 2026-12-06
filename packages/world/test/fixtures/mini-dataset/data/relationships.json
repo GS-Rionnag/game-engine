@@ -1,0 +1,98 @@
+[
+  {
+    "fromSlug": "pip-character",
+    "toSlug": "brass-lantern-object",
+    "type": "owns",
+    "metadata": {
+      "description": "Pip carries it."
+    }
+  },
+  {
+    "fromSlug": "pip-character",
+    "toSlug": "mossglen-valley-location",
+    "type": "lives_in",
+    "metadata": {
+      "description": ""
+    }
+  },
+  {
+    "fromSlug": "pip-character",
+    "toSlug": "lantern-guild-faction",
+    "type": "member_of",
+    "metadata": {
+      "description": "Junior member."
+    }
+  },
+  {
+    "fromSlug": "moth-warden-character",
+    "toSlug": "old-bridge-landmark",
+    "type": "guards",
+    "metadata": {
+      "description": "Stands watch."
+    }
+  },
+  {
+    "fromSlug": "moth-warden-character",
+    "toSlug": "lantern-guild-faction",
+    "type": "member_of",
+    "metadata": {
+      "description": ""
+    }
+  },
+  {
+    "fromSlug": "pip-character",
+    "toSlug": "lantern-lighting-event",
+    "type": "participates_in",
+    "metadata": {
+      "description": ""
+    }
+  },
+  {
+    "fromSlug": "pip-character",
+    "toSlug": "bridge-standoff-event",
+    "type": "participates_in",
+    "metadata": {
+      "description": ""
+    }
+  },
+  {
+    "fromSlug": "moth-warden-character",
+    "toSlug": "bridge-standoff-event",
+    "type": "participates_in",
+    "metadata": {
+      "description": ""
+    }
+  },
+  {
+    "fromSlug": "lantern-lighting-event",
+    "toSlug": "old-bridge-landmark",
+    "type": "occurs_at",
+    "metadata": {
+      "description": ""
+    }
+  },
+  {
+    "fromSlug": "old-bridge-landmark",
+    "toSlug": "mossglen-valley-location",
+    "type": "part_of",
+    "metadata": {
+      "description": ""
+    }
+  },
+  {
+    "fromSlug": "old-fern-character",
+    "toSlug": "fern-hollow-landmark",
+    "type": "lives_in",
+    "metadata": {
+      "description": ""
+    }
+  },
+  {
+    "fromSlug": "pip-character",
+    "toSlug": "ghost-slug-character",
+    "type": "knows",
+    "metadata": {
+      "description": "Dangling on purpose."
+    }
+  }
+]

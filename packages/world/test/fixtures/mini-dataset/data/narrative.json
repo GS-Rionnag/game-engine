@@ -1,0 +1,13 @@
+{
+  "type": "narrative",
+  "name": "The Lantern Walk",
+  "slug": "lantern-walk-narrative",
+  "data": {
+    "id": "lantern-walk-narrative",
+    "narrativeOverview": {
+      "name": "The Lantern Walk",
+      "summary": "Pip carries a lantern across the valley.",
+      "tone": ""
+    }
+  }
+}

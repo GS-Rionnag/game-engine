@@ -1,4 +1,5 @@
 export * from "./blueprint";
+export * from "./dataset";
 export * from "./errors";
 export * from "./events";
 export * from "./ipc";

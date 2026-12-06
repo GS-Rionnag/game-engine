@@ -1,0 +1,46 @@
+[
+  {
+    "type": "character",
+    "name": "Pip",
+    "slug": "pip-character",
+    "data": {
+      "id": "pip-character",
+      "characterOverview": {
+        "name": "Pip",
+        "characterDescription": "A small curious lantern bearer.",
+        "age": "",
+        "alignmentAffiliations": [
+          "lantern-guild-faction"
+        ]
+      },
+      "personalityTraits": {
+        "dominantTraits": [
+          "curious"
+        ]
+      },
+      "mysteryField": {
+        "kept": true
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Moth Warden",
+    "slug": "moth-warden-character",
+    "data": {
+      "id": "moth-warden-character",
+      "characterOverview": {
+        "name": "Moth Warden",
+        "characterDescription": "A grumpy guardian of the bridge."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Old Fern",
+    "slug": "old-fern-character",
+    "data": {
+      "id": "old-fern-character"
+    }
+  }
+]

@@ -1,0 +1,27 @@
+[
+  {
+    "type": "object",
+    "name": "Brass Lantern",
+    "slug": "brass-lantern-object",
+    "data": {
+      "id": "brass-lantern-object",
+      "objectOverview": {
+        "name": "Brass Lantern",
+        "summary": "A lantern that glows green.",
+        "origin": ""
+      }
+    }
+  },
+  {
+    "type": "object",
+    "name": "Moss Key",
+    "slug": "moss-key-object",
+    "data": {
+      "id": "moss-key-object",
+      "objectOverview": {
+        "name": "Moss Key",
+        "summary": "A key grown over with moss."
+      }
+    }
+  }
+]

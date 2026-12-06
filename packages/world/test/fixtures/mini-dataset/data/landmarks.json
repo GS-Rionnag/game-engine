@@ -1,0 +1,28 @@
+[
+  {
+    "type": "landmark",
+    "name": "Old Bridge",
+    "slug": "old-bridge-landmark",
+    "data": {
+      "id": "old-bridge-landmark",
+      "landmarkOverview": {
+        "name": "Old Bridge",
+        "summary": "A stone bridge over the brook.",
+        "locationParent": "mossglen-valley-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "Fern Hollow",
+    "slug": "fern-hollow-landmark",
+    "data": {
+      "id": "fern-hollow-landmark",
+      "landmarkOverview": {
+        "name": "Fern Hollow",
+        "summary": "",
+        "locationParent": ""
+      }
+    }
+  }
+]

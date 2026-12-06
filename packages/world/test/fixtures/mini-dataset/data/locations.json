@@ -1,0 +1,15 @@
+[
+  {
+    "type": "location",
+    "name": "Mossglen Valley",
+    "slug": "mossglen-valley-location",
+    "data": {
+      "id": "mossglen-valley-location",
+      "locationOverview": {
+        "name": "Mossglen Valley",
+        "summary": "A green valley full of moss.",
+        "worldContext": ""
+      }
+    }
+  }
+]
