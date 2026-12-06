@@ -104,8 +104,21 @@ write-only) · `ce:accounts:remove` · `ce:accounts:set-default` · `ce:accounts
       sign-in cancel.
 
 ### WO10.3 Main: account store, secrets, migration (Opus / high)
-- [ ] `accounts-store.ts` inside the settings store (same atomic write + serialized queue). On first load with no
-      accounts, seed `claude-default` ("Claude") with no `configDir`/`binaryPath` and make it the default.
+- [ ] `accounts-store.ts` inside the settings store (same atomic write + serialized queue).
+- [ ] **Auto-detect existing Claude accounts** (owner, 2026-12-06: "read folders/sessions so it finds my Claude Work").
+      Candidates:
+      - `CLAUDE_CONFIG_DIR` from the app's env;
+      - `~/.claude`;
+      - every `~/.claude*` directory that looks like a Claude config dir (has `.credentials.json`, `.claude.json`,
+        `settings.json` or `projects/`);
+      - read-only, T3 Code's provider instances in `~/.t3/userdata/settings.json` (only `homePath`/`binaryPath`/
+        `displayName`; never env values or secrets).
+
+      Run `claude auth status --json` per candidate (in parallel, 10 s timeout) and dedupe by resolved path.
+- [ ] First run: add every **signed-in** candidate as an external account (never deleted on remove). Names come from T3's
+      `displayName`, else the folder (`.claude_work` → "Claude Work"). The default is the first signed-in candidate in
+      the order above. With no candidates, seed `claude-default` with no `configDir`.
+- [ ] Settings → Accounts gets **Rescan** to show newly found folders, each with an Add button.
       `CE_CLAUDE_PATH` still overrides `binaryPath` in dev/e2e.
 - [ ] `secrets.ts` over `safeStorage` (inject an interface so tests use a fake cipher).
 - [ ] `resolveAccountEnv(account)` → `{binaryPath?, env}` for the host; `upsert` keeps an existing secret when
