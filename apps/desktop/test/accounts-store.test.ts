@@ -486,7 +486,7 @@ describe("accounts store: discovery", () => {
       candidates,
       statuses: { [WORK_DIR]: signedIn, [path.join(FAKE_HOME, ".claude_old")]: signedIn },
     });
-    await store.ensureFirstRun();
+    await expect(store.ensureFirstRun()).resolves.toBe(true);
     const { accounts, defaultAccountId } = await store.list();
     expect(accounts.map((a) => [a.id, a.configDir, a.managedConfigDir])).toEqual([
       ["claude-work", WORK_DIR, false],
@@ -494,7 +494,7 @@ describe("accounts store: discovery", () => {
     ]);
     expect(defaultAccountId).toBe("claude-work");
     // Runs only while there are no accounts.
-    await store.ensureFirstRun();
+    await expect(store.ensureFirstRun()).resolves.toBe(false);
     expect(discovery.find).toHaveBeenCalledTimes(1);
   });
 
@@ -510,7 +510,7 @@ describe("accounts store: discovery", () => {
   it("first run does nothing when accounts already exist", async () => {
     const { store, discovery } = await setup({ candidates });
     await store.upsert(input());
-    await store.ensureFirstRun();
+    await expect(store.ensureFirstRun()).resolves.toBe(false);
     expect(discovery.find).not.toHaveBeenCalled();
   });
 

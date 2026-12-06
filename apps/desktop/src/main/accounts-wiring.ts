@@ -68,12 +68,41 @@ export interface AccountsWiring {
   registerIpc(handle: (channel: string, handler: (payload: unknown) => unknown) => void): void;
   /** Seeds accounts on first run. Never rejects: a failure is logged as one plain line. */
   ensureFirstRun(): Promise<void>;
+  /**
+   * Calls `listener` after an account was added, edited, removed, signed in or out (and after
+   * first-run seeding); `id` is that account when known. A throwing listener is ignored.
+   */
+  onChanged(listener: (id: string | undefined) => void): void;
+}
+
+/** IPC channels whose success means the set of accounts or a login changed. */
+const CHANGING_CHANNELS: ReadonlySet<string> = new Set([
+  IpcChannels.accountsUpsert,
+  IpcChannels.accountsRemove,
+  IpcChannels.accountsSignOut,
+]);
+
+function idIn(value: unknown): string | undefined {
+  const id =
+    typeof value === "object" && value !== null ? (value as { id?: unknown }).id : undefined;
+  return typeof id === "string" ? id : undefined;
 }
 
 /** The accounts store, IPC and build-start resolution, composed from injected deps. */
 export function createAccountsWiring(deps: AccountsWiringDeps): AccountsWiring {
   const { engine, fs, getWindow } = deps;
   const log = deps.log ?? ((line: string) => console.warn(line));
+  const listeners: ((id: string | undefined) => void)[] = [];
+
+  function notifyChanged(id: string | undefined): void {
+    for (const listener of listeners) {
+      try {
+        listener(id);
+      } catch {
+        // A failing listener must not break the account action that triggered it.
+      }
+    }
+  }
 
   const store = createAccountsStore({
     settings: deps.settings,
@@ -100,6 +129,7 @@ export function createAccountsWiring(deps: AccountsWiringDeps): AccountsWiring {
   });
 
   function sendProgress(progress: SignInProgress): void {
+    if (progress.state === "signed-in") notifyChanged(progress.id);
     try {
       const window = getWindow();
       if (!window || window.isDestroyed()) return;
@@ -129,15 +159,38 @@ export function createAccountsWiring(deps: AccountsWiringDeps): AccountsWiring {
     startBuild,
     sendProgress,
     registerIpc(handle) {
-      registerAccountsIpc({ handle, store, engine, pickDir: deps.pickDir, sendProgress });
+      registerAccountsIpc({
+        handle: (channel, handler) =>
+          handle(
+            channel,
+            !CHANGING_CHANNELS.has(channel)
+              ? handler
+              : async (payload) => {
+                  const result = await handler(payload);
+                  // Upsert answers with the account; remove and sign-out are named in the request.
+                  notifyChanged(
+                    channel === IpcChannels.accountsUpsert ? idIn(result) : idIn(payload),
+                  );
+                  return result;
+                },
+          ),
+        store,
+        engine,
+        pickDir: deps.pickDir,
+        sendProgress,
+      });
     },
     async ensureFirstRun() {
       try {
-        await store.ensureFirstRun();
+        // Only a run that added accounts is a change: every other launch must not probe at startup.
+        if (await store.ensureFirstRun()) notifyChanged(undefined);
       } catch {
         // No error text: it could quote a path or a value.
         log("[accounts] first-run setup failed");
       }
+    },
+    onChanged(listener) {
+      listeners.push(listener);
     },
   };
 }

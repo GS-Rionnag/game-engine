@@ -50,8 +50,8 @@ export interface AccountsStore {
   setDefault(id: string): Promise<void>;
   /** Every discovered folder with its status, flagged when an account already uses it. */
   rescan(): Promise<AccountCandidate[]>;
-  /** Seeds accounts from discovery, only while settings hold none. */
-  ensureFirstRun(): Promise<void>;
+  /** Seeds accounts from discovery, only while settings hold none. Resolves true only if it added accounts. */
+  ensureFirstRun(): Promise<boolean>;
   /**
    * The account (`id`, else the default) resolved for the host. The only place secret values leave
    * the store: never log the result. A missing, unknown or disabled account throws
@@ -334,10 +334,16 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
     return withStatus(found, (dir, signal) => discovery.statusOf(dir, signal));
   }
 
-  async function ensureFirstRun(): Promise<void> {
-    if ((await settings.get()).accounts.length > 0) return;
+  async function ensureFirstRun(): Promise<boolean> {
+    if ((await settings.get()).accounts.length > 0) return false;
     const seeded = firstRunAccounts(await discover());
-    await settings.update((s) => (s.accounts.length > 0 ? s : { ...s, ...seeded }));
+    let added = false;
+    await settings.update((s) => {
+      if (s.accounts.length > 0) return s;
+      added = seeded.accounts.length > 0;
+      return { ...s, ...seeded };
+    });
+    return added;
   }
 
   async function rescan(): Promise<AccountCandidate[]> {
@@ -414,7 +420,10 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
     setDefault: (id) => exclusive(() => setDefault(id)),
     ensureFirstRun() {
       const run = exclusive(ensureFirstRun);
-      firstRun = run.catch(() => undefined);
+      firstRun = run.then(
+        () => undefined,
+        () => undefined,
+      );
       return run;
     },
     rescan,

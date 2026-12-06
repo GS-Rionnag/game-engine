@@ -350,6 +350,33 @@ describe("usage service", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("an account change (a forced refresh) mid-probe ends on the new login, not the old numbers", async () => {
+    const stale = deferred();
+    let signedOut = false;
+    const { service } = setup({
+      accounts: [acct("work", "Work")],
+      probe: (req) => {
+        if (req.provider === "codex") return Promise.resolve(failed("not-installed", 1));
+        // The first probe started before the sign-out and answers with the old login's numbers.
+        if (!signedOut) {
+          signedOut = true;
+          return stale.promise;
+        }
+        return Promise.resolve(failed("signed-out", 2));
+      },
+    });
+    const running = service.refresh({ accountId: "work" });
+    await vi.advanceTimersByTimeAsync(0);
+    // Sign out mid-probe: main refreshes that account with `force`.
+    const change = service.refresh({ accountId: "work", force: true });
+    stale.resolve(good(55, 1));
+    await running;
+    const final = await change;
+    expect(claudeRows(final)?.[0]?.unavailable?.reason).toBe("signed-out");
+    expect(claudeRows(final)?.[0]?.windows).toEqual([]);
+    expect(claudeRows(service.snapshot())?.[0]?.unavailable?.reason).toBe("signed-out");
+  });
+
   it("a narrowed refresh probes only that provider or account", async () => {
     const { service, calls } = setup();
     await service.refresh({ provider: "claude", accountId: "play" });

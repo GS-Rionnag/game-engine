@@ -27,6 +27,8 @@ import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./pla
 import { createSecretsStore, safeStorageCipher } from "./secrets";
 import { createSettingsStore } from "./settings-store";
 import { originOf } from "./url-policy";
+import { registerUsageIpc, sendUsageChanged } from "./usage-ipc";
+import { createUsageService } from "./usage-service";
 import { windowBackground } from "./window-theme";
 import { resolveWorldsDir } from "./worlds-dir";
 
@@ -171,6 +173,27 @@ const accounts = createAccountsWiring({
   },
 });
 
+// Probes through the engine host; polls only while the window is focused (see the focus wiring in
+// createWindow). Pushes every change to the renderer, so the meter never has to poll.
+const usage = createUsageService({
+  engine,
+  accounts: {
+    list: () => accounts.store.list(),
+    resolveAccountEnv: (id) => accounts.store.resolveAccountEnv(id),
+  },
+  now: () => Date.now(),
+  setTimer: (fn, ms) => {
+    const timer = setInterval(fn, ms);
+    return () => clearInterval(timer);
+  },
+  onChanged: (snapshot) => sendUsageChanged(() => mainWindow, snapshot),
+});
+// An account was added, edited, removed or signed in or out: drop what is gone and probe what changed.
+// Forced, so a probe already running (with the old login) is followed by one that sees the change.
+accounts.onChanged((id) => {
+  void usage.refresh(id === undefined ? { force: true } : { accountId: id, force: true });
+});
+
 /** Only the main window's own top-level app frame may call the engine. */
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
   return (
@@ -225,10 +248,17 @@ function registerIpc(): void {
     guarded(() => engine.getStatus()),
   );
   accounts.registerIpc((channel, handler) => ipcMain.handle(channel, guarded(handler)));
+  registerUsageIpc({
+    handle: (channel, handler) => ipcMain.handle(channel, guarded(handler)),
+    service: usage,
+    now: () => Date.now(),
+  });
 }
 
 let shuttingDown = false;
 app.on("before-quit", (event) => {
+  // Before the host goes away: a probe still running must not fork it again.
+  usage.dispose();
   if (shuttingDown || !engine.hasHost()) return;
   shuttingDown = true;
   event.preventDefault();
@@ -403,8 +433,12 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
+  // The meter polls only while this window has focus (a hidden window never does).
+  window.on("focus", () => usage.setFocused(true));
+  window.on("blur", () => usage.setFocused(false));
   if (!hidden) window.once("ready-to-show", () => window.show());
   window.on("closed", () => {
+    usage.setFocused(false);
     if (mainWindow === window) mainWindow = null;
   });
   void window.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`);

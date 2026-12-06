@@ -57,7 +57,7 @@ function setup(over: Partial<AccountsIpcDeps> = {}) {
     remove: vi.fn(async () => undefined),
     setDefault: vi.fn(async () => undefined),
     rescan: vi.fn(async () => []),
-    ensureFirstRun: vi.fn(async () => undefined),
+    ensureFirstRun: vi.fn(async () => false),
     resolveAccountEnv: vi.fn(async () => resolved),
   } satisfies AccountsStore;
   const engine = {

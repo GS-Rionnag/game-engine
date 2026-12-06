@@ -1,4 +1,10 @@
-import { type EngineEvent, IpcChannels, type SignInProgress } from "@ce/contracts";
+import {
+  type EngineEvent,
+  IpcChannels,
+  type SignInProgress,
+  UsageIpcChannels,
+  type UsageSnapshot,
+} from "@ce/contracts";
 import { contextBridge, ipcRenderer } from "electron";
 import type { CeApi } from "../shared/ce-api";
 
@@ -40,6 +46,17 @@ const api: CeApi = {
       ipcRenderer.on(IpcChannels.accountsSignInProgress, listener);
       return () => {
         ipcRenderer.removeListener(IpcChannels.accountsSignInProgress, listener);
+      };
+    },
+  },
+  usage: {
+    get: () => ipcRenderer.invoke(UsageIpcChannels.get),
+    refresh: (request) => ipcRenderer.invoke(UsageIpcChannels.refresh, request),
+    onChange: (callback) => {
+      const listener = (_event: unknown, payload: UsageSnapshot): void => callback(payload);
+      ipcRenderer.on(UsageIpcChannels.changed, listener);
+      return () => {
+        ipcRenderer.removeListener(UsageIpcChannels.changed, listener);
       };
     },
   },

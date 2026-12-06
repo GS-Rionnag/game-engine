@@ -15,6 +15,8 @@ import type {
   StartBuildResponse,
   StatusResponse,
   SubmitAnswersRequest,
+  UsageRefreshRequest,
+  UsageSnapshot,
 } from "@ce/contracts";
 
 /** Claude accounts: list, edit, check, sign in and out. Secret values only ever travel renderer → main. */
@@ -36,6 +38,16 @@ interface CeAccountsApi {
   onSignInProgress(callback: (progress: SignInProgress) => void): () => void;
 }
 
+/** Rate-limit usage per account. Numbers only: failures carry a `reason`, never a message. */
+interface CeUsageApi {
+  /** The cached snapshot; also asks main to refresh anything older than a minute (arrives via `onChange`). */
+  get(): Promise<UsageSnapshot>;
+  /** Probes now, at most once per account per 30 s (a repeat inside that returns the cache). Omit the request for everything. */
+  refresh(request?: UsageRefreshRequest): Promise<UsageSnapshot>;
+  /** Subscribes to snapshots pushed when something changed; returns an unsubscribe function. */
+  onChange(callback: (snapshot: UsageSnapshot) => void): () => void;
+}
+
 /** The whole surface the preload script exposes to the renderer as `window.ce`. */
 export interface CeApi {
   readonly version: string;
@@ -54,4 +66,5 @@ export interface CeApi {
   /** Partial: only the given fields change (theme and motion are saved independently). */
   setSettings(settings: Partial<Settings>): Promise<Settings>;
   readonly accounts: CeAccountsApi;
+  readonly usage: CeUsageApi;
 }
