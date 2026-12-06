@@ -200,7 +200,9 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | S1 doc (review: accept, 2 wording fixes) | done 172b9eb |
 | 0b-2b accounts IPC + preload (review: accept, Opus) | done f60f9da — check 2493; e2e 10/10 |
 | 0b-1-fix shutdown waits for sign-ins (review: accept, Opus) | done 911c30c — check 2497; e2e 10/10 |
-| X-1 renderer stops building/playing · X-3b Burrow core decoupled from Blueprint · S2-fix (Opus) | running |
+| X-3b Burrow core decoupled from Blueprint/tester (review: accept, Opus) | done 09c6749 — check 2498; e2e 10/10. No default tester → the tester gate BLOCKS finish ("tester has not run yet") until Phase Q injects one |
+| X-1 renderer stops building/playing | done, in review (Opus) |
+| S2-fix (Opus) · S5 AI-audio survey (Haiku) · X-3a canon v2 standalone (Sonnet) | running |
 | Phase X deletion inventory (read-only, Sonnet) | running |
 | 0b host wiring, rest: 0b-2a (after X-1; supersede rule added from the 0b-1 review) engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
 - Note (0a review): `kill9.test.ts` still cites a removed `SPAWN_TOLERANCE_MS` and a symmetric ±2 s helper window; harmless (stricter), tidy with the next engine-test order.
@@ -219,3 +221,6 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   to S1's rules (pixi unsafe-eval, Three `import.meta.url` define, Rapier-compat) and the smoke test re-run under the S1
   CSP in a sandboxed iframe on a standard+secure scheme; minimal env for the utility process + esbuild child.
 - 0b-2b review (accept) carry-forward for 0b-2c: main's `sendProgress` must never throw (check `isDestroyed()`, catch).
+- X-3b review carry-forwards: canon no longer lore-checks the assembled game (checkBlueprint gone) — Phase T/Q re-add a
+  check over the built files (strings.extract + run-time capture); when the Burrow engine is wired (Phase R), a missing
+  tester should read "no tester configured", not "the tester has not run yet".
