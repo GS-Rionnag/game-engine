@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { DatasetSlug } from "./dataset";
 import { MakerBotType } from "./orchestrator";
+import { ProjectPath } from "./paths";
+import { RouteId } from "./project";
+import { TESTER_LIMITS } from "./tester-api";
 
 export const Severity = z
   .enum(["blocker", "major", "minor", "nit"])
@@ -22,6 +25,13 @@ export const FindingCategory = z
     "visuals",
     "accessibility",
     "other",
+    // Studio categories (A1a). D3 removes dialogue, clues, layout and structure.
+    "feel",
+    "controls",
+    "readability",
+    "sound",
+    "bug",
+    "performance",
   ])
   .describe("What part of the game the finding is about.");
 export type FindingCategory = z.infer<typeof FindingCategory>;
@@ -52,6 +62,9 @@ export const ShotRegion = z.strictObject({
 });
 export type ShotRegion = z.infer<typeof ShotRegion>;
 
+/** A committed sim frame of the proof replay. */
+const EvidenceFrame = z.int().min(0).max(TESTER_LIMITS.frameMax);
+
 export const EvidenceRef = z
   .discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("step"), stepId: ShortId }),
@@ -62,9 +75,38 @@ export const EvidenceRef = z
     }),
     z.strictObject({ kind: z.literal("line"), lineId: ShortId }),
     z.strictObject({ kind: z.literal("slug"), slug: DatasetSlug }),
+    // Studio evidence (A1a). D3 removes step and line.
+    z.strictObject({ kind: z.literal("frame"), frame: EvidenceFrame }),
+    z.strictObject({
+      kind: z.literal("region"),
+      shotId: ShortId,
+      frame: EvidenceFrame,
+      region: ShotRegion,
+    }),
+    z.strictObject({
+      kind: z.literal("state-diff"),
+      fromFrame: EvidenceFrame,
+      toFrame: EvidenceFrame,
+      paths: z
+        .array(z.string().min(1).max(120))
+        .min(1)
+        .max(10)
+        .describe("Game-state paths that changed."),
+    }),
+    z.strictObject({
+      kind: z.literal("route"),
+      routeId: RouteId,
+      toFrame: EvidenceFrame.optional(),
+    }),
+    z.strictObject({
+      kind: z.literal("file"),
+      path: ProjectPath,
+      line: z.int().min(1).max(1_000_000).optional(),
+    }),
+    z.strictObject({ kind: z.literal("text"), frame: EvidenceFrame, text: z.string().max(200) }),
   ])
   .describe(
-    "Pointer to proof: a playtest step, a screenshot (optionally a region), a dialogue line, or a dataset slug.",
+    "Pointer to proof: a playtest step, a screenshot (optionally a region), a dialogue line, a dataset slug, a replay frame, a region of a frame's shot, a state diff between frames, a route, a project file line, or text on screen at a frame.",
   );
 export type EvidenceRef = z.infer<typeof EvidenceRef>;
 

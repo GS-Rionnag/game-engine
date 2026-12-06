@@ -114,3 +114,55 @@ describe("critic contracts", () => {
     expect(SEVERITY_RANK.nit).toBe(0);
   });
 });
+
+// ── A1a: studio categories and evidence (additive; legacy values stay until D3) ──
+
+describe("studio critic additions", () => {
+  it("adds the studio finding categories and keeps the legacy ones", () => {
+    for (const c of ["feel", "controls", "readability", "sound", "bug", "performance"]) {
+      expect(Finding.safeParse({ ...finding, category: c }).success).toBe(true);
+    }
+    for (const c of ["dialogue", "clues", "layout", "structure", "difficulty", "lore", "other"]) {
+      expect(Finding.safeParse({ ...finding, category: c }).success).toBe(true);
+    }
+    expect(Finding.safeParse({ ...finding, category: "vibes" }).success).toBe(false);
+  });
+
+  it("accepts every new evidence kind", () => {
+    const refs = [
+      { kind: "frame", frame: 120 },
+      { kind: "region", shotId: "shot-1", frame: 4, region: { x: 1, y: 2, w: 3, h: 4 } },
+      { kind: "state-diff", fromFrame: 10, toFrame: 12, paths: ["player.x", "score"] },
+      { kind: "route", routeId: "r-1" },
+      { kind: "route", routeId: "r-2", toFrame: 300 },
+      { kind: "file", path: "src/player.ts" },
+      { kind: "file", path: "src/player.ts", line: 42 },
+      { kind: "text", frame: 7, text: "Press E to talk" },
+    ];
+    for (const r of refs) expect(EvidenceRef.parse(r)).toEqual(r);
+    expect(Finding.safeParse({ ...finding, evidence: refs.slice(0, 6) }).success).toBe(true);
+  });
+
+  it("bounds the new evidence kinds", () => {
+    const bad = [
+      { kind: "frame", frame: -1 },
+      { kind: "frame", frame: 1.5 },
+      { kind: "region", shotId: "s", frame: 1 },
+      { kind: "state-diff", fromFrame: 1, toFrame: 2, paths: [] },
+      { kind: "state-diff", fromFrame: 1, toFrame: 2, paths: Array(11).fill("a") },
+      { kind: "state-diff", fromFrame: 1, toFrame: 2, paths: ["x".repeat(121)] },
+      { kind: "route", routeId: "route-1" },
+      { kind: "file", path: "../etc/passwd" },
+      { kind: "file", path: "src/a.ts", line: 0 },
+      { kind: "text", frame: 1, text: "x".repeat(201) },
+      { kind: "frame", frame: 1, extra: true },
+    ];
+    for (const r of bad) expect(EvidenceRef.safeParse(r).success).toBe(false);
+  });
+
+  it("still converts the LLM-facing schemas to JSON schema without $ref", () => {
+    for (const s of [CriticReport, CrossExamination]) {
+      expect(JSON.stringify(z.toJSONSchema(s))).not.toContain("$ref");
+    }
+  });
+});

@@ -1,7 +1,22 @@
 import { z } from "zod";
+import { Brief, ENUM_TOPICS, EnumTopic, ROUND_SIZE, StudioQuestion } from "./brief";
 import { DatasetSlug } from "./dataset";
+import { PathGlob } from "./paths";
+import { ModuleId, type StudioRole } from "./project";
 import { Question } from "./stages";
 
+/**
+ * Cross-field refines run only on data that is otherwise valid: zod 4 still runs an object's refines after a field's
+ * own (non-aborting) check failed.
+ */
+const ONLY_IF_VALID = {
+  when: (payload: { issues: readonly unknown[] }) => payload.issues.length === 0,
+};
+
+/**
+ * The mystery roles (planner, tinker and tuner go at D3, when BotType narrows to STUDIO_ROLES) followed by the studio
+ * roles they don't already share. Old values keep their order.
+ */
 export const BotType = z
   .enum([
     "director",
@@ -13,9 +28,18 @@ export const BotType = z
     "tuner",
     "inspector",
     "critic",
+    "designer",
+    "coder",
+    "sound",
+    "builder",
+    "tester",
   ])
   .describe("The bot's role.");
 export type BotType = z.infer<typeof BotType>;
+
+/** Compile-time check: every studio role is a BotType. */
+const _studioRolesAreBotTypes: readonly BotType[] = [] as StudioRole[];
+void _studioRolesAreBotTypes;
 
 export const MakerBotType = BotType.exclude(["director"]).describe(
   "A bot type you may spawn (never the director).",
@@ -101,6 +125,13 @@ export const OrderSpec = z.strictObject({
   to: BotId.describe("The bot that does the work."),
   task: z.string().min(1).max(1200).describe("What the bot should do, self-contained."),
   slot: Slot.optional().describe("Hint of the slot the work writes; the engine checks it."),
+  writes: z
+    .array(PathGlob)
+    .min(1)
+    .max(20)
+    .optional()
+    .describe("Project paths or dir/** globs the work writes; the engine checks them."),
+  module: ModuleId.optional().describe("The design module this order builds."),
   refs: z.array(DatasetSlug).max(24).optional().describe("Dataset slugs the bot should read."),
   dependsOn: z.array(OrderId).max(12).optional().describe("Orders that must complete first."),
   priority: z.number().int().min(0).max(9).optional().describe("0 lowest to 9 highest."),
@@ -133,6 +164,63 @@ const Lookup = z
     message: "exactly one of slug, query",
   });
 
+/**
+ * A studio question round: free questions the Director writes, plus the enum topics whose cards the engine builds from
+ * its `CardContext`. Together within ROUND_SIZE; a cards-only round is valid.
+ */
+export const AskStudio = z
+  .strictObject({
+    questions: z
+      .array(StudioQuestion)
+      .max(5)
+      .describe("Free questions (topic: a free topic or other)."),
+    cards: z
+      .array(EnumTopic)
+      .max(ENUM_TOPICS.length)
+      .describe("Enum topics the engine turns into cards."),
+  })
+  .refine((a) => a.questions.every((q) => q.kind === "free"), {
+    ...ONLY_IF_VALID,
+    path: ["questions"],
+    message: "Write only free questions; list enum topics in cards",
+  })
+  .refine((a) => new Set(a.cards).size === a.cards.length, {
+    ...ONLY_IF_VALID,
+    path: ["cards"],
+    message: "A card topic repeats",
+  })
+  .refine((a) => new Set(a.questions.map((q) => q.id)).size === a.questions.length, {
+    ...ONLY_IF_VALID,
+    path: ["questions"],
+    message: "Question ids repeat",
+  })
+  .refine(
+    (a) => {
+      const n = a.questions.length + a.cards.length;
+      return n >= ROUND_SIZE.min && n <= ROUND_SIZE.max;
+    },
+    {
+      ...ONLY_IF_VALID,
+      message: `A round has ${ROUND_SIZE.min} to ${ROUND_SIZE.max} questions and cards in all`,
+    },
+  )
+  .describe("A studio question round.");
+export type AskStudio = z.infer<typeof AskStudio>;
+
+/**
+ * Until D3: the legacy mystery questions or a studio round, exactly one (the engine accepts `studio` only in a studio
+ * build). The legacy list keeps its own 1..5 bound; ROUND_SIZE bounds studio rounds.
+ */
+const DirectorAsk = z
+  .strictObject({
+    questions: z.array(DirectorQuestion).min(1).max(5).optional(),
+    studio: AskStudio.optional(),
+  })
+  .refine((a) => (a.questions === undefined) !== (a.studio === undefined), {
+    ...ONLY_IF_VALID,
+    message: "exactly one of questions, studio",
+  });
+
 export const DirectorTurn = z
   .strictObject({
     assessment: z
@@ -144,10 +232,10 @@ export const DirectorTurn = z
       })
       .describe("Write this first: your honest read of the project right now."),
     say: z.string().max(600).optional().describe("A short message to the player."),
-    ask: z
-      .strictObject({ questions: z.array(DirectorQuestion).min(1).max(5) })
-      .optional()
-      .describe("Questions for the player."),
+    ask: DirectorAsk.optional().describe("Questions for the player."),
+    brief: Brief.optional().describe(
+      "Propose the game's brief (or a revision) from the answers; the player approves it.",
+    ),
     spawn: z
       .array(
         z.strictObject({
@@ -201,7 +289,10 @@ export const CREW_CAPS = {
 export const CriticPanel = z.enum(["full", "quick", "off"]);
 export type CriticPanel = z.infer<typeof CriticPanel>;
 
-/** Max simultaneously running orders per bot type (types not named in the spec default to 2). */
+/**
+ * Max simultaneously running orders per bot type (types not named in the spec default to 2). The studio roles follow
+ * §2.1; the mystery entries keep their values (scribe 3) until D3 narrows BotType.
+ */
 export const PER_TYPE_RUNNING_CAPS: Record<BotType, number> = {
   director: 1,
   inspector: 1,
@@ -212,4 +303,9 @@ export const PER_TYPE_RUNNING_CAPS: Record<BotType, number> = {
   artist: 2,
   tinker: 2,
   tuner: 2,
+  designer: 1,
+  coder: 4,
+  sound: 2,
+  builder: 1,
+  tester: 3,
 };

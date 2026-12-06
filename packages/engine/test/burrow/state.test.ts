@@ -506,6 +506,17 @@ describe("reduce: customer chat, director turns, question cards", () => {
     expect(answered.request.answers).toEqual([{ questionId: "q1", answer: "new" }]);
   });
 
+  it("a studio ask (no legacy questions) opens no legacy card and emits nothing (A1a guard)", () => {
+    const { wb: next, events } = run(makeWb(), {
+      t: "director.turn",
+      turn: turn({ ask: { studio: { questions: [], cards: ["engine"] } } }),
+      rejections: [],
+      forced: false,
+    });
+    expect(next.questionCards).toEqual(makeWb().questionCards);
+    expect(events.filter((e) => e.type === "build.awaiting-answers")).toEqual([]);
+  });
+
   it("director.turn records the turn and applies cancels, retires, mutes, waivers, say", () => {
     const wb = makeWb({
       seq: 5,

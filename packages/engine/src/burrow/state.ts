@@ -192,9 +192,11 @@ function directorTurn(d: Draft, a: Extract<BurrowAction, { t: "director.turn" }>
   for (const id of t.retire ?? []) retire(d, id, a.t);
   if (t.mute?.length) d.wb.mutes = [...d.wb.mutes, ...t.mute];
   if (t.waive?.length) d.wb.waivers = [...d.wb.waivers, ...t.waive];
-  if (t.ask) {
+  // Legacy (mystery) questions only: a studio round has no legacy card (B2 adds `questions.ask`; D1e drops this).
+  const legacyQuestions = t.ask?.questions ?? [];
+  if (legacyQuestions.length > 0) {
     d.wb.questionCards = { used: d.wb.questionCards.used + 1, open: true };
-    d.events.push({ type: "build.awaiting-answers", questions: t.ask.questions });
+    d.events.push({ type: "build.awaiting-answers", questions: legacyQuestions });
   }
 }
 

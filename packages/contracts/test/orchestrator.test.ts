@@ -1,10 +1,15 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { ROUND_SIZE } from "../src/brief";
 import {
+  AskStudio,
   BotName,
+  BotType,
   CREW_CAPS,
   CrewSize,
   DirectorTurn,
+  MakerBotType,
   MuteSpec,
   OrderSpec,
   PER_TYPE_RUNNING_CAPS,
@@ -138,8 +143,149 @@ describe("crew constants", () => {
       artist: 2,
       tinker: 2,
       tuner: 2,
+      designer: 1,
+      coder: 4,
+      sound: 2,
+      builder: 1,
+      tester: 3,
     });
     expect(TERMINAL_ORDER_STATES).toContain("completed");
     expect(TERMINAL_ORDER_STATES).not.toContain("running");
+  });
+});
+
+// ── A1a: studio roles, orders and the studio Director turn (additive) ────────────
+
+const OLD_TYPES = [
+  "director",
+  "archivist",
+  "planner",
+  "scribe",
+  "artist",
+  "tinker",
+  "tuner",
+  "inspector",
+  "critic",
+];
+const NEW_TYPES = ["designer", "coder", "sound", "builder", "tester"];
+
+describe("BotType (old ∪ studio)", () => {
+  it("is exactly the old values plus the studio roles", () => {
+    expect([...BotType.options].sort()).toEqual([...OLD_TYPES, ...NEW_TYPES].sort());
+    expect(BotType.safeParse("wizard").success).toBe(false);
+  });
+
+  it("keeps the director out of MakerBotType", () => {
+    expect(MakerBotType.safeParse("director").success).toBe(false);
+    for (const t of [...OLD_TYPES, ...NEW_TYPES].filter((x) => x !== "director")) {
+      expect(MakerBotType.safeParse(t).success).toBe(true);
+    }
+  });
+
+  it("caps every type", () => {
+    for (const t of BotType.options) expect(PER_TYPE_RUNNING_CAPS[t]).toBeGreaterThan(0);
+  });
+});
+
+describe("OrderSpec writes/module", () => {
+  const o = { id: "a", to: "coder-1", task: "do" };
+  it("accepts globs and a module id", () => {
+    const x = { ...o, writes: ["src/player.ts", "src/enemies/**"], module: "player" };
+    expect(OrderSpec.parse(x)).toEqual(x);
+  });
+  it("rejects bad globs, too many globs and bad module ids", () => {
+    expect(OrderSpec.safeParse({ ...o, writes: ["../x"] }).success).toBe(false);
+    expect(OrderSpec.safeParse({ ...o, writes: ["src/*.ts"] }).success).toBe(false);
+    expect(OrderSpec.safeParse({ ...o, writes: Array(21).fill("src/**") }).success).toBe(false);
+    expect(OrderSpec.safeParse({ ...o, module: "Player" }).success).toBe(false);
+  });
+});
+
+const free = (id: string, topic = "other") => ({
+  id,
+  text: `Question ${id}?`,
+  topic,
+  kind: "free",
+  options: [],
+  multi: null,
+  allowText: true,
+  allowYouDecide: true,
+});
+
+describe("DirectorTurn.ask", () => {
+  const base = { assessment: fullTurn.assessment };
+  const parse = (ask: unknown) => DirectorTurn.safeParse({ ...base, ask });
+
+  it("still accepts the legacy questions list (1..5)", () => {
+    const q = fullTurn.ask.questions[0];
+    expect(parse({ questions: [q] }).success).toBe(true);
+    expect(parse({ questions: Array(5).fill(q) }).success).toBe(true);
+    expect(parse({ questions: Array(6).fill(q) }).success).toBe(false);
+    expect(parse({ questions: [] }).success).toBe(false);
+  });
+
+  it("accepts a studio round: free questions plus engine cards", () => {
+    const ask = { studio: { questions: [free("kind", "game-kind")], cards: ["engine", "length"] } };
+    expect(parse(ask).success).toBe(true);
+    expect(DirectorTurn.parse({ ...base, ask })).toEqual({ ...base, ask });
+  });
+
+  it("accepts a cards-only round and a questions-only round", () => {
+    expect(parse({ studio: { questions: [], cards: ["engine"] } }).success).toBe(true);
+    expect(parse({ studio: { questions: [free("a")], cards: [] } }).success).toBe(true);
+  });
+
+  it("needs exactly one of questions and studio", () => {
+    const studio = { questions: [], cards: ["engine"] };
+    expect(parse({}).success).toBe(false);
+    expect(parse({ questions: fullTurn.ask.questions, studio }).success).toBe(false);
+  });
+
+  it("bounds a studio round by ROUND_SIZE", () => {
+    expect(parse({ studio: { questions: [], cards: [] } }).success).toBe(false);
+    const five = ["a", "b", "c", "d", "e"].map((id) => free(id));
+    const four = ["engine", "art-source", "sound-source", "controls"];
+    expect(five.length + four.length).toBeGreaterThan(ROUND_SIZE.max);
+    expect(parse({ studio: { questions: five, cards: four } }).success).toBe(false);
+    expect(parse({ studio: { questions: five, cards: four.slice(1) } }).success).toBe(true);
+    expect(parse({ studio: { questions: [...five, free("f")], cards: [] } }).success).toBe(false);
+  });
+
+  it("refuses enum cards written as questions, repeated cards and repeated ids", () => {
+    const card = { ...free("eng", "engine"), kind: "enum" };
+    expect(parse({ studio: { questions: [card], cards: [] } }).success).toBe(false);
+    expect(parse({ studio: { questions: [], cards: ["engine", "engine"] } }).success).toBe(false);
+    expect(parse({ studio: { questions: [free("a"), free("a")], cards: [] } }).success).toBe(false);
+    expect(parse({ studio: { questions: [], cards: ["other"] } }).success).toBe(false);
+  });
+
+  it("never throws on hostile input", () => {
+    for (const ask of [
+      null,
+      { questions: null, studio: null },
+      { studio: { questions: "x", cards: 5 } },
+      { studio: { questions: [null, 1, { id: 2 }], cards: [{}, null] } },
+      { studio: { questions: Array(50).fill(null), cards: Array(50).fill("engine") } },
+      { studio: {}, extra: 1 },
+    ]) {
+      expect(() => AskStudio.safeParse(ask)).not.toThrow();
+      expect(parse(ask).success).toBe(false);
+    }
+  });
+});
+
+describe("DirectorTurn.brief", () => {
+  const brief: unknown = JSON.parse(
+    readFileSync(new URL("../fixtures/brief.json", import.meta.url), "utf8"),
+  );
+  const base = { assessment: fullTurn.assessment };
+
+  it("carries an optional brief proposal", () => {
+    expect(DirectorTurn.parse({ ...base, brief })).toEqual({ ...base, brief });
+    expect(DirectorTurn.safeParse({ ...base, brief: { title: "x" } }).success).toBe(false);
+  });
+
+  it("still converts to JSON Schema without $ref", () => {
+    expect(JSON.stringify(z.toJSONSchema(DirectorTurn))).not.toContain("$ref");
   });
 });
