@@ -147,7 +147,9 @@ test("cancel during a slow stage reports Cancelled and leaves no claude processe
     .poll(() => (existsSync(pidFile) ? readFileSync(pidFile, "utf8").trim().split("\n").length : 0))
     .toBeGreaterThanOrEqual(2);
 
+  // "Stop build" asks inline before it stops (DESIGN.md 8).
   await page.getByTestId("cancel").click();
+  await page.getByTestId("cancel-confirm").click();
   await expect(page.getByTestId("error")).toContainText(/cancelled/i, { timeout: 15_000 });
 
   const pids = readFileSync(pidFile, "utf8").trim().split("\n").map(Number);

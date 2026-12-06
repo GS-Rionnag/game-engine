@@ -11,7 +11,7 @@
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "apps/desktop": {
-      "entry": ["vite.{main,preload,renderer}.config.ts"],
+      "entry": ["vite.{main,preload,renderer}.config.ts", "src/**/*.stories.tsx"],
       "project": ["*.ts", "src/**/*.{ts,tsx}"],
       "ignoreDependencies": [
         "tailwindcss",
@@ -19,5 +19,8 @@
         "@fontsource-variable/schibsted-grotesk"
       ]
     }
+  },
+  "ignoreIssues": {
+    "apps/desktop/src/renderer/components/**/*.{ts,tsx}": ["exports", "types"]
   }
 }

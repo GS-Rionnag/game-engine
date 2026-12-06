@@ -1,5 +1,5 @@
 import { Blueprint, type ListGamesResponse } from "@ce/contracts";
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import tinyBlueprintJson from "../../../../../packages/contracts/fixtures/tiny-blueprint.json";
 import { Button } from "../components/Button";
 import { CueLight } from "../components/CueLight";
@@ -7,21 +7,19 @@ import { GameListItem } from "../components/GameListItem";
 import { PromptInput } from "../components/PromptInput";
 import { QuestionPicker } from "../components/QuestionPicker";
 import { useToast } from "../components/Toast";
+import { ReplayPanel } from "../dev/ReplayPanel";
+import type { ReplayController } from "../dev/replay";
 import {
   applyBuildEvent,
   type BuildState,
   describeFailReason,
-  factLabel,
   formatResetTime,
   initialBuildState,
-  STAGE_ORDER,
-  type StageStatus,
   startedBuild,
-  type UiStageId,
 } from "../lib/build-state";
-import { formatCount, RUNNING_LINE } from "../lib/stage-progress";
 import { type ClaudeStatus, describeClaudeStatus } from "../lib/status";
 import { PlayerFrame } from "../player-frame";
+import { BuildReveal, ipcBookSource, LiveBuild } from "./LiveBuild";
 
 const MAX_PROMPT = 2000;
 const devFixture = import.meta.env.DEV ? Blueprint.parse(tinyBlueprintJson) : null;
@@ -44,31 +42,6 @@ function reducer(state: BuildState, action: Action): BuildState {
       return { ...state, phase: "completed", blueprint: action.blueprint };
   }
 }
-
-const STAGE_TITLE: Record<UiStageId, string> = {
-  director: "Director",
-  lorekeeper: "Lorekeeper",
-  designer: "Designer",
-  writer: "Writer",
-  builder: "Builder",
-  checks: "Checks",
-};
-
-const STATUS_LABEL: Record<StageStatus, string> = {
-  waiting: "Waiting",
-  running: "Working",
-  done: "Done",
-  failed: "Failed",
-  repairing: "Repairing",
-};
-
-const STATUS_CLASS: Record<StageStatus, string> = {
-  waiting: "text-faint",
-  running: "text-accent",
-  done: "text-success",
-  failed: "text-danger",
-  repairing: "text-warning",
-};
 
 function GameList({
   games,
@@ -100,8 +73,6 @@ function GameList({
     </section>
   );
 }
-
-const chip = "rounded-full border px-2 py-0.5 text-ui-sm";
 
 function Questions({
   questions,
@@ -159,110 +130,6 @@ function Questions({
   );
 }
 
-function StageLine({ id, stage }: { id: UiStageId; stage: BuildState["stages"][UiStageId] }) {
-  if (stage.status === "done" && stage.summary) {
-    return (
-      <p data-testid={`summary-${id}`} className="mt-1 text-ui-sm text-muted">
-        {stage.summary}
-      </p>
-    );
-  }
-  if (stage.status !== "running" && stage.status !== "repairing") return null;
-  return (
-    <div className="mt-1 space-y-0.5 text-ui-sm text-muted">
-      <p className="flex items-center gap-1.5">
-        <span>{RUNNING_LINE[id]}</span>
-        <span aria-hidden="true" className="ce-dots">
-          <i />
-          <i />
-          <i />
-        </span>
-        {stage.chars > 0 && (
-          <span className="ml-auto tabular-nums text-faint">{formatCount(stage.chars)} chars</span>
-        )}
-      </p>
-      {stage.snippet && <p className="break-words italic text-faint">{stage.snippet}</p>}
-    </div>
-  );
-}
-
-function StageList({ build }: { build: BuildState }) {
-  return (
-    <ol className="space-y-2">
-      {STAGE_ORDER.map((id) => {
-        const stage = build.stages[id];
-        const isChecks = id === "checks";
-        return (
-          <li
-            key={id}
-            data-testid={`stage-${id}`}
-            data-status={stage.status}
-            className="rounded-md border border-line-soft bg-surface p-3"
-          >
-            <div className="flex items-baseline justify-between">
-              <span className="text-ui font-semibold">{STAGE_TITLE[id]}</span>
-              <span className={`text-ui-sm ${STATUS_CLASS[stage.status]}`}>
-                {STATUS_LABEL[stage.status]}
-              </span>
-            </div>
-            <StageLine id={id} stage={stage} />
-            <div className="mt-1 flex flex-wrap gap-1">
-              {stage.facts.map((fact) => (
-                <span key={fact} title={fact} className={`${chip} border-line`}>
-                  {factLabel(fact)}
-                </span>
-              ))}
-              {isChecks &&
-                build.tests.map((t, i) => (
-                  <span
-                    // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
-                    key={i}
-                    title={t.details}
-                    className={`${chip} ${t.ok ? "border-success text-success" : "border-danger text-danger"}`}
-                  >
-                    {t.ok ? "Solvable" : "Test failed"}
-                  </span>
-                ))}
-              {isChecks && build.canonPassed && (
-                <span className={`${chip} border-success text-success`}>Canon OK</span>
-              )}
-              {isChecks &&
-                build.issues.map((issue) => (
-                  <span
-                    key={issue.id}
-                    title={issue.message}
-                    className={`${chip} ${
-                      issue.severity === "error"
-                        ? "border-danger text-danger"
-                        : "border-warning text-warning"
-                    } ${issue.resolved ? "line-through opacity-60" : ""}`}
-                  >
-                    {issue.message}
-                  </span>
-                ))}
-              {build.repairs
-                .filter(
-                  (r) =>
-                    r.stage === id || (isChecks && (r.stage === "tester" || r.stage === "canon")),
-                )
-                .map((r, i) => (
-                  <span
-                    // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
-                    key={i}
-                    title={r.reason}
-                    className={`${chip} border-warning text-warning`}
-                  >
-                    Repairing: {r.reason}
-                  </span>
-                ))}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 export function Studio() {
   const toast = useToast();
   const [claude, setClaude] = useState<ClaudeStatus | null>(null);
@@ -272,6 +139,17 @@ export function Studio() {
   const [startError, setStartError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [games, setGames] = useState<ListGamesResponse["games"]>([]);
+
+  const [replay, setReplay] = useState<ReplayController | null>(null);
+  const playRef = useRef<HTMLElement>(null);
+
+  // Build → play reveal: only when this build was watched to completion (not when opening a saved game).
+  const [revealing, setRevealing] = useState(false);
+  const [seenPhase, setSeenPhase] = useState(build.phase);
+  if (seenPhase !== build.phase) {
+    setSeenPhase(build.phase);
+    setRevealing(seenPhase === "building" && build.phase === "completed");
+  }
 
   const refreshGames = useCallback(() => {
     window.ce
@@ -313,9 +191,43 @@ export function Studio() {
   }, []);
 
   function newGame() {
+    replay?.stop();
+    setReplay(null);
     setStartError(null);
     setSubmitting(false);
     dispatch({ kind: "reset" });
+  }
+
+
+  async function replayRecorded() {
+    const [{ createReplay }, { recordedTartsBuild }] = await Promise.all([
+      import("../dev/replay"),
+      import("../dev/recorded"),
+    ]);
+    newGame();
+    dispatch({ kind: "start" });
+    setReplay(
+      createReplay(recordedTartsBuild, { onEvent: (event) => dispatch({ kind: "event", event }) }),
+    );
+  }
+
+  function cancelBuild() {
+    if (replay && build.buildId) {
+      replay.stop();
+      setReplay(null);
+      dispatch({
+        kind: "event",
+        event: {
+          type: "build.failed",
+          reason: "cancelled",
+          buildId: build.buildId,
+          seq: build.live.lastSeq + 1,
+          at: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+    if (build.buildId) void window.ce.cancelBuild(build.buildId);
   }
 
   async function startBuild() {
@@ -352,12 +264,113 @@ export function Studio() {
   const errorText =
     startError ??
     (phase === "failed" && build.failReason ? describeFailReason(build.failReason) : null);
-  const wide = phase === "completed" || phase === "building" || phase === "failed";
+  const replayPanel =
+    import.meta.env.DEV && replay ? (
+      <ReplayPanel
+        replay={replay}
+        onStop={() => {
+          setReplay(null);
+          dispatch({ kind: "reset" });
+        }}
+      />
+    ) : null;
+
+  const errorBox = errorText ? (
+    <div
+      role="alert"
+      data-testid="error"
+      className="flex w-full max-w-[640px] flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-surface-raised p-5 shadow-1"
+    >
+      <div className="flex min-w-0 flex-1 gap-3">
+        <span className="mt-1.5">
+          <CueLight state="error" decorative />
+        </span>
+        <div className="min-w-0 space-y-1.5">
+          <p className="m-0 font-text text-read text-text">{errorText}</p>
+          {phase === "failed" && !startError && build.failDetail && (
+            <p data-testid="error-detail" className="m-0 break-words text-ui-sm text-muted">
+              {build.failDetail}
+            </p>
+          )}
+          {phase === "failed" && !startError && build.resetsAt !== null && (
+            <p data-testid="error-resets" className="m-0 text-ui-sm text-muted">
+              Resets at {formatResetTime(build.resetsAt)}
+            </p>
+          )}
+        </div>
+      </div>
+      {phase === "failed" && (
+        <div className="flex shrink-0 gap-2">
+          <Button variant="primary" onClick={newGame}>
+            Try again
+          </Button>
+          {games.length > 0 && (
+            <Button data-testid="play-saved" onClick={() => games[0] && void openGame(games[0])}>
+              Play a saved game
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  ) : null;
+
+  // The live build: crew, book and board (a failure takes the board's place).
+  if ((phase === "building" || phase === "failed") && build.buildId) {
+    return (
+      <div className="h-[calc(100vh-52px)]">
+        <LiveBuild
+          build={build}
+          book={book}
+          onCancel={cancelBuild}
+          failure={phase === "failed" ? errorBox : undefined}
+        />
+        {replayPanel}
+      </div>
+    );
+  }
+
+  if (phase === "completed" && build.blueprint) {
+    return (
+      <div className="relative min-h-[calc(100vh-52px)]">
+        <main
+          ref={playRef}
+          style={revealing ? { opacity: 0 } : undefined}
+          className="mx-auto max-w-4xl space-y-4 px-6 py-10 text-text"
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <h2 data-testid="play-title" className="m-0 font-text text-heading text-text">
+                {build.blueprint.meta.title}
+              </h2>
+              <p className="m-0 font-text text-read text-muted">{build.blueprint.meta.logline}</p>
+            </div>
+            <Button data-testid="new-game" onClick={newGame}>
+              New game
+            </Button>
+          </div>
+          <PlayerFrame
+            blueprint={build.blueprint}
+            onClueGained={(clue) => toast.show({ variant: "success", message: clue.text })}
+          />
+        </main>
+        {revealing ? (
+          <BuildReveal
+            build={build}
+            book={book}
+            playRef={playRef}
+            onDone={() => {
+              setRevealing(false);
+              setReplay(null);
+            }}
+          />
+        ) : null}
+        {revealing ? replayPanel : null}
+      </div>
+    );
+  }
 
   return (
-    <main
-      className={`mx-auto space-y-8 px-6 py-10 text-text ${wide ? "max-w-4xl" : "max-w-[640px]"}`}
-    >
+    <main className="mx-auto max-w-[640px] space-y-8 px-6 py-10 text-text">
       {phase === "idle" && (
         <header className="space-y-3">
 
@@ -368,47 +381,7 @@ export function Studio() {
         </header>
       )}
 
-      {errorText && (
-        <div
-          role="alert"
-          data-testid="error"
-          className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-surface-raised p-5 shadow-1"
-        >
-          <div className="flex min-w-0 flex-1 gap-3">
-            <span className="mt-1.5">
-              <CueLight state="error" decorative />
-            </span>
-            <div className="min-w-0 space-y-1.5">
-              <p className="m-0 font-text text-read text-text">{errorText}</p>
-              {phase === "failed" && !startError && build.failDetail && (
-                <p data-testid="error-detail" className="m-0 break-words text-ui-sm text-muted">
-                  {build.failDetail}
-                </p>
-              )}
-              {phase === "failed" && !startError && build.resetsAt !== null && (
-                <p data-testid="error-resets" className="m-0 text-ui-sm text-muted">
-                  Resets at {formatResetTime(build.resetsAt)}
-                </p>
-              )}
-            </div>
-          </div>
-          {phase === "failed" && (
-            <div className="flex shrink-0 gap-2">
-              <Button variant="primary" onClick={newGame}>
-                Try again
-              </Button>
-              {games.length > 0 && (
-                <Button
-                  data-testid="play-saved"
-                  onClick={() => games[0] && void openGame(games[0])}
-                >
-                  Play a saved game
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {errorBox}
 
       {phase === "idle" && (
         <section className="space-y-3">
@@ -437,6 +410,16 @@ export function Studio() {
                 Preview sample game (dev)
               </Button>
             )}
+            {import.meta.env.DEV && (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="replay-recorded"
+                onClick={() => void replayRecorded()}
+              >
+                Replay recorded build (dev)
+              </Button>
+            )}
           </div>
         </section>
       )}
@@ -454,40 +437,10 @@ export function Studio() {
         <Questions questions={build.questions} disabled={submitting} onSubmit={submit} />
       )}
 
-      {(phase === "building" || phase === "failed") && (
-        <div data-testid="build-view">
-          <StageList build={build} />
-        </div>
-      )}
-
       {inProgress && (
-        <Button
-          data-testid="cancel"
-          disabled={!build.buildId}
-          onClick={() => build.buildId && void window.ce.cancelBuild(build.buildId)}
-        >
+        <Button data-testid="cancel" disabled={!build.buildId} onClick={cancelBuild}>
           Cancel
         </Button>
-      )}
-
-      {phase === "completed" && build.blueprint && (
-        <section className="space-y-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <h2 data-testid="play-title" className="m-0 font-text text-heading text-text">
-                {build.blueprint.meta.title}
-              </h2>
-              <p className="m-0 font-text text-read text-muted">{build.blueprint.meta.logline}</p>
-            </div>
-            <Button data-testid="new-game" onClick={newGame}>
-              New game
-            </Button>
-          </div>
-          <PlayerFrame
-            blueprint={build.blueprint}
-            onClueGained={(clue) => toast.show({ variant: "success", message: clue.text })}
-          />
-        </section>
       )}
     </main>
   );
