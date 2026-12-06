@@ -1,10 +1,12 @@
-import { readFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, realpath, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { GetDatasetRequest, GetDatasetResponse, IpcChannels } from "@ce/contracts";
 import {
   app,
   BrowserWindow,
+  dialog,
   type IpcMainInvokeEvent,
   ipcMain,
   nativeTheme,
@@ -14,12 +16,14 @@ import {
   utilityProcess,
 } from "electron";
 import { PLAYER_FRAME_URL } from "../shared/player-protocol";
+import { createAccountsWiring } from "./accounts-wiring";
 import { createDatasetService } from "./dataset-service";
 import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { hiddenWindowOptions, isHidden } from "./hidden-mode";
 import { createPassageService } from "./passage-service";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
+import { createSecretsStore, safeStorageCipher } from "./secrets";
 import { createSettingsStore } from "./settings-store";
 import { originOf } from "./url-policy";
 import { windowBackground } from "./window-theme";
@@ -74,6 +78,12 @@ if (devDebug) {
   app.commandLine.appendSwitch("remote-debugging-port", "9222");
 }
 
+// Dev/test isolation (ignored in a packaged build): tests and e2e never touch the owner's profile.
+// The userData override has to land before anything reads it (the settings and secrets stores below).
+const testUserDataDir = app.isPackaged ? undefined : process.env.CE_USER_DATA_DIR;
+if (testUserDataDir) app.setPath("userData", testUserDataDir);
+const discoveryHome = (app.isPackaged ? undefined : process.env.CE_DISCOVERY_HOME) || os.homedir();
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: APP_SCHEME,
@@ -94,7 +104,10 @@ const worldsDir = resolveWorldsDir({
 const getWorld = createWorldService(worldsDir);
 const getPassage = createPassageService(worldsDir);
 const datasets = createDatasetService(worldsDir);
-const settings = createSettingsStore(path.join(app.getPath("userData"), "settings.json"));
+const userDataDir = app.getPath("userData");
+const settings = createSettingsStore(path.join(userDataDir, "settings.json"));
+const cipher = safeStorageCipher();
+const secrets = createSecretsStore(path.join(userDataDir, "secrets"), cipher);
 
 function forkEngineHost(): HostHandle {
   const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
@@ -124,6 +137,38 @@ const engine = createEngineClient({
   },
 });
 
+const accounts = createAccountsWiring({
+  settings,
+  secrets,
+  secretsAvailable: () => cipher.isAvailable(),
+  engine,
+  fs: {
+    readdir: (dir) => readdir(dir),
+    exists: (p) =>
+      access(p).then(
+        () => true,
+        () => false,
+      ),
+    readFile: (p) => readFile(p, "utf8"),
+    realpath: (p) => realpath(p),
+    mkdir: (dir, opts) => mkdir(dir, opts),
+    rm: (target, opts) => rm(target, opts),
+  },
+  env: process.env,
+  homedir: discoveryHome,
+  userDataDir,
+  getWindow: () => mainWindow,
+  // Only ever runs on a user click (the accounts pickDir handler).
+  pickDir: async () => {
+    const options = { properties: ["openDirectory" as const] };
+    const result =
+      mainWindow && !mainWindow.isDestroyed()
+        ? await dialog.showOpenDialog(mainWindow, options)
+        : await dialog.showOpenDialog(options);
+    return result.canceled ? undefined : result.filePaths[0];
+  },
+});
+
 /** Only the main window's own top-level app frame may call the engine. */
 function isTrustedSender(event: IpcMainInvokeEvent): boolean {
   return (
@@ -144,7 +189,7 @@ function registerIpc(): void {
     };
   ipcMain.handle(
     IpcChannels.startBuild,
-    guarded((payload: unknown) => engine.startBuild(payload)),
+    guarded((payload: unknown) => accounts.startBuild(payload)),
   );
   ipcMain.handle(
     IpcChannels.cancelBuild,
@@ -181,6 +226,7 @@ function registerIpc(): void {
     IpcChannels.getStatus,
     guarded(() => engine.getStatus()),
   );
+  accounts.registerIpc((channel, handler) => ipcMain.handle(channel, guarded(handler)));
 }
 
 let shuttingDown = false;
@@ -399,6 +445,8 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
     registerAppProtocol();
     registerPlayerProtocol();
     registerIpc();
+    // Not awaited: the window must not wait on discovery (it can spawn the CLI a few times).
+    void accounts.ensureFirstRun();
     void createWindow();
   });
 }

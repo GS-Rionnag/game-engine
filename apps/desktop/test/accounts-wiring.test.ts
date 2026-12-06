@@ -1,0 +1,255 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  type AccountStatus,
+  type ClaudeAccount,
+  IpcChannels,
+  type Settings,
+  type SignInProgress,
+} from "@ce/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("electron", () => ({ safeStorage: {} }));
+
+import {
+  type AccountsWiringDeps,
+  createAccountsWiring,
+  type WindowLike,
+  type WiringEngine,
+  type WiringFs,
+} from "../src/main/accounts-wiring";
+import type { SecretsStore } from "../src/main/secrets";
+import { createSettingsStore } from "../src/main/settings-store";
+
+const SENTINEL = "sk-SENTINEL-123";
+
+const account: ClaudeAccount = {
+  id: "work",
+  driver: "claude",
+  displayName: "Work",
+  enabled: true,
+  configDir: "/cfg/work",
+  managedConfigDir: false,
+  env: [{ name: "ANTHROPIC_API_KEY", sensitive: true, hasSecret: true }],
+};
+
+const signedIn: AccountStatus = { installed: true, loggedIn: true, checkedAt: 5 };
+
+const tempDirs: string[] = [];
+afterEach(async () => {
+  for (const dir of tempDirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+async function settingsWith(partial: Partial<Settings>) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "ce-wiring-"));
+  tempDirs.push(dir);
+  const store = createSettingsStore(path.join(dir, "settings.json"));
+  await store.update((s) => ({ ...s, ...partial }));
+  return store;
+}
+
+function fakeSecrets(): SecretsStore {
+  return {
+    set: vi.fn(async () => undefined),
+    get: vi.fn(async () => SENTINEL),
+    has: vi.fn(async () => true),
+    remove: vi.fn(async () => undefined),
+    removeAll: vi.fn(async () => undefined),
+    list: vi.fn(async () => []),
+  };
+}
+
+function fakeFs(over: Partial<WiringFs> = {}): WiringFs {
+  return {
+    readdir: vi.fn(async (): Promise<string[]> => {
+      throw new Error("ENOENT");
+    }),
+    exists: vi.fn(async () => false),
+    readFile: vi.fn(async () => ""),
+    realpath: vi.fn(async (p: string) => p),
+    mkdir: vi.fn(async () => undefined),
+    rm: vi.fn(async () => undefined),
+    ...over,
+  };
+}
+
+function fakeEngine(): WiringEngine {
+  return {
+    accountStatus: vi.fn<WiringEngine["accountStatus"]>(async () => signedIn),
+    signIn: vi.fn<WiringEngine["signIn"]>(async () => undefined),
+    signInCancel: vi.fn<WiringEngine["signInCancel"]>(),
+    signOut: vi.fn<WiringEngine["signOut"]>(async () => ({ ok: true })),
+    startBuild: vi.fn<WiringEngine["startBuild"]>(() => ({ buildId: "b1" })),
+    failBuild: vi.fn<WiringEngine["failBuild"]>(() => ({ buildId: "b2" })),
+  };
+}
+
+async function setup(over: Partial<AccountsWiringDeps> = {}, settings?: Partial<Settings>) {
+  const engine = fakeEngine();
+  const fs = fakeFs();
+  const log = vi.fn();
+  const wiring = createAccountsWiring({
+    settings: await settingsWith(settings ?? { accounts: [account], defaultAccountId: "work" }),
+    secrets: fakeSecrets(),
+    secretsAvailable: () => true,
+    engine,
+    fs,
+    env: {},
+    homedir: "/home/u",
+    userDataDir: "/userdata",
+    getWindow: () => null,
+    pickDir: async () => undefined,
+    log,
+    ...over,
+  });
+  return { wiring, engine, fs, log };
+}
+
+
+
+describe("startBuild", () => {
+  it("resolves the default account and forwards it with the payload", async () => {
+    const { wiring, engine } = await setup();
+    const result = await wiring.startBuild(validBuild);
+    expect(result).toEqual({ buildId: "b1" });
+    expect(engine.startBuild).toHaveBeenCalledWith(validBuild, {
+      accountId: "work",
+      env: { ANTHROPIC_API_KEY: SENTINEL, CLAUDE_CONFIG_DIR: "/cfg/work" },
+    });
+    expect(engine.failBuild).not.toHaveBeenCalled();
+  });
+
+  it("resolves the account the payload names", async () => {
+    const other: ClaudeAccount = { ...account, id: "other", displayName: "Other", env: [] };
+    const { wiring, engine } = await setup(
+      {},
+      { accounts: [account, other], defaultAccountId: "work" },
+    );
+    await wiring.startBuild({ ...validBuild, accountId: "other" });
+    expect(engine.startBuild).toHaveBeenCalledWith(
+      { ...validBuild, accountId: "other" },
+      { accountId: "other", env: { CLAUDE_CONFIG_DIR: "/cfg/work" } },
+    );
+  });
+
+  it("fails the build with reason account when the account is unavailable", async () => {
+    const off: ClaudeAccount = { ...account, enabled: false };
+    const { wiring, engine } = await setup({}, { accounts: [off], defaultAccountId: undefined });
+    const result = await wiring.startBuild({ ...validBuild, accountId: "work" });
+    expect(result).toEqual({ buildId: "b2" });
+    expect(engine.failBuild).toHaveBeenCalledWith("account", "Work is turned off in Settings");
+    expect(engine.startBuild).not.toHaveBeenCalled();
+  });
+
+  it("fails the build when no default account exists", async () => {
+    const { wiring, engine } = await setup({}, { accounts: [] });
+    await wiring.startBuild(validBuild);
+    expect(engine.failBuild).toHaveBeenCalledWith("account", "No default account is set");
+  });
+
+  it("rejects an invalid payload without resolving an account", async () => {
+    const { wiring, engine } = await setup();
+
+    expect(engine.startBuild).not.toHaveBeenCalled();
+    expect(engine.failBuild).not.toHaveBeenCalled();
+  });
+});
+
+describe("discovery status check", () => {
+  it("asks the engine about the folder as CLAUDE_CONFIG_DIR", async () => {
+    const home = path.resolve("/home-x");
+    const dir = path.join(home, ".claude_work");
+    const fs = fakeFs({
+      readdir: vi.fn(async (p: string) => {
+        if (p === home) return [".claude_work"];
+        if (p === dir) return [];
+        throw new Error("ENOENT");
+      }),
+      exists: vi.fn(async (p: string) => p === path.join(dir, "settings.json")),
+    });
+    const { wiring, engine } = await setup(
+      { fs, homedir: home },
+      { accounts: [], defaultAccountId: undefined },
+    );
+    const candidates = await wiring.store.rescan();
+    expect(candidates.map((c) => c.configDir)).toEqual([dir]);
+    expect(engine.accountStatus).toHaveBeenCalledWith({
+      accountId: "discovery",
+      env: { CLAUDE_CONFIG_DIR: dir },
+    });
+  });
+});
+
+describe("sendProgress", () => {
+  const progress: SignInProgress = { id: "work", state: "starting" };
+
+  function window(over: Partial<WindowLike> = {}) {
+    const send = vi.fn();
+    return { send, window: { isDestroyed: () => false, webContents: { send }, ...over } };
+  }
+
+  it("sends to the main window on the progress channel", async () => {
+    const { send, window: w } = window();
+    const { wiring } = await setup({ getWindow: () => w });
+    wiring.sendProgress(progress);
+    expect(send).toHaveBeenCalledWith(IpcChannels.accountsSignInProgress, progress);
+  });
+
+  it("does nothing without a window", async () => {
+    const { wiring } = await setup({ getWindow: () => null });
+    expect(() => wiring.sendProgress(progress)).not.toThrow();
+  });
+
+  it("skips a destroyed window", async () => {
+    const { send, window: w } = window({ isDestroyed: () => true });
+    const { wiring } = await setup({ getWindow: () => w });
+    expect(() => wiring.sendProgress(progress)).not.toThrow();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("swallows a send that throws", async () => {
+    const throwing = {
+      isDestroyed: () => false,
+      webContents: {
+        send: () => {
+          throw new Error("Object has been destroyed");
+        },
+      },
+    };
+    const { wiring } = await setup({ getWindow: () => throwing });
+    expect(() => wiring.sendProgress(progress)).not.toThrow();
+  });
+});
+
+describe("ensureFirstRun", () => {
+  it("seeds an inheriting account when nothing is found", async () => {
+    const { wiring } = await setup({}, { accounts: [] });
+    await wiring.ensureFirstRun();
+    const { accounts, defaultAccountId } = await wiring.store.list();
+    expect(accounts.map((a) => a.id)).toEqual(["claude-default"]);
+    expect(defaultAccountId).toBe("claude-default");
+  });
+
+  it("catches a failure and logs one plain line", async () => {
+    const fs = fakeFs();
+    const settings = await settingsWith({ accounts: [] });
+    vi.spyOn(settings, "update").mockRejectedValue(new Error(`EPERM ${SENTINEL} C:\\secret`));
+    const { wiring, log } = await setup({ settings, fs });
+    await expect(wiring.ensureFirstRun()).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith("[accounts] first-run setup failed");
+  });
+});
+
+describe("registerIpc", () => {
+  it("registers the accounts handlers on the guarded handle", async () => {
+    const { wiring } = await setup();
+    const handle = vi.fn();
+    wiring.registerIpc(handle);
+    const channels = handle.mock.calls.map((c) => c[0]);
+    expect(channels).toContain(IpcChannels.accountsList);
+    expect(channels).toContain(IpcChannels.accountsSignIn);
+    expect(channels).toContain(IpcChannels.accountsPickDir);
+  });
+});

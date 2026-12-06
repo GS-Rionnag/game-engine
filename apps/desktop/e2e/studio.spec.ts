@@ -1,3 +1,5 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -14,11 +16,20 @@ const fixtures = path.resolve(repoRoot, "packages/engine/test/fixtures");
 const fakeClaude = path.join(fixtures, "fake-claude.mjs");
 
 let app: ElectronApplication | undefined;
+/** Per-test temp dirs (userData, the discovery home), removed once the app has closed. */
+const tempDirs: string[] = [];
 test.afterEach(async () => {
   // Closing Electron can take a while when the machine is busy: give the hook its own headroom.
   test.setTimeout(test.info().timeout + 30_000);
   await app?.close();
   app = undefined;
+  for (const dir of tempDirs.splice(0)) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // A file still held by a dying process is not a test failure.
+    }
+  }
 });
 
 function worldsDir(): string {
@@ -27,16 +38,37 @@ function worldsDir(): string {
   return dir;
 }
 
-/** Launches the app against the synthetic worlds dir and the fake CLI. */
-async function launch(env: Record<string, string>): Promise<{ page: Page }> {
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+/**
+ * Launches the app against the synthetic worlds dir and the fake CLI. Every launch gets its own
+ * userData and its own discovery home, so a test never reads or writes the developer's profile;
+ * `prepareHome` fills that home before the app starts (first-run discovery runs at once).
+ */
+async function launch(
+  env: Record<string, string>,
+  prepareHome?: (home: string) => void,
+): Promise<{ page: Page }> {
+  const home = tempDir("ce-e2e-home-");
+  prepareHome?.(home);
+  // The developer's own CLAUDE_CONFIG_DIR (any letter case on Windows) must not reach discovery.
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "CLAUDE_CONFIG_DIR"),
+  );
   app = await electron.launch({
     args: [desktopDir],
     cwd: desktopDir,
     env: {
-      ...process.env,
+      ...inherited,
       CE_WORLDS_DIR: worldsDir(),
       CE_HIDDEN: "1",
       CE_WINDOW_SIZE: "1280x800",
+      CE_USER_DATA_DIR: tempDir("ce-e2e-userdata-"),
+      CE_DISCOVERY_HOME: home,
       ...env,
     } as Record<string, string>,
   });
@@ -106,4 +138,29 @@ test("world explorer shows tabs, entries, an overview and clickable relationship
     "data-entity-id",
     before ?? "",
   );
+});
+
+test("first run lists a signed-in Claude config folder from the home as the default account", async () => {
+  const { page } = await launch(happy, (home) => {
+    const dir = path.join(home, ".claude_work");
+    mkdirSync(dir);
+    writeFileSync(path.join(dir, "settings.json"), "{}");
+    // The fake CLI reads "signed in" from this marker in CLAUDE_CONFIG_DIR.
+    writeFileSync(path.join(dir, ".fake-signed-in"), "");
+  });
+  type Listing = {
+    accounts: { configDir?: string; displayName: string }[];
+    defaultAccountId?: string;
+  };
+  const list = (): Promise<Listing> =>
+    page.evaluate(() =>
+      (window as unknown as { ce: { accounts: { list(): Promise<Listing> } } }).ce.accounts.list(),
+    );
+  // First-run seeding runs after startup without blocking the window, so wait for it.
+  await expect.poll(async () => (await list()).accounts.length, { timeout: 30_000 }).toBe(1);
+  const { accounts, defaultAccountId } = await list();
+  const [only] = accounts;
+  expect(only?.displayName).toBe("Claude Work");
+  expect(path.basename(only?.configDir ?? "")).toBe(".claude_work");
+  expect(defaultAccountId).toBe("claude-work");
 });
