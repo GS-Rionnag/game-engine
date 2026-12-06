@@ -36,13 +36,13 @@ type Names = Map<string, string>;
 
 function Ref({ id, names, onNavigate }: { id: FactId; names: Names; onNavigate: Nav }) {
   const name = names.get(id);
-  if (name === undefined) return <span className="text-neutral-400">{id}</span>;
+  if (name === undefined) return <span className="text-faint">{id}</span>;
   return (
     <button
       type="button"
       data-testid={`ref-${id}`}
       onClick={() => onNavigate(id)}
-      className="text-sky-800 underline decoration-sky-300 hover:decoration-sky-800"
+      className="rounded-sm border border-line-soft bg-surface px-1.5 py-0.5 text-ui-sm text-text transition-colors duration-120 ease-out-strong hover:border-accent hover:text-accent"
     >
       {name}
     </button>
@@ -50,9 +50,9 @@ function Ref({ id, names, onNavigate }: { id: FactId; names: Names; onNavigate: 
 }
 
 function Refs({ ids, names, onNavigate }: { ids: FactId[]; names: Names; onNavigate: Nav }) {
-  if (ids.length === 0) return <span className="text-neutral-400">None</span>;
+  if (ids.length === 0) return <span className="text-faint">None</span>;
   return (
-    <span className="flex flex-wrap gap-x-3 gap-y-1">
+    <span className="flex flex-wrap gap-1.5">
       {ids.map((id) => (
         <Ref key={id} id={id} names={names} onNavigate={onNavigate} />
       ))}
@@ -62,19 +62,19 @@ function Refs({ ids, names, onNavigate }: { ids: FactId[]; names: Names; onNavig
 
 function Field({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[8rem_1fr] gap-3 py-1.5 text-sm">
-      <dt className="text-neutral-500">{name}</dt>
+    <div className="grid grid-cols-[8rem_1fr] gap-3 py-2.5 font-text text-read">
+      <dt className="text-ui-sm text-muted">{name}</dt>
       <dd className="min-w-0 break-words">{children}</dd>
     </div>
   );
 }
 
 function Text({ value }: { value: string }) {
-  return value || <span className="text-neutral-400">None</span>;
+  return value || <span className="text-faint">None</span>;
 }
 
 function List({ items }: { items: string[] }) {
-  if (items.length === 0) return <span className="text-neutral-400">None</span>;
+  if (items.length === 0) return <span className="text-faint">None</span>;
   return (
     <ul className="list-disc space-y-0.5 pl-4">
       {items.map((item) => (
@@ -87,17 +87,22 @@ function List({ items }: { items: string[] }) {
 function Sources({ sources, chapters }: { sources: SourceRef[]; chapters: Map<number, string> }) {
   return (
     <section className="mt-5 space-y-2" data-testid="sources">
-      <h3 className="text-sm font-semibold">Sources</h3>
+      <h3 className="m-0 text-ui font-semibold text-text">Sources</h3>
       {sources.map((s) => (
         <figure
           key={`${s.chapter}-${s.start}`}
           data-testid="source-card"
-          className="rounded border border-neutral-200 bg-neutral-50 p-3"
+          className="m-0 rounded-md border border-line-soft bg-surface p-3.5 shadow-1"
         >
-          <figcaption className="text-xs font-medium text-neutral-500">
+          <figcaption className="flex items-center gap-2 text-ui-sm font-medium text-muted">
+            <span className="grid size-[18px] place-items-center rounded-full bg-thread-wash text-micro font-semibold text-thread">
+              {s.chapter}
+            </span>
             Chapter {s.chapter} — {chapters.get(s.chapter) ?? "Unknown chapter"}
           </figcaption>
-          <blockquote className="mt-1 text-sm italic">{s.quote}</blockquote>
+          <blockquote className="m-0 mt-2 border-l-2 border-thread pl-3 font-text text-read italic text-text">
+            {s.quote}
+          </blockquote>
         </figure>
       ))}
     </section>
@@ -135,13 +140,13 @@ function Fields({ entity, names, onNavigate }: { entity: Entity; names: Names; o
         </Field>
         <Field name="Relationships">
           {entity.relationships.length === 0 ? (
-            <span className="text-neutral-400">None</span>
+            <span className="text-faint">None</span>
           ) : (
             <ul className="space-y-0.5">
               {entity.relationships.map((r) => (
                 <li key={`${r.to}-${r.kind}`}>
                   <Ref id={r.to} names={names} onNavigate={onNavigate} />
-                  <span className="text-neutral-500"> — {r.kind}</span>
+                  <span className="text-muted"> — {r.kind}</span>
                 </li>
               ))}
             </ul>
@@ -204,8 +209,8 @@ function Fields({ entity, names, onNavigate }: { entity: Entity; names: Names; o
 function Skeleton() {
   return (
     <div data-testid="world-loading" className="animate-pulse space-y-3 p-6" aria-busy="true">
-      <div className="h-6 w-48 rounded bg-neutral-200" />
-      <div className="h-64 rounded bg-neutral-100" />
+      <div className="h-6 w-48 rounded bg-board-well" />
+      <div className="h-64 rounded bg-board" />
     </div>
   );
 }
@@ -246,7 +251,7 @@ export function WorldExplorer() {
 
   if (error) {
     return (
-      <p role="alert" className="p-6 text-sm text-red-700">
+      <p role="alert" className="p-6 font-text text-read text-danger">
         Could not load the world: {error}
       </p>
     );
@@ -272,12 +277,12 @@ export function WorldExplorer() {
   }
 
   return (
-    <main data-testid="world-explorer" className="mx-auto max-w-6xl space-y-4 p-6">
+    <main data-testid="world-explorer" className="mx-auto w-full max-w-6xl space-y-5 px-6 py-8">
       <header>
-        <h1 className="text-xl font-semibold">{world.pack.meta.title}</h1>
-        <p className="mt-1 max-w-3xl text-sm text-neutral-600">{world.pack.meta.summary}</p>
+        <h1 className="m-0 font-text text-display text-text">{world.pack.meta.title}</h1>
+        <p className="mt-1 max-w-3xl font-text text-read text-muted">{world.pack.meta.summary}</p>
       </header>
-      <div role="tablist" className="flex gap-1 border-b border-neutral-200">
+      <div role="tablist" className="flex gap-1 border-b border-line-soft">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -290,13 +295,14 @@ export function WorldExplorer() {
               setQuery("");
               setSelectedId(null);
             }}
-            className={`px-3 py-1.5 text-sm ${
+            className={`-mb-px border-b-2 px-3 py-2 text-ui font-medium transition-colors duration-120 ease-out-strong ${
               tab === t.id
-                ? "border-b-2 border-neutral-900 font-semibold"
-                : "text-neutral-500 hover:text-neutral-900"
+                ? "border-thread text-text"
+                : "border-transparent text-muted hover:text-text"
             }`}
           >
-            {t.label} <span className="text-xs text-neutral-400">{world.pack[t.id].length}</span>
+            {t.label}{" "}
+            <span className="text-ui-sm tabular-nums text-muted">{world.pack[t.id].length}</span>
           </button>
         ))}
       </div>
@@ -309,9 +315,9 @@ export function WorldExplorer() {
             placeholder="Search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full rounded border border-neutral-300 px-2 py-1.5 text-sm"
+            className="w-full rounded-md border border-line bg-surface-raised px-2.5 py-1.5 text-ui text-text shadow-1 placeholder:text-faint hover:border-faint"
           />
-          <ul data-testid="world-list" className="max-h-[60vh] overflow-y-auto">
+          <ul data-testid="world-list" className="m-0 max-h-[60vh] list-none overflow-y-auto p-0">
             {shown.map((e) => (
               <li key={e.id}>
                 <button
@@ -319,31 +325,31 @@ export function WorldExplorer() {
                   data-testid={`entity-${e.id}`}
                   aria-current={e.id === selectedId ? "true" : undefined}
                   onClick={() => setSelectedId(e.id)}
-                  className={`w-full truncate rounded px-2 py-1 text-left text-sm ${
-                    e.id === selectedId ? "bg-neutral-900 text-white" : "hover:bg-neutral-100"
+                  className={`w-full truncate rounded-sm px-2.5 py-1.5 text-left text-ui transition-colors duration-120 ease-out-strong ${
+                    e.id === selectedId
+                      ? "bg-accent-wash font-medium text-accent"
+                      : "text-text hover:bg-board-well"
                   }`}
                 >
                   {label(e)}
                 </button>
               </li>
             ))}
-            {shown.length === 0 && (
-              <li className="px-2 py-1 text-sm text-neutral-400">No matches</li>
-            )}
+            {shown.length === 0 && <li className="px-2.5 py-1.5 text-ui text-faint">No matches</li>}
           </ul>
         </div>
         <div className="min-w-0">
           {selected ? (
             <article data-testid="entity-detail" data-entity-id={selected.id}>
-              <h2 className="text-lg font-semibold">{label(selected)}</h2>
-              <p className="text-xs text-neutral-400">{selected.id}</p>
-              <dl className="mt-3 divide-y divide-neutral-100">
+              <h2 className="m-0 font-text text-heading text-text">{label(selected)}</h2>
+              <p className="m-0 text-ui-sm text-faint">{selected.id}</p>
+              <dl className="mt-3 divide-y divide-line-soft">
                 <Fields entity={selected} names={names} onNavigate={navigate} />
               </dl>
               <Sources sources={selected.sources} chapters={chapters} />
             </article>
           ) : (
-            <p className="text-sm text-neutral-400">
+            <p className="font-text text-read text-muted">
               Select an entry to see everything the world says about it.
             </p>
           )}

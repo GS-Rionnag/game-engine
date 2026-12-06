@@ -1,6 +1,12 @@
 import { Blueprint, type ListGamesResponse } from "@ce/contracts";
 import { useCallback, useEffect, useReducer, useState } from "react";
 import tinyBlueprintJson from "../../../../../packages/contracts/fixtures/tiny-blueprint.json";
+import { Button } from "../components/Button";
+import { CueLight } from "../components/CueLight";
+import { GameListItem } from "../components/GameListItem";
+import { PromptInput } from "../components/PromptInput";
+import { QuestionPicker } from "../components/QuestionPicker";
+import { useToast } from "../components/Toast";
 import {
   applyBuildEvent,
   type BuildState,
@@ -57,24 +63,12 @@ const STATUS_LABEL: Record<StageStatus, string> = {
 };
 
 const STATUS_CLASS: Record<StageStatus, string> = {
-  waiting: "text-neutral-400",
-  running: "text-sky-700",
-  done: "text-emerald-700",
-  failed: "text-red-700",
-  repairing: "text-amber-700",
+  waiting: "text-faint",
+  running: "text-accent",
+  done: "text-success",
+  failed: "text-danger",
+  repairing: "text-warning",
 };
-
-function relativeDate(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return "";
-  const mins = Math.round((Date.now() - ms) / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.round(hours / 24);
-  return days === 1 ? "yesterday" : `${days} days ago`;
-}
 
 function GameList({
   games,
@@ -84,23 +78,22 @@ function GameList({
   onOpen: (game: ListGamesResponse["games"][number]) => void;
 }) {
   return (
-    <section data-testid="games-list" className="space-y-2">
-      <h2 className="text-base font-semibold">Your games</h2>
-      <ul className="space-y-2">
+    <section data-testid="games-list" className="space-y-3" aria-labelledby="games-heading">
+      <h2 id="games-heading" className="m-0 font-text text-heading text-text">
+        Your games
+      </h2>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {games.map((g) => (
-          <li key={`${g.worldId}/${g.gameId}`}>
-            <button
-              type="button"
-              data-testid={`game-${g.gameId}`}
-              onClick={() => onOpen(g)}
-              className="w-full rounded border border-neutral-200 p-3 text-left hover:bg-neutral-50"
-            >
-              <span className="flex items-baseline justify-between gap-3">
-                <span className="text-sm font-semibold">{g.title}</span>
-                <span className="text-xs text-neutral-500">{relativeDate(g.createdAt)}</span>
-              </span>
-              <span className="block text-xs text-neutral-600">{g.logline}</span>
-            </button>
+          <li key={`${g.worldId}/${g.gameId}`} data-testid={`game-${g.gameId}`}>
+            <GameListItem
+              game={{
+                id: `${g.worldId}/${g.gameId}`,
+                title: g.title,
+                logline: g.logline,
+                updatedAt: g.createdAt,
+              }}
+              onOpen={() => onOpen(g)}
+            />
           </li>
         ))}
       </ul>
@@ -108,7 +101,7 @@ function GameList({
   );
 }
 
-const chip = "rounded-full border px-2 py-0.5 text-xs";
+const chip = "rounded-full border px-2 py-0.5 text-ui-sm";
 
 function Questions({
   questions,
@@ -123,53 +116,60 @@ function Questions({
     Object.fromEntries(questions.map((q) => [q.id, q.default])),
   );
   return (
-    <section data-testid="director-questions" className="space-y-4">
-      <h2 className="text-base font-semibold">A few quick choices</h2>
+    <form
+      data-testid="director-questions"
+      className="flex flex-col gap-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!disabled)
+          onSubmit(
+            questions.map((q) => ({ questionId: q.id, answer: answers[q.id] ?? q.default })),
+          );
+      }}
+    >
+      <div className="flex items-center gap-2.5">
+        <CueLight state="go" decorative />
+        <h2 className="m-0 font-text text-heading text-text">A few quick choices</h2>
+      </div>
       {questions.map((q) => (
-        <fieldset key={q.id}>
-          <legend className="text-sm font-medium">{q.text}</legend>
-          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-            {q.options.map((option) => (
-              <label key={option} className="flex items-center gap-1.5 text-sm">
-                <input
-                  type="radio"
-                  name={q.id}
-                  value={option}
-                  checked={answers[q.id] === option}
-                  onChange={() => setAnswers((prev) => ({ ...prev, [q.id]: option }))}
-                />
-                {option}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <QuestionPicker
+          key={q.id}
+          name={q.id}
+          question={q.text}
+          value={answers[q.id] ?? q.default}
+          options={q.options.map((option) => ({
+            id: option,
+            label: option,
+            suggested: option === q.default,
+          }))}
+          onChange={(id) => setAnswers((prev) => ({ ...prev, [q.id]: id }))}
+        />
       ))}
-      <button
-        type="button"
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
         data-testid="submit-answers"
         disabled={disabled}
-        onClick={() =>
-          onSubmit(questions.map((q) => ({ questionId: q.id, answer: answers[q.id] ?? q.default })))
-        }
-        className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
+        className="self-start"
       >
         Build the game
-      </button>
-    </section>
+      </Button>
+    </form>
   );
 }
 
 function StageLine({ id, stage }: { id: UiStageId; stage: BuildState["stages"][UiStageId] }) {
   if (stage.status === "done" && stage.summary) {
     return (
-      <p data-testid={`summary-${id}`} className="mt-1 text-xs text-neutral-600">
+      <p data-testid={`summary-${id}`} className="mt-1 text-ui-sm text-muted">
         {stage.summary}
       </p>
     );
   }
   if (stage.status !== "running" && stage.status !== "repairing") return null;
   return (
-    <div className="mt-1 space-y-0.5 text-xs text-neutral-500">
+    <div className="mt-1 space-y-0.5 text-ui-sm text-muted">
       <p className="flex items-center gap-1.5">
         <span>{RUNNING_LINE[id]}</span>
         <span aria-hidden="true" className="ce-dots">
@@ -178,12 +178,10 @@ function StageLine({ id, stage }: { id: UiStageId; stage: BuildState["stages"][U
           <i />
         </span>
         {stage.chars > 0 && (
-          <span className="ml-auto tabular-nums text-neutral-400">
-            {formatCount(stage.chars)} chars
-          </span>
+          <span className="ml-auto tabular-nums text-faint">{formatCount(stage.chars)} chars</span>
         )}
       </p>
-      {stage.snippet && <p className="break-words italic text-neutral-400">{stage.snippet}</p>}
+      {stage.snippet && <p className="break-words italic text-faint">{stage.snippet}</p>}
     </div>
   );
 }
@@ -199,18 +197,18 @@ function StageList({ build }: { build: BuildState }) {
             key={id}
             data-testid={`stage-${id}`}
             data-status={stage.status}
-            className="rounded border border-neutral-200 p-3"
+            className="rounded-md border border-line-soft bg-surface p-3"
           >
             <div className="flex items-baseline justify-between">
-              <span className="text-sm font-semibold">{STAGE_TITLE[id]}</span>
-              <span className={`text-xs ${STATUS_CLASS[stage.status]}`}>
+              <span className="text-ui font-semibold">{STAGE_TITLE[id]}</span>
+              <span className={`text-ui-sm ${STATUS_CLASS[stage.status]}`}>
                 {STATUS_LABEL[stage.status]}
               </span>
             </div>
             <StageLine id={id} stage={stage} />
             <div className="mt-1 flex flex-wrap gap-1">
               {stage.facts.map((fact) => (
-                <span key={fact} title={fact} className={`${chip} border-neutral-300`}>
+                <span key={fact} title={fact} className={`${chip} border-line`}>
                   {factLabel(fact)}
                 </span>
               ))}
@@ -220,13 +218,13 @@ function StageList({ build }: { build: BuildState }) {
                     // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
                     key={i}
                     title={t.details}
-                    className={`${chip} ${t.ok ? "border-emerald-300 text-emerald-800" : "border-red-300 text-red-800"}`}
+                    className={`${chip} ${t.ok ? "border-success text-success" : "border-danger text-danger"}`}
                   >
                     {t.ok ? "Solvable" : "Test failed"}
                   </span>
                 ))}
               {isChecks && build.canonPassed && (
-                <span className={`${chip} border-emerald-300 text-emerald-800`}>Canon OK</span>
+                <span className={`${chip} border-success text-success`}>Canon OK</span>
               )}
               {isChecks &&
                 build.issues.map((issue) => (
@@ -235,8 +233,8 @@ function StageList({ build }: { build: BuildState }) {
                     title={issue.message}
                     className={`${chip} ${
                       issue.severity === "error"
-                        ? "border-red-300 text-red-800"
-                        : "border-amber-300 text-amber-800"
+                        ? "border-danger text-danger"
+                        : "border-warning text-warning"
                     } ${issue.resolved ? "line-through opacity-60" : ""}`}
                   >
                     {issue.message}
@@ -252,7 +250,7 @@ function StageList({ build }: { build: BuildState }) {
                     // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
                     key={i}
                     title={r.reason}
-                    className={`${chip} border-amber-300 text-amber-800`}
+                    className={`${chip} border-warning text-warning`}
                   >
                     Repairing: {r.reason}
                   </span>
@@ -266,6 +264,7 @@ function StageList({ build }: { build: BuildState }) {
 }
 
 export function Studio() {
+  const toast = useToast();
   const [claude, setClaude] = useState<ClaudeStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -345,59 +344,66 @@ export function Studio() {
   const statusLabel = statusFailed
     ? "Claude Code status unavailable"
     : (claude?.label ?? "Checking Claude Code...");
+  const statusState =
+    statusFailed || claude?.available === false ? "error" : claude ? "clear" : "standby";
   const phase = build.phase;
   const inProgress = phase === "starting" || phase === "awaiting-answers" || phase === "building";
-  const canBuild = claude?.available === true && prompt.trim().length > 0;
+  const ready = claude?.available === true;
   const errorText =
     startError ??
     (phase === "failed" && build.failReason ? describeFailReason(build.failReason) : null);
+  const wide = phase === "completed" || phase === "building" || phase === "failed";
 
   return (
-    <main className="mx-auto max-w-3xl space-y-5 p-6 text-neutral-900">
-      <header className="flex items-baseline justify-between gap-4">
-        <h1 className="text-lg font-semibold">Character Engine</h1>
-        <span data-testid="status" className="text-sm text-neutral-600">
-          {statusLabel}
-        </span>
-      </header>
+    <main
+      className={`mx-auto space-y-8 px-6 py-10 text-text ${wide ? "max-w-4xl" : "max-w-[640px]"}`}
+    >
+      {phase === "idle" && (
+        <header className="space-y-3">
+
+          <p className="m-0 font-text text-read text-muted">
+
+            scene.
+          </p>
+        </header>
+      )}
 
       {errorText && (
         <div
           role="alert"
           data-testid="error"
-          className="flex items-center justify-between gap-3 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-surface-raised p-5 shadow-1"
         >
-          <div className="space-y-1">
-            <p>{errorText}</p>
-            {phase === "failed" && !startError && build.failDetail && (
-              <p data-testid="error-detail" className="break-words text-xs">
-                {build.failDetail}
-              </p>
-            )}
-            {phase === "failed" && !startError && build.resetsAt !== null && (
-              <p data-testid="error-resets" className="text-xs">
-                Resets at {formatResetTime(build.resetsAt)}
-              </p>
-            )}
+          <div className="flex min-w-0 flex-1 gap-3">
+            <span className="mt-1.5">
+              <CueLight state="error" decorative />
+            </span>
+            <div className="min-w-0 space-y-1.5">
+              <p className="m-0 font-text text-read text-text">{errorText}</p>
+              {phase === "failed" && !startError && build.failDetail && (
+                <p data-testid="error-detail" className="m-0 break-words text-ui-sm text-muted">
+                  {build.failDetail}
+                </p>
+              )}
+              {phase === "failed" && !startError && build.resetsAt !== null && (
+                <p data-testid="error-resets" className="m-0 text-ui-sm text-muted">
+                  Resets at {formatResetTime(build.resetsAt)}
+                </p>
+              )}
+            </div>
           </div>
           {phase === "failed" && (
             <div className="flex shrink-0 gap-2">
-              <button
-                type="button"
-                onClick={newGame}
-                className="rounded border border-red-400 px-3 py-1 text-sm"
-              >
+              <Button variant="primary" onClick={newGame}>
                 Try again
-              </button>
+              </Button>
               {games.length > 0 && (
-                <button
-                  type="button"
+                <Button
                   data-testid="play-saved"
                   onClick={() => games[0] && void openGame(games[0])}
-                  className="rounded border border-red-400 px-3 py-1 text-sm"
                 >
                   Play a saved game
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -405,46 +411,44 @@ export function Studio() {
       )}
 
       {phase === "idle" && (
-        <section className="space-y-2">
-          <textarea
-            data-testid="prompt"
-            aria-label="Describe your game"
-            rows={4}
-            maxLength={MAX_PROMPT}
-            placeholder="Describe the game you want to build"
-            className="w-full resize-y rounded border border-neutral-300 p-2 text-sm"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-          />
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="build"
-              disabled={!canBuild}
-              onClick={startBuild}
-              className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
-            >
-              Build
-            </button>
+        <section className="space-y-3">
+          <div data-testid="prompt-box">
+            <PromptInput
+              value={prompt}
+              onChange={setPrompt}
+              onSubmit={() => void startBuild()}
+              maxLength={MAX_PROMPT}
+              disabled={!ready}
+
+              submitLabel="Continue"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="inline-flex items-center gap-2 text-ui-sm text-muted">
+              <CueLight state={statusState} decorative />
+              <span data-testid="status">{statusLabel}</span>
+            </span>
             {devFixture && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => dispatch({ kind: "play", blueprint: devFixture })}
-                className="text-xs text-neutral-500 underline"
               >
                 Preview sample game (dev)
-              </button>
+              </Button>
             )}
-            <span className="ml-auto text-xs text-neutral-500">
-              {prompt.length}/{MAX_PROMPT}
-            </span>
           </div>
         </section>
       )}
 
       {phase === "idle" && games.length > 0 && <GameList games={games} onOpen={openGame} />}
 
-      {phase === "starting" && <p className="text-sm text-neutral-600">Starting the build...</p>}
+      {phase === "starting" && (
+        <p className="m-0 flex items-center gap-2.5 font-text text-read text-muted">
+          <CueLight state="go" decorative />
+          Starting the build...
+        </p>
+      )}
 
       {phase === "awaiting-answers" && (
         <Questions questions={build.questions} disabled={submitting} onSubmit={submit} />
@@ -457,36 +461,32 @@ export function Studio() {
       )}
 
       {inProgress && (
-        <button
-          type="button"
+        <Button
           data-testid="cancel"
           disabled={!build.buildId}
           onClick={() => build.buildId && void window.ce.cancelBuild(build.buildId)}
-          className="rounded border border-neutral-400 px-3 py-1.5 text-sm disabled:opacity-40"
         >
           Cancel
-        </button>
+        </Button>
       )}
 
       {phase === "completed" && build.blueprint && (
-        <section className="space-y-3">
+        <section className="space-y-4">
           <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 data-testid="play-title" className="text-xl font-semibold">
+            <div className="min-w-0 space-y-1">
+              <h2 data-testid="play-title" className="m-0 font-text text-heading text-text">
                 {build.blueprint.meta.title}
               </h2>
-              <p className="text-sm text-neutral-600">{build.blueprint.meta.logline}</p>
+              <p className="m-0 font-text text-read text-muted">{build.blueprint.meta.logline}</p>
             </div>
-            <button
-              type="button"
-              data-testid="new-game"
-              onClick={newGame}
-              className="shrink-0 rounded border border-neutral-400 px-3 py-1.5 text-sm"
-            >
+            <Button data-testid="new-game" onClick={newGame}>
               New game
-            </button>
+            </Button>
           </div>
-          <PlayerFrame blueprint={build.blueprint} />
+          <PlayerFrame
+            blueprint={build.blueprint}
+            onClueGained={(clue) => toast.show({ variant: "success", message: clue.text })}
+          />
         </section>
       )}
     </main>

@@ -52,8 +52,8 @@ const happy = { CE_CLAUDE_PATH: fakeClaude, FAKE_CLAUDE_FIXTURE_DIR: stageFixtur
 
 async function startBuild(page: Page, prompt: string) {
   await expect(page.getByTestId("status")).toContainText("2.1.330");
-  await page.getByTestId("prompt").fill(prompt);
-  await page.getByTestId("build").click();
+  await page.getByLabel("Describe your game").fill(prompt);
+  await page.getByRole("button", { name: "Continue" }).click();
 }
 
 const isAlive = (pid: number) => {
@@ -158,8 +158,7 @@ test("cancel during a slow stage reports Cancelled and leaves no claude processe
 test("missing Claude Code disables Build", async () => {
   const { page } = await launch({ CE_CLAUDE_PATH: path.join(fixtures, "does-not-exist.mjs") });
   await expect(page.getByTestId("status")).toContainText("not found");
-  await page.getByTestId("prompt").fill("anything");
-  await expect(page.getByTestId("build")).toBeDisabled();
+  await expect(page.getByLabel("Describe your game")).toBeDisabled();
 });
 
 test("world explorer lists the cast and shows a source quote", async () => {
