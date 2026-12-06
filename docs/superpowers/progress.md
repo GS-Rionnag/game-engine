@@ -76,21 +76,26 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | A3b | Synthetic mystery dataset fixture | Haiku / medium | worktree | — | done 9ef51bd |
 | A3c | `createWorldView` helper | Sonnet / medium | worktree | — | done e658384 |
 | A3d/e/f | Director+Lorekeeper / Designer / Writer dataset path (strangler: `dataset?` input, legacy untouched) | Sonnet / high | worktree ×3 | a, c | done 6b3a64a, 04f2773, 2492e5e |
-| A3g, A3i | Engine helpers on slugs / dataset IPC in main | Sonnet / medium | worktree ×2 | a, c | dispatched |
+| A3g, A3i | Engine helpers on slugs / dataset IPC in main | Sonnet / medium | worktree ×2 | a, c | done d9383ae, 436f696 |
+| A3h | run-build dataset path (strangler) + cache usage wiring | Sonnet / high | worktree | d–g | dispatched |
+| A3x | `--no-session-persistence` in default args | Haiku / medium | worktree | B0c | dispatched |
+| A3d2 | Lorekeeper full compact roster | Sonnet / medium | worktree | A3d | dispatched |
 | A3h, A3j–q | see `work-orders/2026-12-06-m11-a3-split.md` | | | | waiting |
 | B1a | Orchestrator contracts (`orchestrator.ts`) | Sonnet / medium | worktree | A2 | done 497156c |
 | B1b | Critic + playtest contracts (`critics.ts`) | Sonnet / medium | worktree | B1a | done 5958259 |
 | B1d1 | crewSize/criticPanel settings, `ce:send-message`, shared Question | Sonnet / medium | worktree | B1a | done 6d06b03 |
-| B1c | §4.9 events + cache fields on `usage.updated` | Sonnet / medium | worktree | B1b, QW | dispatched |
-| B1d2 | HostCommand `message` + settings store accepts crewSize/criticPanel | Sonnet / medium | worktree | B1d1 | dispatched |
+| B1c | §4.9 events + cache fields on `usage.updated` | Sonnet / medium | worktree | B1b, QW | done a9269a7 (`bot.spawned.botType`) |
+| B1d2 | HostCommand `message` + settings store accepts crewSize/criticPanel | Sonnet / medium | worktree | B1d1 | done c7d0307 |
 | D1a | `<TypeOn>` + `useSpringAutoScroll` + ↓ latest pill | Sonnet / high | worktree | C1 pick | dispatched |
-| D1c | Event playout buffer (pure) | Sonnet / medium | worktree | — | dispatched |
-| D1b | Note/plane flight, hatch/retire/fall/iris transitions | Sonnet / high | worktree | D1a | waiting |
+| D1c | Event playout buffer (pure) | Sonnet / medium | worktree | — | done 0cd7cc2 |
+| D1b | Note/plane flight, hatch/retire/fall/iris transitions (Style B look) | Sonnet / high | worktree | — | dispatched |
 | 10.0 | Spike: headless `claude auth login` | Opus / high | main (note) | — | done 8b7c24f (headless works) |
 | 10.1a | Account contracts (`accounts.ts`, Settings, StartBuildRequest, IPC names) | Sonnet / medium | worktree | — | done ae22752 |
 | 10.1b | HostCommand/HostMessage account commands | Sonnet / medium | worktree | 10.1a | done 97ec467 |
-| 10.2a | Per-account ClaudeProvider + `mergeAccountEnv` | Sonnet / high | worktree | QW | dispatched |
-| 10.2b | authStatus / signIn / signOut + fake CLI auth | Sonnet / high | worktree | 10.2a | waiting |
+| 10.2a | Per-account ClaudeProvider + `mergeAccountEnv` | Sonnet / high | worktree | QW | done 93c1929 |
+| 10.2b | authStatus / signIn / signOut + fake CLI auth | Sonnet / high | worktree | 10.2a | dispatched |
+| 10.3a | Secrets store over safeStorage | Opus / high | worktree | — | dispatched |
+| B2 plan | B2 interfaces + split (read-only) | Opus / high | read-only | B1 | dispatched |
 
 - 2026-12-06: execution session started; baseline `npm run check` green on 8d6990c (890 tests). `~/.claude_work`
   `.claude.json` + `.credentials.json` backed up to the session scratchpad before B0 (no `settings.json` exists there).
@@ -101,3 +106,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   (since 93cb0c1). Re-vet shadcn and fix the hash in a housekeeping order.
 - Second wave landed: A2-fix, A3d/e/f (strangler dataset paths), QW (stable cwd), B0c, B1a, B1b, B1d1, C1. Owner picked
   bot style **B · Ink & wash** (Phase D builds it). Check 1101 tests; e2e 10/10; storybook 111/111.
+- Rule learned: the app takes a single-instance lock, so two `npm run e2e`/`dev:hidden` runs anywhere on the machine
+  (any worktree) make each other's launches exit ("Target page, context or browser has been closed"). Workers don't run
+  e2e; the orchestrator runs it alone after each merge.
+- WO10.3 note: `mergeAccountEnv` drops `CLAUDE_CONFIG_DIR` when no `configDir` is given, so main's `resolveAccountEnv`
+  must resolve "inherit" itself (account `configDir` ?? the app's non-empty `CLAUDE_CONFIG_DIR`) and always send it.
