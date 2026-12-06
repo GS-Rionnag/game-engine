@@ -180,6 +180,11 @@ export interface WriteRec {
   version: number;
   created: boolean;
   deleted: boolean;
+  /** The new version's hash (a write). A delete has none. */
+  hash?: string;
+  /** The live hash this write replaced (a write), or the one a delete removed. None for a first write, a write
+   *  after a delete, or a replay of the same version: Peek then has no earlier version to compare with. */
+  prevHash?: string;
 }
 
 /** The file a bot has open now (ephemeral: gone when its order ends or it leaves). */
@@ -567,8 +572,10 @@ function writeFile(
   e: Extract<EngineEvent, { type: "file.written" }>,
 ): StudioState {
   const key = foldKey(e.path);
+  const known = st.files[key];
   // An older version arriving late never replaces a newer one.
-  if (e.version < (st.files[key]?.version ?? 0)) return st;
+  if (e.version < (known?.version ?? 0)) return st;
+  const prevHash = known && !known.deleted && known.version < e.version ? known.hash : undefined;
   const rec: FileRec = {
     path: e.path,
     by: e.by,
@@ -586,6 +593,8 @@ function writeFile(
     version: e.version,
     created: e.created,
     deleted: false,
+    hash: e.hash,
+    ...(prevHash ? { prevHash } : {}),
     ...(e.botId ? { botId: e.botId } : {}),
   };
   return {
@@ -611,6 +620,7 @@ function deleteFile(
     version: e.version,
     created: false,
     deleted: true,
+    ...(known && !known.deleted ? { prevHash: known.hash } : {}),
     ...(e.botId ? { botId: e.botId } : {}),
   };
   const recentWrites = appendCapped(st.recentWrites, pulse, STUDIO_CAPS.recentWrites);

@@ -780,6 +780,42 @@ describe("burrow reducer: studio files", () => {
     expect(s.studio.recentWrites.map((w) => [w.path, w.deleted])).toEqual([["src/ghost.ts", true]]);
   });
 
+  it("records the new hash and the previous live hash on each write pulse", () => {
+    const s = run([
+      written("src/a.ts", { version: 1, hash: H("a") }),
+      written("src/A.ts", { version: 2, hash: H("b"), created: false }),
+      written("src/a.ts", { version: 3, hash: H("c"), created: false }),
+    ]);
+    const pulses = s.studio.recentWrites.map((w) => [w.hash, w.prevHash]);
+    expect(pulses).toEqual([
+      [H("a"), undefined],
+      [H("b"), H("a")],
+      [H("c"), H("b")],
+    ]);
+  });
+
+  it("has no prevHash for a write after a delete, and a delete records what it removed", () => {
+    const s = run([
+      written("src/a.ts", { version: 1, hash: H("a") }),
+      deleted("src/a.ts", { version: 2 }),
+      written("src/a.ts", { version: 3, hash: H("d") }),
+    ]);
+    const [w1, del, w3] = s.studio.recentWrites;
+    expect(del).toMatchObject({ deleted: true, prevHash: H("a") });
+    expect(del?.hash).toBeUndefined();
+    expect(w1?.prevHash).toBeUndefined();
+    expect(w3).toMatchObject({ hash: H("d") });
+    expect(w3?.prevHash).toBeUndefined();
+  });
+
+  it("a replayed write of the same version does not name itself as its predecessor", () => {
+    const s = run([
+      written("src/a.ts", { version: 1, hash: H("a") }),
+      written("src/a.ts", { version: 1, hash: H("a") }),
+    ]);
+    expect(s.studio.recentWrites.at(-1)?.prevHash).toBeUndefined();
+  });
+
   it("keeps a ring of the last 50 writes, oldest dropped", () => {
     const events = Array.from({ length: 60 }, (_, i) => written(`src/f${i}.ts`));
     const s = run(events);

@@ -1,7 +1,8 @@
 /* <PeekPanel>: the per-bot side sheet of the Burrow (spec section 6, "Peek panel"; live content 4.7). Prop-driven:
    the parent (D6) feeds it from the order.* events. It shows one bot: the bot itself and its order state, the task
    note, the lore cards it used, its typed live output (provisional until the order completes, then reconciled),
-   a result / no-op / stale / failure notice, and, for the Tinker, the patch as a structured diff. Actions are Stop
+   a result / no-op / stale / failure notice, and, for the Tinker, the patch as a structured diff (for a studio build's
+   file write, the file as a line diff, its text fetched through the injected `loadText`). Actions are Stop
    (inline confirm), Redo with note (inline textarea) and Ask (inline input; the Director gets it as a customer message
    tagged with this bot). Lay it over a positioned ancestor: the sheet docks to its right edge, at most 30 % wide, so
    the board's critical area stays clear.
@@ -32,6 +33,7 @@ import { Bot } from "../bots/Bot";
 import type { BotState } from "../bots/bot-look";
 import type { DrawerCard } from "../drawer/drawer-model";
 import { DrawerStyles, IndexCard } from "../drawer/IndexCard";
+import { FileDiffView, type LoadFileText, type PeekFileWrite } from "./FileDiff";
 import { PatchDiffView } from "./PatchDiff";
 import type { PatchDiff } from "./patch-diff";
 
@@ -74,6 +76,10 @@ export interface PeekPanelProps {
   loreCards: readonly DrawerCard[];
   /** The Tinker's patch. */
   diff?: PatchDiff;
+  /** A studio build's file write to show as a line diff (the mystery path leaves it unset). Needs `loadText`. */
+  file?: PeekFileWrite;
+  /** Fetches a file's text at a hash (Phase U: `readProjectFile`). Without it `file` is not shown. */
+  loadText?: LoadFileText;
   /** Show the sheet. False plays the exit; the parent unmounts nothing. Default true. */
   open?: boolean;
   /** Where focus goes when the sheet closes. Default: the element focused when it opened. */
@@ -275,27 +281,33 @@ function PeekBody({
   output,
   loreCards,
   diff,
-}: Pick<PeekPanelProps, "bot" | "order" | "output" | "loreCards" | "diff">) {
+  file,
+  loadText,
+}: Pick<PeekPanelProps, "bot" | "order" | "output" | "loreCards" | "diff" | "file" | "loadText">) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const groups = groupOutput(output);
   const active = order === undefined || isActive(order.state);
   const streaming = groups.some((g) => g.provisional) || (order !== undefined && active);
   const total = groups.reduce((n, g) => n + g.text.length, 0);
   const { atBottom, scrollToLatest } = useSpringAutoScroll(scrollRef, {
-    deps: [groups.length, total, order?.state, diff?.rows.length, order?.stale],
+    deps: [groups.length, total, order?.state, diff?.rows.length, order?.stale, file?.hash],
   });
 
   // A finished order opens at the top (task, lore, then what it wrote); a live one follows the stream.
   const liveAtOpen = useRef(streaming);
-  // (A passive effect on purpose: the hook attaches its scroll listener in one, and this must run after it.)
-  useEffect(() => {
+  const openAtTop = () => {
     const el = scrollRef.current;
     if (!el || liveAtOpen.current) return;
     el.scrollTop = 0;
-    // The hook jumped to the bottom on mount and we jump back, so the browser may send no scroll event at all:
-    // tell the hook the reader is at the top, or it follows the first content growth back down.
+    // A spring the hook already started toward the bottom would read our jump as its own write (its first frames sit
+    // within a pixel of the top) and keep going. An upward wheel is the hook's "the reader took over": it stops the
+    // spring and forgets its last write. Then the scroll event tells it where the reader is (the top, not following),
+    // since the browser may send none for a jump back to where it already was.
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));
     el.dispatchEvent(new Event("scroll"));
-  }, []);
+  };
+  // (A passive effect on purpose: the hook attaches its scroll listener in one, and this must run after it.)
+  useEffect(openAtTop, []);
 
   const waiting = order?.state === "queued" || order?.state === "admitted";
   const empty =
@@ -411,8 +423,9 @@ function PeekBody({
 
         {order && <Notices order={order} />}
         {diff && <PatchDiffView diff={diff} />}
+        {file && loadText && <FileDiffView file={file} loadText={loadText} onSettled={openAtTop} />}
       </div>
-      <LatestPill visible={!atBottom} onClick={scrollToLatest} />
+      <LatestPill visible={!atBottom && streaming} onClick={scrollToLatest} />
     </div>
   );
 }
@@ -797,6 +810,8 @@ function PeekSheet(props: Omit<PeekPanelProps, "open">) {
         output={props.output}
         loreCards={props.loreCards}
         diff={props.diff}
+        file={props.file}
+        loadText={props.loadText}
       />
       <Actions
         key={`${bot.id}:actions`}
