@@ -212,7 +212,9 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | X-5 @ce/player deleted; AGENTS.md + depcruise updated (review: accept, Sonnet) | done 7038947 — check 1958; e2e 5/5 |
 | WO10.4a Settings shell (review: REJECT — section list mixed nav/tab keyboard patterns) | fix sent back to the implementer (option A: nav list, every section tabbable, arrows extra) |
 | S3b · Phase N contracts design doc (Opus) · WO10.4a-fix | running |
-| X-6 contracts · X-7 WorldPack | queued (X-6 brief ready) |
+| X-6 contracts (review: reject — lost default-in-options refine → fixed → accept) | done 6f4893a — check 1916; e2e 5/5 |
+| X-7 WorldPack retirement | running |
+| Phase N contracts design (Opus) | review: ACCEPT WITH CHANGES (Opus xhigh) → rev. 2 queued for a writer slot |
 | Phase X deletion inventory (read-only, Sonnet) | running |
 | 0b host wiring, rest: 0b-2a (after X-1; supersede rule added from the 0b-1 review) engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
 - Note (0a review): `kill9.test.ts` still cites a removed `SPAWN_TOLERANCE_MS` and a symmetric ±2 s helper window; harmless (stricter), tidy with the next engine-test order.
@@ -241,3 +243,10 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - X-6 review note for Phase N: `DirectorTurn.ask` allows 1+ questions (orchestrator.ts ~L148) but
   `build.awaiting-answers` requires 3–5 — a Director asking 1–2 questions would fail host-protocol validation. Phase N's
   question-round contracts must reconcile them.
+- Phase N decisions (orchestrator, from the design review): atomic per-order writes (staged, committed in
+  `order.complete`); case-folded path keys; nothing a bot writes can influence `src/ce/**`; proof hardened (no-input
+  control, fuzz wins, engine-picked seed, full-state hash); no "you decide" on the engine; canon includes run-time
+  captured text; gates keyed by input hashes. **No cap ever fails a build**: soft cost cap = Director notice; hard cost cap,
+  MAX_ORDERS, MAX_DIRECTOR_TURNS pause the crew with a needs-you card (continue / raise / stop). Brief edits approve only via
+  "Approve with edits". Split keeps check green per order (additive contracts → engine beside slots → studio default →
+  delete slots).
