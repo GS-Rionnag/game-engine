@@ -111,3 +111,21 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   e2e; the orchestrator runs it alone after each merge.
 - WO10.3 note: `mergeAccountEnv` drops `CLAUDE_CONFIG_DIR` when no `configDir` is given, so main's `resolveAccountEnv`
   must resolve "inherit" itself (account `configDir` ?? the app's non-empty `CLAUDE_CONFIG_DIR`) and always send it.
+
+### Wave log (cont.)
+| WO | Status |
+|---|---|
+| A3h run-build dataset path + CLI `--dataset` | done 57a31bc |
+| A3j host dataset path behind `CE_DATASET_PIPELINE=1` (default off until A3p flips it with regenerated fixtures) | done b2f6f82 |
+| A3x / A3d2 `--no-session-persistence` pinned / Lorekeeper full roster | done 45a4b66, a934a42 |
+| 10.2b auth status / sign-in / sign-out | done d507eb2 |
+| 10.3a secrets store / 10.3b account discovery | done 4213767, 849b29e |
+| D1a TypeOn + auto-scroll / D1b flights + transitions | done dabc134, 1503d14 |
+| B2 split doc (frozen interfaces) | a7f888e |
+| B2-0 types/constants/helpers + pure-layer rule | done 30f3b73 |
+| B2a1 order machine + slots / B2a3 journal | done 806f4c4 |
+| B2b2 ledger / B2d1 scheduler | done b01647c |
+| B2c0 provider hooks / fake-CLI temp-dir guard | done 577086e, 4e21c4f |
+| D2b crowd sim | applied, gating with D2a/D3a |
+| Running: D2a Bot, D3a Director chat, B2a2 workbench, B2b1 validate, B2d2 quota+cost, B2c2 PID ledger+memo, B2c1 retry+watchdog, B2d1-fix `crew` wait reason | dispatched |
+- Check now 1601 tests; e2e 10/10 after every merge.
