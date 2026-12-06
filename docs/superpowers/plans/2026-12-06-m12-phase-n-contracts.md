@@ -508,3 +508,16 @@ finding the user may waive after one fix attempt.
   complete with neither report nor noop — require one. **B8:** a stale run's `memoKey` stays on the re-run order.
   **Phase P:** until A4, credits paths are bot-writable; an artist's `assets/**` lease makes a credits engine write throw —
   the emitter waits and retries.
+- **B8 review (accept; consult perf fixed in B8-fix) → B10 / B2:** `engine-loop.ts` ~L414 switches to
+  `completionMemoKey`; `state.ts` must stop carrying a stale run's memoKey through `order.rerun`; the memo `inputSlice`
+  must include read versions (else a replayed hit re-runs on stale reads until it escalates); resume's replay ignores
+  `files.engine` writes (e.g. lore re-rendered after an archivist re-run) — B10 decides; ledger `keys` option must be
+  passed (stale lines by input key).
+- **W4 (blob store) → W5:** temp files are `.tmp-*` in the shard folder (gc cleans them, not a `tmp/` sweep on open);
+  one store per game; run gc only when no orders are running (put-return → journal record is unprotected).
+- **B2 review (reject → B2-fix: host-only studio answers + import, import refuses engine-owned paths, `untouched`
+  covers all records, `roundsAtApproval` so user edits persist, no propose while a round is open) → B4 / B7b / B10:**
+  B4 enforces "only Archivist orders before the first approval" and "a pending revision blocks maker orders" in the
+  REDUCER too (engine-origin orders bypass validate); in a remix the Director re-asks parent art/sound sources no longer
+  available and slugs missing from the current world. B7b's fallback never proposes with stale answers. B10 passes
+  `origin` on live reduces and journals answers / import / approve as `host`.
