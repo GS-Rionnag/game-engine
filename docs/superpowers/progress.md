@@ -259,3 +259,6 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   physics numbers. Phase Q carry-forwards: tools game_sequence / game_rewind (prefix replay, 2–4 ms) / game_report;
   strict in-order execution; checkpoint hash after a frame's inputs apply (excludes the future queue); after a rewind,
   report state with keys already released.
+- K2 finding: three.js r187 `llms-full.txt` is ~7.4k lines of TSL reference + an index of ~880 doc URLs — NO core-class
+  docs (scene, camera, materials, loaders). Queued K2b: adapt `CloudAI-X/threejs-skills` (MIT, R3 §2 S7, pin
+  0e181866…, targets r186 → annotate for r187; strip `npx @gltf-transform/cli`) for core-API coverage, same vetting.
