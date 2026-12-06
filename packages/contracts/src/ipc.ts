@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AccountId, ClaudeAccount } from "./accounts";
 import { Blueprint } from "./blueprint";
 import { DatasetWorld } from "./dataset";
+import { BotId, CrewSize, CriticPanel } from "./orchestrator";
 import { ProviderId, ProviderStatus } from "./provider";
 import { WorldPack } from "./world";
 
@@ -29,6 +30,7 @@ export const IpcChannels = {
   accountsSignOut: "ce:accounts:sign-out",
   accountsPickDir: "ce:accounts:pick-dir",
   accountsRescan: "ce:accounts:rescan",
+  sendMessage: "ce:send-message",
 } as const;
 
 export const StartBuildRequest = z.object({
@@ -116,6 +118,10 @@ export const Settings = z.object({
   /** Additive: older files have no accounts. */
   accounts: z.array(ClaudeAccount).default([]),
   defaultAccountId: AccountId.optional(),
+  /** Additive: the single source of truth for crew size. */
+  crewSize: CrewSize.default("medium"),
+  /** Additive: older files read as the full critic panel. */
+  criticPanel: CriticPanel.default("full"),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -124,3 +130,11 @@ export type GetDatasetRequest = z.infer<typeof GetDatasetRequest>;
 
 export const GetDatasetResponse = z.object({ world: DatasetWorld });
 export type GetDatasetResponse = z.infer<typeof GetDatasetResponse>;
+
+/** A customer chat message; `botId` tags the bot when sent from the peek panel "Ask". */
+export const SendMessageRequest = z.strictObject({
+  buildId: z.string().min(1).max(64),
+  text: z.string().trim().min(1).max(2000),
+  botId: BotId.optional(),
+});
+export type SendMessageRequest = z.infer<typeof SendMessageRequest>;

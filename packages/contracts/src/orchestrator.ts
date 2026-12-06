@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DatasetSlug } from "./dataset";
+import { Question } from "./stages";
 
 export const BotType = z
   .enum([
@@ -90,22 +91,10 @@ export const MessageKind = z.enum([
 ]);
 export type MessageKind = z.infer<typeof MessageKind>;
 
-// Local copy of the Question shape in stages.ts (not exported there; this work order may not edit it).
-const DirectorQuestion = z
-  .object({
-    id: z.string().max(64).describe("Short stable id, e.g. tone."),
-    text: z.string().max(300).describe("The question as shown to the player, one sentence."),
-    options: z
-      .array(z.string().max(120))
-      .min(2)
-      .max(4)
-      .describe("2-4 short, mutually exclusive answers."),
-    default: z
-      .string()
-      .max(120)
-      .describe("The recommended answer; must be exactly one of options."),
-  })
-  .refine((q) => q.options.includes(q.default), { message: "default must be one of the options" });
+// The stages' Question shape, plus the same default-in-options check DirectorOutput applies.
+const DirectorQuestion = Question.refine((q) => q.options.includes(q.default), {
+  message: "default must be one of the options",
+});
 
 export const OrderSpec = z.strictObject({
   id: OrderId,

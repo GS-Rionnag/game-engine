@@ -9,6 +9,7 @@ import {
   GetWorldResponse,
   IpcChannels,
   ListGamesResponse,
+  SendMessageRequest,
   Settings,
   StartBuildRequest,
   StartBuildResponse,
@@ -157,5 +158,38 @@ describe("ipc dataset channel", () => {
   });
   it("GetDatasetResponse requires a world", () => {
     expect(GetDatasetResponse.safeParse({}).success).toBe(false);
+  });
+  it("Settings: an old file parses with crew size medium and critic panel full", () => {
+    const s = Settings.parse({ theme: "dark", motion: "full" });
+    expect(s.crewSize).toBe("medium");
+    expect(s.criticPanel).toBe("full");
+    expect(Settings.safeParse({ theme: "dark", crewSize: "huge" }).success).toBe(false);
+    expect(Settings.safeParse({ theme: "dark", criticPanel: "some" }).success).toBe(false);
+    expect(
+      Settings.parse({ theme: "dark", crewSize: "large", criticPanel: "quick" }),
+    ).toMatchObject({
+      crewSize: "large",
+      criticPanel: "quick",
+    });
+  });
+  it("SendMessageRequest trims and bounds text, validates botId", () => {
+    expect(IpcChannels.sendMessage).toBe("ce:send-message");
+    expect(new Set(Object.values(IpcChannels)).size).toBe(Object.values(IpcChannels).length);
+    expect(SendMessageRequest.parse({ buildId: "b", text: "  hi  " })).toEqual({
+      buildId: "b",
+      text: "hi",
+    });
+    expect(SendMessageRequest.parse({ buildId: "b", text: "hi", botId: "scribe-1" }).botId).toBe(
+      "scribe-1",
+    );
+    expect(SendMessageRequest.safeParse({ buildId: "b", text: "   " }).success).toBe(false);
+    expect(SendMessageRequest.safeParse({ buildId: "b", text: "a".repeat(2001) }).success).toBe(
+      false,
+    );
+    expect(SendMessageRequest.safeParse({ buildId: "", text: "x" }).success).toBe(false);
+    expect(
+      SendMessageRequest.safeParse({ buildId: "b", text: "x", botId: "Bad Bot!" }).success,
+    ).toBe(false);
+    expect(SendMessageRequest.safeParse({ buildId: "b", text: "x", extra: 1 }).success).toBe(false);
   });
 });

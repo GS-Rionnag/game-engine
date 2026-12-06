@@ -9,7 +9,13 @@ const tmp = () => mkdtemp(path.join(os.tmpdir(), "ce-settings-"));
 describe("settings store", () => {
   it("defaults to the system theme when no file exists", async () => {
     const store = createSettingsStore(path.join(await tmp(), "settings.json"));
-    expect(await store.get()).toEqual({ theme: "system", motion: "system", accounts: [] });
+    expect(await store.get()).toEqual({
+      theme: "system",
+      motion: "system",
+      accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
+    });
   });
   it("persists, validates, and leaves no temp files", async () => {
     const dir = await tmp();
@@ -19,16 +25,22 @@ describe("settings store", () => {
       theme: "dark",
       motion: "system",
       accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
     });
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
       theme: "dark",
       motion: "system",
       accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
     });
     expect(await createSettingsStore(file).get()).toEqual({
       theme: "dark",
       motion: "system",
       accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
     });
     expect(await readdir(dir)).toEqual(["settings.json"]);
   });
@@ -37,22 +49,38 @@ describe("settings store", () => {
     await store.set({ theme: "light" });
     await expect(store.set({ theme: "purple" })).rejects.toThrow();
     await expect(store.set(null)).rejects.toThrow();
-    expect(await store.get()).toEqual({ theme: "light", motion: "system", accounts: [] });
+    expect(await store.get()).toEqual({
+      theme: "light",
+      motion: "system",
+      accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
+    });
   });
   it("updates one field and keeps the other; an old file without motion reads as system", async () => {
     const file = path.join(await tmp(), "settings.json");
     await writeFile(file, JSON.stringify({ theme: "dark" }));
     const store = createSettingsStore(file);
-    expect(await store.get()).toEqual({ theme: "dark", motion: "system", accounts: [] });
+    expect(await store.get()).toEqual({
+      theme: "dark",
+      motion: "system",
+      accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
+    });
     expect(await store.set({ motion: "full" })).toEqual({
       theme: "dark",
       motion: "full",
       accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
     });
     expect(await store.set({ theme: "light" })).toEqual({
       theme: "light",
       motion: "full",
       accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
     });
     await expect(store.set({ motion: "slow" })).rejects.toThrow();
   });
@@ -63,6 +91,8 @@ describe("settings store", () => {
       theme: "system",
       motion: "system",
       accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
     });
   });
   it("notifies subscribers on change", async () => {
@@ -75,6 +105,12 @@ describe("settings store", () => {
   it("serialises overlapping writes so the last call wins", async () => {
     const store = createSettingsStore(path.join(await tmp(), "settings.json"));
     await Promise.all([store.set({ theme: "dark" }), store.set({ theme: "light" })]);
-    expect(await store.get()).toEqual({ theme: "light", motion: "system", accounts: [] });
+    expect(await store.get()).toEqual({
+      theme: "light",
+      motion: "system",
+      accounts: [],
+      crewSize: "medium",
+      criticPanel: "full",
+    });
   });
 });
