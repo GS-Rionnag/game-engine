@@ -6,6 +6,7 @@ import { MERGE_RULES } from "../../src/burrow/workbench";
 import { toCliJsonSchema } from "../../src/providers/claude/schema";
 import {
   type BotEntry,
+  CATALOGUE_SCHEMAS,
   type Catalogue,
   CatalogueEntry,
   entryOf,
@@ -215,6 +216,11 @@ describe("bot catalogue", () => {
       archivist: "haiku",
       inspector: "haiku",
       tuner: "haiku",
+      designer: "sonnet",
+      coder: "sonnet",
+      sound: "sonnet",
+      builder: "sonnet",
+      tester: "sonnet",
     } as const;
     for (const type of SHIPPED_ROLES) {
       const e = cat[type];
@@ -223,7 +229,7 @@ describe("bot catalogue", () => {
         resolveRun(e),
         ...Object.keys(e.variants ?? {}).map((v) => resolveRun(e, v)),
       ]) {
-        expect(NAMES).toContain(run.schema);
+        expect(Object.keys(CATALOGUE_SCHEMAS)).toContain(run.schema);
         expect(run.maxTurns).toBeGreaterThanOrEqual(3);
       }
     }
@@ -242,6 +248,11 @@ describe("bot catalogue", () => {
       tuner: undefined,
       inspector: "inspector",
       critic: "critic",
+      designer: undefined,
+      coder: undefined,
+      sound: undefined,
+      builder: undefined,
+      tester: undefined,
     });
     for (const t of SHIPPED_ROLES) {
       expect(cat[t].tools).toBe(cat[t].plugin === undefined ? "" : "Skill,Read");
@@ -261,6 +272,8 @@ describe("bot catalogue", () => {
     const cat = loadAll();
     for (const t of SHIPPED_ROLES) {
       if (t === "director") expect(cat[t].writes).toEqual([]);
+      else if (!Object.hasOwn(WRITE_SLOTS, t))
+        continue; // studio-only roles list path globs (studio-catalogue.test.ts)
       else expect([...cat[t].writes]).toEqual([...(WRITE_SLOTS[t] ?? [])]);
     }
   });
@@ -649,7 +662,7 @@ describe("promptPins", () => {
 
   it("changes when the output schema changes", () => {
     const changed = {
-      ...BOT_SCHEMAS,
+      ...CATALOGUE_SCHEMAS,
       PlannerCase: PlannerCase.safeExtend({ mood: z.string().max(40).describe("The mood.") }),
     };
     const next = promptPins(cat, texts(), changed);
@@ -684,7 +697,7 @@ describe("promptPins", () => {
       [schema]: { ...ZOD_ONLY_MINIMUMS[schema], [field]: min },
     });
     const pinsWith = (m: Record<string, Record<string, number>>) =>
-      promptPins(cat, texts(), BOT_SCHEMAS, m);
+      promptPins(cat, texts(), CATALOGUE_SCHEMAS, m);
     const changed = (m: Record<string, Record<string, number>>) =>
       SHIPPED_ROLES.filter((t) => pinsWith(m)[t] !== base[t]);
     expect(changed(edit("PlannerCase", "clues", 4))).toEqual(["planner"]);
@@ -697,7 +710,8 @@ describe("a role with no catalogue entry yet", () => {
   const coder = "coder" as BotType;
 
   it("entryOf gives the entry, and refuses a missing one with a typed error", () => {
-    const cat = loadCatalogue();
+    const { coder: _dropped, ...withoutCoder } = loadCatalogue(); // B5 gave the coder an entry
+    const cat: Catalogue = withoutCoder;
     expect(entryOf(cat, "planner").type).toBe("planner");
     expect(() => entryOf(cat, coder)).toThrow(UnknownRoleError);
     expect(() => entryOf(cat, coder)).toThrow(/role not available yet: coder/);

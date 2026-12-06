@@ -21,7 +21,10 @@
     "maxBudgetUsd": 0.1,
     "tools": "",
     "timeoutMs": 60000,
-    "writes": ["lore"]
+    "writes": ["lore"],
+    "variants": {
+      "studio": { "prompt": "archivist-studio.md", "schema": "ArchivistReport", "writes": [] }
+    }
   },
   {
     "type": "planner",
@@ -52,7 +55,19 @@
     "plugin": "scribe",
     "mcp": ["consult"],
     "timeoutMs": 180000,
-    "writes": ["dialogue"]
+    "writes": ["dialogue"],
+    "variants": {
+      "studio": {
+        "prompt": "scribe-studio.md",
+        "schema": "ScribeReport",
+        "maxTurns": 20,
+        "maxBudgetUsd": 1.5,
+        "tools": "",
+        "mcp": ["fs", "consult"],
+        "timeoutMs": 300000,
+        "writes": ["src/text/**"]
+      }
+    }
   },
   {
     "type": "artist",
@@ -64,7 +79,19 @@
     "maxBudgetUsd": 0.5,
     "tools": "",
     "timeoutMs": 120000,
-    "writes": ["art"]
+    "writes": ["art"],
+    "variants": {
+      "studio": {
+        "prompt": "artist-studio.md",
+        "schema": "ArtistReport",
+        "maxTurns": 20,
+        "maxBudgetUsd": 2,
+        "tools": "",
+        "mcp": ["fs"],
+        "timeoutMs": 600000,
+        "writes": ["assets/**", "src/assets/**"]
+      }
+    }
   },
   {
     "type": "tinker",
@@ -102,7 +129,19 @@
     "tools": "Skill,Read",
     "plugin": "inspector",
     "timeoutMs": 120000,
-    "writes": ["report"]
+    "writes": ["report"],
+    "variants": {
+      "studio": {
+        "prompt": "inspector-studio.md",
+        "schema": "InspectorStudioReport",
+        "maxTurns": 12,
+        "maxBudgetUsd": 0.6,
+        "tools": "",
+        "mcp": ["fs"],
+        "timeoutMs": 180000,
+        "writes": []
+      }
+    }
   },
   {
     "type": "critic",
@@ -149,5 +188,70 @@
         "timeoutMs": 60000
       }
     }
+  },
+  {
+    "type": "designer",
+    "label": "Designer",
+    "model": "sonnet",
+    "prompt": "designer.md",
+    "schema": "DesignerReport",
+    "maxTurns": 12,
+    "maxBudgetUsd": 1.5,
+    "tools": "",
+    "mcp": ["fs"],
+    "timeoutMs": 240000,
+    "writes": ["design.md"]
+  },
+  {
+    "type": "coder",
+    "label": "Coder",
+    "model": "sonnet",
+    "prompt": "coder.md",
+    "schema": "CoderReport",
+    "maxTurns": 40,
+    "maxBudgetUsd": 4,
+    "tools": "",
+    "mcp": ["fs"],
+    "timeoutMs": 900000,
+    "writes": ["src/**"]
+  },
+  {
+    "type": "sound",
+    "label": "Sound",
+    "model": "sonnet",
+    "prompt": "sound.md",
+    "schema": "SoundReport",
+    "maxTurns": 20,
+    "maxBudgetUsd": 2,
+    "tools": "",
+    "mcp": ["fs"],
+    "timeoutMs": 600000,
+    "writes": ["sounds/**", "src/audio/**"]
+  },
+  {
+    "type": "builder",
+    "label": "Builder",
+    "model": "sonnet",
+    "prompt": "builder.md",
+    "schema": "BuilderReport",
+    "maxTurns": 20,
+    "maxBudgetUsd": 2,
+    "tools": "",
+    "mcp": ["fs"],
+    "timeoutMs": 600000,
+    "writes": ["src/**"]
+  },
+  {
+    "type": "tester",
+    "label": "Tester",
+    "model": "sonnet",
+    "prompt": "tester.md",
+    "schema": "TesterReport",
+    "maxTurns": 40,
+    "maxBudgetUsd": 3,
+    "tools": "",
+    "mcp": ["play"],
+    "timeoutMs": 900000,
+    "writes": []
   }
 ]
