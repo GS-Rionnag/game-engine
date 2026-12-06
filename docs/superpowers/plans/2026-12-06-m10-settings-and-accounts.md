@@ -70,27 +70,37 @@ write-only) · `ce:accounts:remove` · `ce:accounts:set-default` · `ce:accounts
 - The renderer never receives a secret value. Main resolves the full env and sends it to the engine host in the
   `start` / `status` / `sign-in` HostCommand. The host must never log or emit env. Add a test that a build log and
   every EngineEvent from a build with a sensitive var contain no trace of the value.
-- `shell.openExternal` for the sign-in URL only when the URL host is `claude.ai`, `*.anthropic.com` or
-  `console.anthropic.com`.
+- `shell.openExternal` for the sign-in URL only when it is `https:` and the host is `claude.ai`, `claude.com`,
+  `platform.claude.com` or `*.anthropic.com` (WO10.0: the CLI's sign-in URLs use claude.com / platform.claude.com).
 - A managed config dir is deleted on remove only after a confirm step in the UI. An external dir (e.g. `~/.claude_work`)
   is **never** deleted.
 
 ## Work orders
 
 ### WO10.0 Spike: headless `claude auth login` (Opus / high), blocks WO10.4
-- [ ] With a temp `CLAUDE_CONFIG_DIR`, spawn `claude auth login --claudeai` with `shell:false`, `windowsHide:true`,
+- [x] With a temp `CLAUDE_CONFIG_DIR`, spawn `claude auth login --claudeai` with `shell:false`, `windowsHide:true`,
       no TTY. Record: does it open the browser itself? Does it print the URL on stdout/stderr? Does it need stdin
       (paste-code fallback)? What is the exit code on success, cancel and timeout? Does `--sso`/`--console` differ?
-- [ ] Same on a Windows npm shim path vs `claude.exe`.
-- [ ] Write findings into this plan. If it can't run headless, fall back to the plan B below.
+- [x] Same on a Windows npm shim path vs `claude.exe`.
+- [x] Write findings into this plan. If it can't run headless, fall back to the plan B below.
+- **Result (8b7c24f, `research/2026-12-06-m10-auth-login-spike.md`): headless works, Plan B not needed.** Spawn the real
+  `claude.exe` from `resolveClaudeExecutable()` (the npm `.cmd` shim fails with EINVAL without a shell) with
+  `auth login --claudeai|--console|--sso`, `shell:false`, `windowsHide:true`, all three pipes, stdin kept open; env =
+  `childEnv` + account env minus `BROWSER` and `CLAUDE_CODE_OAUTH_*`, `CLAUDE_CONFIG_DIR` only when non-empty. It prints
+  a manual URL on stdout (~0.3 s; take the first `^https://` line, never log it: its query carries sign-in secrets) and
+  opens an auto URL itself (localhost callback, no paste). Exit 0 = signed in, 1 = failure; a killed tree also exits 1,
+  so the app tracks "cancelled" itself; no built-in timeout (app timeout ~10 min). Confirm with `auth status --json`
+  (exits 1 when signed out: parse stdout anyway).
 - Plan B: show the command with `CLAUDE_CONFIG_DIR` pre-set to copy into a terminal, then poll `auth status` every 3 s
   until signed in (2-minute cap).
 
 ### WO10.1 Contracts (Sonnet / medium)
-- [ ] `accounts.ts` schemas above + tests (name regex, empty `configDir` rejected, sensitive var has no `value`).
-- [ ] `Settings`, `StartBuildRequest`, IPC channel names, `HostCommand.start.account` (resolved
+- [x] `accounts.ts` schemas above + tests (name regex, empty `configDir` rejected, sensitive var has no `value`). (ae22752)
+- [x] `Settings`, `StartBuildRequest`, IPC channel names, `HostCommand.start.account` (resolved
       `{binaryPath?, env}`), `HostCommand.accountStatus`, and `HostCommand.signIn/signInCancel/signOut` with
-      `HostMessage` replies. All additive; update fixtures.
+      `HostMessage` replies. All additive; update fixtures. (ae22752, 97ec467)
+- Carry-forward for WO10.3: parse stored accounts one by one (drop or quarantine an invalid one) so a single bad
+  account can't reset the whole settings file; `SignInProgress.url` must be re-checked as https + allowlisted host.
 
 ### WO10.2 Engine: per-account provider (Sonnet / high)
 - [ ] `ClaudeProvider({ executable?, env? })`: `env` is merged over `childEnv(process.env)` by a pure, tested

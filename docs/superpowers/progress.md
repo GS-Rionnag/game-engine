@@ -54,3 +54,40 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 
 - 2026-12-06 M7 DONE (Red Thread, light + dark): crew cards, cue lights, book pane with footnoted quotes, pencil→ink board with paced red threads, inspectable finished board + Play button, themed game (dialogue with real book quote, notebook, accuse, spoiler-free lose), in-app Motion setting (System/Full/Reduced), hidden test mode (CE_HIDDEN; agents never show/focus windows). 881 unit, 106 storybook, 10 e2e. Demo shots: docs/demo/2026-12-06/.
 
+
+## M11 The Burrow + M10 Settings/accounts — dispatch table (execution session, 2026-12-06)
+
+Plans: `plans/2026-12-06-m11-burrow.md`, `plans/2026-12-06-m10-settings-and-accounts.md`. Workers run as T3 delegated
+tasks ("Claude Work" account); code writers in their own worktrees, spikes in the main checkout writing only their note.
+
+| WO | Work order | Model / effort | Isolation | Depends on | Status |
+|---|---|---|---|---|---|
+| A2a | Blueprint world refs accept dataset slugs (`WorldRef`) + slug fixture | Sonnet / medium | worktree | — | done d60e21c |
+| A2b | Canon v2 (`CanonClaim` contract + `checks/canon-v2.ts`) | Opus / high | worktree | — | done 2ca907e |
+| A2 review | Fresh review of A2a + A2b | Opus / high | read-only | A2a, A2b | ACCEPT WITH FIXES |
+| A2-fix | belongs_to false error, name-mismatch → warning, stable issue ids, possessives, out-of-world, owns↔belongs_to | Opus / high | worktree | review | dispatched |
+| H1 | pixijs skill: strip remote-fetch line, re-hash lock | Haiku / medium | main | — | done 7fcdb56 |
+| C1 | Bot style sheet, 3 styles × 9 types × 10 states (Storybook) | Opus / high | worktree | — | dispatched |
+| B0a | CLI spike: streaming, cache, resources, skills, MCP | Sonnet / high | main (note) | backup | done 236ad2e |
+| B0b | Render spike: hidden window + capturePage, GPU on/off | Sonnet / high | main (note) | — | done 7eba70f |
+| B0c | Config-corruption spike (50 spawns, stagger, `--no-session-persistence`) | Sonnet / high | main (note) | B0a | dispatched |
+| QW | Stable per-stage cwd + cache-token logging (B0 quick win) | Sonnet / high | worktree | B0a | next (before 10.2a: both edit adapter.ts) |
+| A3a | Stage/event contracts accept slugs; `getDataset` IPC | Sonnet / medium | worktree | A2a | done fca72c6 |
+| A3b | Synthetic mystery dataset fixture | Haiku / medium | worktree | — | done 9ef51bd |
+| A3c | `createWorldView` helper | Sonnet / medium | worktree | — | done e658384 |
+| A3d/e/f | Director+Lorekeeper / Designer / Writer dataset path (strangler: `dataset?` input, legacy untouched) | Sonnet / high | worktree ×3 | a, c | dispatched |
+| A3g–q | see `work-orders/2026-12-06-m11-a3-split.md` | | | | waiting |
+| B1a | Orchestrator contracts (`orchestrator.ts`: bots, slots, orders, DirectorTurn, crew caps) | Sonnet / medium | worktree | A2 | dispatched |
+| B1b/c/d | Critic schemas / §4.9 events / send-message IPC + settings crewSize, criticPanel | Sonnet / medium | worktree | B1a | waiting |
+| 10.0 | Spike: headless `claude auth login` | Opus / high | main (note) | — | done 8b7c24f (headless works) |
+| 10.1a | Account contracts (`accounts.ts`, Settings, StartBuildRequest, IPC names) | Sonnet / medium | worktree | — | done ae22752 |
+| 10.1b | HostCommand/HostMessage account commands | Sonnet / medium | worktree | 10.1a | done 97ec467 |
+| 10.2a/b | Per-account provider + env merge / authStatus, signIn, signOut, fake CLI auth | Sonnet / high | worktree | QW | waiting |
+
+- 2026-12-06: execution session started; baseline `npm run check` green on 8d6990c (890 tests). `~/.claude_work`
+  `.claude.json` + `.credentials.json` backed up to the session scratchpad before B0 (no `settings.json` exists there).
+- 2026-12-06: owner allows normal (visible) testing too; hidden mode stays the agents' default.
+- First wave landed (A2a, A2b, H1, B0a, B0b, 10.0, 10.1a, 10.1b, A3a–c); each gated by `npm run check` + `npm run e2e`
+  (10/10) on master before commit. Check now 1011 tests.
+- Pre-existing drift found by H1's hash check: `skills-lock.json` `shadcn.computedHash` doesn't match the committed files
+  (since 93cb0c1). Re-vet shadcn and fix the hash in a housekeeping order.
