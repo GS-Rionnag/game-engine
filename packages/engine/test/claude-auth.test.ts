@@ -1,6 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClaudeProvider } from "../src/providers/claude/adapter";
@@ -317,6 +326,42 @@ describe("ClaudeProvider.signOut", () => {
     const r = await new ClaudeProvider().signOut();
     expect(r.ok).toBe(false);
     expect(r.error).toBeTruthy();
+  });
+});
+
+describe("fake claude never writes outside the OS temp dir", () => {
+  // Inside the repo, so outside tmpdir(). Removed after each case; nothing here may be written by a passing run.
+  const guardRoot = join(dirname(fileURLToPath(import.meta.url)), ".tmp-guard");
+  let outside: string;
+  beforeEach(() => {
+    mkdirSync(guardRoot, { recursive: true });
+    outside = mkdtempSync(join(guardRoot, "cfg-"));
+  });
+  afterEach(() => rmSync(guardRoot, { recursive: true, force: true }));
+
+  const runFake = (args: string[], configDir: string) =>
+    spawnSync(process.execPath, [fake, ...args], {
+      input: "",
+      encoding: "utf8",
+      timeout: 10_000,
+      env: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
+    });
+
+  it("login exits 3 and creates no marker", () => {
+    const before = readdirSync(outside);
+    const r = runFake(["auth", "login", "--claudeai"], outside);
+    expect(r.status).toBe(3);
+    expect(r.stderr).toContain("refusing to write outside the temp dir");
+    expect(readdirSync(outside)).toEqual(before);
+    expect(existsSync(signedInMarker(outside))).toBe(false);
+  });
+
+  it("logout exits 3 and leaves an existing marker alone", () => {
+    markSignedIn(outside);
+    const r = runFake(["auth", "logout"], outside);
+    expect(r.status).toBe(3);
+    expect(r.stderr).toContain("refusing to write outside the temp dir");
+    expect(readFileSync(signedInMarker(outside), "utf8")).toBe("x");
   });
 });
 

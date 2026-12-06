@@ -21,6 +21,7 @@
 //                              until FAKE_CLAUDE_AUTH_TRIGGER (a file path) exists, a pasted "x#y" line arrives or stdin
 //                              closes; then writes the marker and exits 0
 //   auth logout                deletes the marker
+//   Writes and deletes only happen under the OS temp dir; anywhere else login/logout exit 3 and touch nothing.
 //   FAKE_CLAUDE_AUTH_LOGIN_MODE  ok (default) | bad-url (prints a non-allowlisted URL) | fail (exit 1, stderr names
 //                              FAKE_CLAUDE_AUTH_SECRET so tests can prove stderr is never echoed)
 //   FAKE_CLAUDE_AUTH_STATUS_RAW  status prints this text instead of JSON (exit code from FAKE_CLAUDE_EXIT_CODE)
@@ -34,10 +35,12 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const env = process.env;
@@ -51,6 +54,27 @@ async function exitAfterFlush(code) {
   await new Promise((r) => process.stdout.write("", r));
   await new Promise((r) => process.stderr.write("", r));
   process.exit(code);
+}
+
+// Writes and deletes of the marker are confined to the OS temp dir, so a test that inherits a developer's real
+// CLAUDE_CONFIG_DIR can never touch it. The target may not exist yet: resolve its nearest existing ancestor.
+const norm = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
+function realTarget(p) {
+  const missing = [];
+  let probe = resolve(p);
+  while (!existsSync(probe) && dirname(probe) !== probe) {
+    missing.unshift(basename(probe));
+    probe = dirname(probe);
+  }
+  return join(existsSync(probe) ? realpathSync(probe) : probe, ...missing);
+}
+function insideTempDir(target) {
+  const rel = relative(norm(realTarget(tmpdir())), norm(realTarget(target)));
+  return rel !== "" && rel.split(sep)[0] !== ".." && !isAbsolute(rel);
+}
+async function refuseOutsideTempDir() {
+  process.stderr.write("fake-claude: refusing to write outside the temp dir\n");
+  await exitAfterFlush(3);
 }
 
 async function fakeAuth(args) {
@@ -89,6 +113,8 @@ async function fakeAuth(args) {
     await exitAfterFlush(1);
   }
 
+  if ((cmd === "login" || cmd === "logout") && dir && !insideTempDir(dir)) await refuseOutsideTempDir();
+
   if (cmd === "logout") {
     if (marker) rmSync(marker, { force: true });
     process.stdout.write("Successfully logged out from your Anthropic account.\n");
@@ -121,6 +147,7 @@ async function fakeAuth(args) {
       process.once("exit", () => clearInterval(timer));
     });
     if (marker) {
+      if (!insideTempDir(dir)) await refuseOutsideTempDir();
       mkdirSync(dir, { recursive: true });
       writeFileSync(marker, "signed-in\n");
     }
