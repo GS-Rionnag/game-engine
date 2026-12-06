@@ -249,3 +249,115 @@ describe("EngineEvent world refs accept dataset slugs", () => {
     }
   });
 });
+
+describe("Burrow events", () => {
+  const finding = {
+    id: "f-1",
+    persona: "skeptic",
+    status: "candidate",
+    confirmations: 0,
+    severity: "major",
+    category: "other",
+    claim: "Door is stuck",
+    evidence: [{ kind: "step", stepId: "s1" }],
+    fixHint: "Fix it",
+    quip: "Ugh.",
+  };
+  const burrow = [
+    {
+      type: "bot.spawned",
+      botId: "scribe-1",
+      botType: "director",
+      name: "Dir",
+      lead: true,
+      variant: 7,
+    },
+    { type: "bot.retired", botId: "scribe-1", reason: "done" },
+    { type: "message.sent", from: "engine", to: "customer", kind: "say", text: "hi" },
+    {
+      type: "message.sent",
+      from: "scribe-1",
+      to: "scribe-2",
+      kind: "task",
+      text: "x",
+      orderId: "o-1",
+      threadId: "t-1",
+    },
+    { type: "director.said", text: "ok" },
+    { type: "customer.message", text: "hello", botId: "scribe-1" },
+    { type: "order.queued", orderId: "o-1", botId: "scribe-1", slot: "lore", waitReason: "quota" },
+    { type: "order.admitted", orderId: "o-1" },
+    { type: "order.started", orderId: "o-1", attempt: 1 },
+    { type: "order.progress", orderId: "o-1", fieldPath: "/a", textDelta: "t" },
+    { type: "order.completed", orderId: "o-1", version: 0, noop: "same" },
+    { type: "order.failed", orderId: "o-1", reason: "r" },
+    { type: "order.rejected", orderId: "o-1", reason: "r" },
+    { type: "order.canceled", orderId: "o-1" },
+    { type: "order.interrupted", orderId: "o-1" },
+    { type: "order.stale", orderId: "o-1", version: 2 },
+    { type: "order.stalled", orderId: "o-1", attempt: 1 },
+    { type: "order.retrying", orderId: "o-1", kind: "watchdog", delayMs: 0 },
+    { type: "workbench.versioned", version: 3, slot: "dialogue/intro" },
+
+    {
+      type: "lore.check",
+      version: 1,
+      passed: false,
+      errors: 1,
+      warnings: 0,
+      issues: [{ issueId: "i1", severity: "error", code: "X", message: "m" }],
+    },
+    { type: "playtest.result", version: 1, result: { passed: true, failures: [] } },
+    { type: "critic.finding", finding },
+    { type: "critic.vote", findingId: "f-1", persona: "skeptic", severity: "minor" },
+    { type: "critique.summary", critique: { items: [] } },
+    { type: "crew.paused", reason: "quota", resumesAt: 1780000000000 },
+    { type: "crew.resumed" },
+    {
+      type: "metrics.updated",
+      criticalPathLen: 3,
+      parallelEfficiency: 0.5,
+      queueWaitMs: 10,
+      coordinationShare: 0.1,
+    },
+    { type: "cost.forecast", forecastUsd: 1.2, capUsd: 5, orders: 4, warning: false },
+  ].map((s, i) => ({ ...base, seq: 200 + i, ...s }));
+
+  it.each(burrow)("round-trips $type", (sample) => {
+    expect(EngineEvent.parse(sample)).toEqual(sample);
+  });
+  it("rejects invalid Burrow events", () => {
+    const b = { ...base, seq: 1 };
+    const bad = [
+      { type: "bot.spawned", botId: "Bad Id", botType: "scribe", name: "n", variant: 0 },
+      { type: "bot.spawned", botId: "a", botType: "scribe", name: "n", variant: 8 },
+      { type: "message.sent", from: "engine", to: "Not A Bot", kind: "say", text: "x" },
+      { type: "message.sent", from: "engine", to: "customer", kind: "shout", text: "x" },
+      { type: "director.said", text: "x".repeat(601) },
+      { type: "order.started", orderId: "o", attempt: 0 },
+      { type: "order.retrying", orderId: "o", kind: "nope", delayMs: 1 },
+      {
+        type: "metrics.updated",
+        criticalPathLen: 1,
+        parallelEfficiency: 2,
+        queueWaitMs: 0,
+        coordinationShare: 0,
+      },
+      { type: "crew.paused", reason: "boredom" },
+      { type: "usage.updated", status: "ok", cacheReadTokens: -1 },
+    ];
+    for (const e of bad) expect(EngineEvent.safeParse({ ...b, ...e }).success, e.type).toBe(false);
+  });
+  it("has unique event type names", () => {
+    const types = EngineEvent.options.map((o) => o.shape.type.value);
+    expect(new Set(types).size).toBe(types.length);
+    expect(types.length).toBe(19 + burrow.length - 1);
+  });
+  it("usage.updated parses with and without cache fields", () => {
+    const b = { ...base, seq: 1, type: "usage.updated", status: "allowed" };
+    expect(EngineEvent.safeParse(b).success).toBe(true);
+    expect(
+      EngineEvent.safeParse({ ...b, cacheReadTokens: 10, cacheCreationTokens: 0 }).success,
+    ).toBe(true);
+  });
+});
