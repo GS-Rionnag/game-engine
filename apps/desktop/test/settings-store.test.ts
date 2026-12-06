@@ -1,10 +1,24 @@
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSettingsStore } from "../src/main/settings-store";
 
 const tmp = () => mkdtemp(path.join(os.tmpdir(), "ce-settings-"));
+
+const account = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  driver: "claude" as const,
+  displayName: id,
+  enabled: true,
+  managedConfigDir: false,
+  env: [],
+  ...extra,
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("settings store", () => {
   it("defaults to the system theme when no file exists", async () => {
@@ -162,5 +176,94 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
     });
+  });
+
+  it("drops one corrupt stored account, keeping theme, motion and the other accounts", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const file = path.join(await tmp(), "settings.json");
+    const good = account("work");
+    const other = account("home", { env: [{ name: "FOO", sensitive: false, value: "bar" }] });
+    await writeFile(
+      file,
+      JSON.stringify({
+        theme: "dark",
+        motion: "reduced",
+        crewSize: "large",
+        accounts: [
+          good,
+          { ...account("broken"), driver: "gpt" },
+          // A plaintext value on a sensitive var is invalid; it must not reach the log.
+          account("leaky", { env: [{ name: "API_KEY", sensitive: true, value: "sk-leak-123" }] }),
+          "not an account",
+          other,
+          account("work", { displayName: "Duplicate" }),
+        ],
+        defaultAccountId: "home",
+      }),
+    );
+    const loaded = await createSettingsStore(file).get();
+    expect(loaded).toEqual({
+      theme: "dark",
+      motion: "reduced",
+      crewSize: "large",
+      criticPanel: "full",
+      accounts: [good, other],
+      defaultAccountId: "home",
+    });
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(warn).toHaveBeenCalledTimes(4);
+    expect(logged).toContain("broken");
+    expect(logged).toContain("leaky");
+    expect(logged).not.toContain("sk-leak-123");
+  });
+  it("keeps the valid fields when one field is invalid, and drops a dangling default", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const file = path.join(await tmp(), "settings.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        theme: "purple",
+        motion: "full",
+        accounts: [account("work")],
+        defaultAccountId: "gone",
+      }),
+    );
+    expect(await createSettingsStore(file).get()).toEqual({
+      theme: "system",
+      motion: "full",
+      accounts: [account("work")],
+      crewSize: "medium",
+      criticPanel: "full",
+    });
+  });
+  it("update() applies a mutation in the write queue, validates it and persists atomically", async () => {
+    const dir = await tmp();
+    const file = path.join(dir, "settings.json");
+    const store = createSettingsStore(file);
+    const seen: number[] = [];
+    store.onChange((s) => seen.push(s.accounts.length));
+    const [, after] = await Promise.all([
+      store.set({ theme: "dark" }),
+      store.update((s) => ({ ...s, accounts: [account("work")], defaultAccountId: "work" })),
+    ]);
+    expect(after).toMatchObject({ theme: "dark", defaultAccountId: "work" });
+    expect(await createSettingsStore(file).get()).toEqual(after);
+    expect(seen).toEqual([0, 1]);
+    expect(await readdir(dir)).toEqual(["settings.json"]);
+  });
+  it("update() rejects an invalid result or a throwing mutation and changes nothing", async () => {
+    const file = path.join(await tmp(), "settings.json");
+    const store = createSettingsStore(file);
+    const before = await store.set({ theme: "light" });
+    await expect(
+      store.update((s) => ({ ...s, accounts: [{ ...account("x"), driver: "gpt" }] }) as never),
+    ).rejects.toThrow();
+    await expect(
+      store.update(() => {
+        throw new Error("nope");
+      }),
+    ).rejects.toThrow("nope");
+    expect(await store.get()).toEqual(before);
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual(before);
   });
 });
