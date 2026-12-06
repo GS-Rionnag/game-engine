@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,9 @@ function fakeProbe(live: Record<number, number>): ProcessProbe & { killed: numbe
     },
   };
 }
+
+/** Lets pending start-time fills (fake probes answer at once) reach the ledger. */
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
 
 // Real processes are spawned here; under machine load a spawn can take seconds. Ceilings, not sleeps.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 30_000 });
@@ -87,6 +91,88 @@ describe("PidLedger", () => {
     const probe = fakeProbe({ 10: 1500, [process.pid]: 1000 });
     expect(await l.sweep(probe, 100)).toEqual({ killed: [], skipped: [10, process.pid] });
     expect(probe.killed).toEqual([]);
+  });
+
+  it("an entry with an OS start time sweeps on it, whatever its spawn time says", async () => {
+    const l = new PidLedger(join(dir, "runs.jsonl"), fakeProbe({}));
+    await l.record({ ...entry(40, 1000), spawnedAt: 1020 }); // start time matches exactly → kill
+    await l.record({ ...entry(41, 1000), spawnedAt: 2500 }); // matches the spawn time only → keep
+    const probe = fakeProbe({ 40: 1000, 41: 2500 });
+    expect(await l.sweep(probe)).toEqual({ killed: [40], skipped: [41] });
+  });
+
+  it("a spawn-time-only entry is killed only within ±2 s of its spawn time", async () => {
+    const l = new PidLedger(join(dir, "runs.jsonl"), fakeProbe({}));
+    const spawned = (pid: number): PidEntry => ({
+      pid,
+      spawnedAt: 10_000,
+      buildId: "b-1",
+      orderId: `o-${pid}`,
+    });
+    for (const pid of [30, 31, 32, 33, 34]) await l.record(spawned(pid));
+    // 30: +1.5 s → ours; 31: +2.5 s → recycled; 32: −1.9 s → ours; 33: −3 s → recycled; 34: gone
+    const probe = fakeProbe({ 30: 11_500, 31: 12_500, 32: 8_100, 33: 7_000 });
+    expect(await l.sweep(probe)).toEqual({ killed: [30, 32], skipped: [31, 33, 34] });
+    expect(probe.killed).toEqual([30, 32]);
+  });
+
+  it("old entries (OS start time, no spawn time) still sweep as before", async () => {
+    const path = join(dir, "runs.jsonl");
+    await appendFile(
+      path,
+      '{"add":{"pid":50,"startedAt":1000,"buildId":"b","orderId":"o"}}\n' +
+        '{"add":{"pid":51,"startedAt":1000,"buildId":"b","orderId":"o"}}\n',
+    );
+    const l = new PidLedger(path, fakeProbe({}));
+    expect(await l.entries()).toEqual([
+      { pid: 50, startedAt: 1000, buildId: "b", orderId: "o" },
+      { pid: 51, startedAt: 1000, buildId: "b", orderId: "o" },
+    ]);
+    expect(await l.sweep(fakeProbe({ 50: 1900, 51: 2500 }))).toEqual({
+      killed: [50],
+      skipped: [51],
+    });
+  });
+
+  it("rejects an entry with neither a start time nor a spawn time", async () => {
+    const l = new PidLedger(join(dir, "runs.jsonl"), fakeProbe({}));
+    await expect(l.record({ pid: 10, buildId: "b", orderId: "o" })).rejects.toThrow(/Invalid/);
+  });
+
+  it("records a spawn synchronously, then fills in the OS start time", async () => {
+    const path = join(dir, "runs.jsonl");
+    const l = new PidLedger(path, fakeProbe({ 60: 9_990 }));
+    const spawned = { pid: 60, spawnedAt: 10_000, buildId: "b-1", orderId: "o-60" };
+    void l.record(spawned);
+    // On disk before any await: a kill right after spawn still leaves the pid in the ledger.
+    expect(readFileSync(path, "utf8")).toContain('"pid":60');
+    await vi.waitFor(async () => {
+      expect(await new PidLedger(path).entries()).toEqual([{ ...spawned, startedAt: 9_990 }]);
+    });
+  });
+
+  it("leaves the start time out when the lookup finds another process (or none)", async () => {
+    const l = new PidLedger(join(dir, "runs.jsonl"), fakeProbe({ 61: 20_000 }));
+    const recycled = { pid: 61, spawnedAt: 10_000, buildId: "b-1", orderId: "o-61" };
+    const gone = { pid: 62, spawnedAt: 10_000, buildId: "b-1", orderId: "o-62" };
+    await l.record(recycled);
+    await l.record(gone);
+    await settle();
+    expect(await l.entries()).toEqual([recycled, gone]);
+  });
+
+  it("a start time that arrives after the run was removed doesn't bring it back", async () => {
+    let answer: (v: number | undefined) => void = () => {};
+    const probe: ProcessProbe = {
+      startTimeOf: () => new Promise((r) => (answer = r)),
+      killTree: async () => {},
+    };
+    const l = new PidLedger(join(dir, "runs.jsonl"), probe);
+    await l.record({ pid: 70, spawnedAt: 10_000, buildId: "b-1", orderId: "o-70" });
+    await l.remove(70);
+    answer(10_000);
+    await settle();
+    expect(await l.entries()).toEqual([]);
   });
 
   it("a failing kill is reported as skipped", async () => {

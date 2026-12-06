@@ -16,6 +16,7 @@ export * from "./order-machine";
 export * from "./pid-ledger";
 export * from "./quota";
 export * from "./resources";
+export * from "./resume";
 export * from "./retry";
 export * from "./scheduler";
 export * from "./slots";

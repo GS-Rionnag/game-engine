@@ -33,6 +33,7 @@ import type { ResultMemo } from "./memo";
 import { isTerminal } from "./order-machine";
 import type { PidLedger } from "./pid-ledger";
 import type { ResourceProbe } from "./resources";
+import { type BurrowPins, planResume, type ResumePlan } from "./resume";
 import { reduce } from "./state";
 import type {
   BotExecutor,
@@ -101,8 +102,13 @@ export interface BurrowResult {
 export interface BurrowEngine {
   /** Starts a build; returns its id. */
   start(prompt: string, config: BurrowConfig): string;
-  /** Continues a build from its journal: replays the events, re-queues in-flight orders. */
-  resume(records: readonly JournalRecord[]): void;
+  /**
+   * Continues a build from its journal (sweep the PID ledger first: `prepareResume`): replays the
+   * events, interrupts and re-queues the orders the journal left in flight (`planResume`). `pins` are
+   * the app's current prompt hashes and CLI version (default: the build's own); the returned plan's
+   * `replayFrom` names the first completed order they invalidate (the engine doesn't replay by itself).
+   */
+  resume(records: readonly JournalRecord[], pins?: BurrowPins): ResumePlan;
   /** A customer chat message: never cancels orders, wakes the Director (unless a card is open). */
   message(text: string): void;
   /** Answers to the open question card. */
@@ -429,7 +435,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
       return buildId;
     },
 
-    resume(records) {
+    resume(records, pins) {
       if (wb) throw new Error("this engine already runs a build");
       for (const r of records) {
         if ("ephemeral" in r) {
@@ -445,16 +451,17 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
       }
       if (!wb) throw new Error("the journal has no build.start");
       flagSeq = wb.seq;
+      const plan = planResume(wb, records, pins ?? wb.config.pins);
       if (wb.status !== "running") {
         closed = true;
         resolveDone({ status: wb.status === "finished" ? "finished" : "failed" });
-        return;
+        return plan;
       }
-      for (const o of Object.values(wb.orders)) {
-        if (o.state === "admitted" || o.state === "running" || o.state === "input-required") {
-          commit({ t: "order.end", orderId: o.id, to: "interrupted", reason: "the app restarted" });
-          commit({ t: "order.requeue", orderId: o.id });
+      for (const id of plan.requeue) {
+        if (current().orders[id]?.state !== "interrupted") {
+          commit({ t: "order.end", orderId: id, to: "interrupted", reason: "the app restarted" });
         }
+        commit({ t: "order.requeue", orderId: id });
       }
       const paused = wb.crew.paused;
       if (paused?.reason === "quota" && paused.resumesAt !== undefined) {
@@ -462,6 +469,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
       }
       begin();
       trigger("resume", 0);
+      return plan;
     },
 
     message(text) {

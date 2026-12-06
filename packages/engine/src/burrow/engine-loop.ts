@@ -274,9 +274,10 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
               host.kick(); // releases the same-prefix hold
             }
           },
-          onSpawn: (pid, startedAt) => {
+          // Recorded at once with the spawn time; the ledger fills in the OS start time itself.
+          onSpawn: (pid, spawnedAt) => {
             run.pid = pid;
-            host.pidLedger.record({ pid, startedAt, buildId: wb.buildId, orderId: id }).catch(noop);
+            host.pidLedger.record({ pid, spawnedAt, buildId: wb.buildId, orderId: id }).catch(noop);
           },
           onProgress: (fieldPath, textDelta) => {
             if (!runs.has(id) || !host.live()) return;
