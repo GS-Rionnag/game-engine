@@ -1,0 +1,27 @@
+{
+  "key": "3f6c2a9e81d4b7055e0c1f9a2b8d6e4f7a3c5b1d9e0f2a4c6b8d0e1f3a5c7b9d",
+  "testerOrder": "tester-1",
+  "verdict": "won",
+  "eligible": true,
+  "route": {
+    "id": "r-1",
+    "hash": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+    "seed": 1234567,
+    "endFrame": 250,
+    "events": 6
+  },
+  "replay": {
+    "won": true,
+    "endFrame": 250,
+    "finalHash": "d41c8e07b2f9a356",
+    "checkpointsMatched": 5,
+    "checkpointsTotal": 5
+  },
+  "control": { "won": false },
+  "guards": { "wonAtFrame0": false, "inputEvents": 6, "foreignActions": 0, "engineSeed": true },
+  "capturedText": {
+    "hash": "7e2d9b4a1c6f08e35d7b2a9c4e1f6d08b3a5c7e9f1d2b4a6c8e0f2d4b6a8c0e2",
+    "entries": 2
+  },
+  "passed": true
+}

@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "seed": 1234567,
+  "endFrame": 250,
+  "won": true,
+  "events": [
+    { "f": 0, "a": "right", "d": true },
+    { "f": 42, "a": "jump", "d": true },
+    { "f": 50, "a": "jump", "d": false },
+    { "f": 120, "a": "jump", "d": true },
+    { "f": 120, "a": "right", "d": false },
+    { "f": 126, "a": "jump", "d": false }
+  ],
+  "checkpoints": [
+    { "f": 0, "h": "9f2c41d07a3be856" },
+    { "f": 60, "h": "0b7d1e93c4a5f268" },
+    { "f": 120, "h": "e48a6c2f91d03b75" },
+    { "f": 180, "h": "5c19f0a7d26e8b34" },
+    { "f": 240, "h": "a70e3b58c2d4961f" }
+  ]
+}
