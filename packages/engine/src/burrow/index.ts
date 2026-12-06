@@ -1,6 +1,8 @@
 /** Public surface of the Burrow orchestrator engine. Later work orders add their modules here. */
+export * from "./budgets";
 export * from "./constants";
 export * from "./cost";
+export * from "./gates";
 export * from "./journal";
 export * from "./journal-codec";
 export * from "./ledger";
@@ -12,6 +14,7 @@ export * from "./resources";
 export * from "./retry";
 export * from "./scheduler";
 export * from "./slots";
+export * from "./state";
 export type * from "./types";
 export * from "./validate";
 export * from "./watchdog";
