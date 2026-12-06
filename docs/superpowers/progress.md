@@ -212,8 +212,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | X-5 @ce/player deleted; AGENTS.md + depcruise updated (review: accept, Sonnet) | done 7038947 — check 1958; e2e 5/5 |
 | WO10.4a Settings screen (reject → fixed → accept, Opus) | done 27c77cf — check 1972; e2e 5/5 |
 | WO10.4b Accounts cards (reject: 15 s empty-list poll → main list() waits for first run → accept) | done 1e7ac20 — check 1898; e2e 5/5 |
-| WO10.4c sign-in/out flow (Opus) | running |
-| K1 studio-kit: Phaser 4.2.1 (28 skills) + pixijs (two full-read vettings: no security issues; quality fixes applied) | in re-review |
+| WO10.4c sign-in/out flow (reject: switch off mid-sign-in → fixed) | in re-review |
+| K2 studio-kit three r187 (llms-full split; mostly TSL) | done b993e6f · K2b core three skills running |
 | Phase N design (rev. 1 → 4; three Opus reviews + one verification; design converged at rev. 2, rev. 3–4 fixed the split so every order stays green) | **frozen** — `plans/2026-12-06-m12-phase-n-contracts.md`, waves W1–W19 |
 | K1 studio-kit Phaser + PixiJS | done c37fa7c |
 | X-6 contracts (review: reject — lost default-in-options refine → fixed → accept) | done 6f4893a — check 1916; e2e 5/5 |
@@ -262,3 +262,14 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - K2 finding: three.js r187 `llms-full.txt` is ~7.4k lines of TSL reference + an index of ~880 doc URLs — NO core-class
   docs (scene, camera, materials, loaders). Queued K2b: adapt `CloudAI-X/threejs-skills` (MIT, R3 §2 S7, pin
   0e181866…, targets r186 → annotate for r187; strip `npx @gltf-transform/cli`) for core-API coverage, same vetting.
+
+### Phase N execution
+| WO | Status |
+|---|---|
+| N1 paths (reject: node_modules writes → fixed → accept, Opus security) | done 73d7994 — 34 tests |
+| A0 desktop role maps (accept) | done 5c880b8 |
+| A0b engine role maps (reject: catalogue tests iterate every BotType → fix running) | fix running |
+| N2 project contracts (Opus) | running |
+### Phase 0c usage meter (owner request)
+- Research done (`research/2026-12-06-usage-meter.md`): CLI only — Claude `get_usage` control request, Codex
+  `app-server` `account/rateLimits/read`; owner OK'd Codex CLI use for usage. U0 verification running (read-only).
