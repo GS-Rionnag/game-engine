@@ -1,20 +1,31 @@
 import type { Blueprint } from "@ce/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type FactQuote, PLAYER_FRAME_URL } from "../shared/player-protocol";
-import { factQuotes } from "./lib/fact-quotes";
+import { citedSlugs, citesOnlySlugs, datasetQuotes, factQuotes } from "./lib/fact-quotes";
 import { connectPlayerFrame, type PlayerFrameConnection } from "./player-frame-client";
 import { useOptionalTheme } from "./theme/ThemeProvider";
 import { useMotionReduced } from "./theme/use-motion-reduced";
 
 export type PlayerState = "connecting" | "ready" | "loaded" | "error";
 
-/** The book lines behind the blueprint's cited facts; empty when the world is unavailable. */
+/** The book lines behind cited FactIds and the gists of cited dataset slugs; empty when unavailable. */
 async function loadQuotes(bp: Blueprint): Promise<Record<string, FactQuote>> {
-  try {
-    return factQuotes(bp, await window.ce.getWorld(bp.meta.worldId));
-  } catch {
-    return {};
+  const out: Record<string, FactQuote> = {};
+  if (!citesOnlySlugs(bp)) {
+    try {
+      Object.assign(out, factQuotes(bp, await window.ce.getWorld(bp.meta.worldId)));
+    } catch {
+      // No book lines: cards show fact names.
+    }
   }
+  if (citedSlugs(bp).length > 0) {
+    try {
+      Object.assign(out, datasetQuotes(bp, (await window.ce.getDataset(bp.meta.worldId)).world));
+    } catch {
+      // No dataset: cards show names.
+    }
+  }
+  return out;
 }
 
 /** Asks the app's Settings popover to open, the same way Ctrl+, pressed in the app would. */

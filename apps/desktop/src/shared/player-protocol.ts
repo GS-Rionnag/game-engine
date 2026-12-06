@@ -16,11 +16,17 @@ export const PLAYER_FRAME_URL = "ce-player://player/index.html";
 export const PlayerConnect = z.strictObject({ kind: z.literal("connect") });
 
 /** The book line behind a cited fact, for the dialogue's "built on this line" card. */
-export const FactQuote = z.strictObject({
-  quote: z.string().max(4000),
-  chapter: z.number().int().min(0),
-  chapterTitle: z.string().max(300).optional(),
-});
+export const FactQuote = z
+  .strictObject({
+    quote: z.string().max(4000),
+    /** Legacy book quotes carry a chapter; dataset gists carry a `label` ("Name · Type") instead. */
+    chapter: z.number().int().min(0).optional(),
+    chapterTitle: z.string().max(300).optional(),
+    label: z.string().max(300).optional(),
+  })
+  .refine((q) => q.chapter !== undefined || q.label !== undefined, {
+    message: "a quote needs a chapter or a label",
+  });
 export type FactQuote = z.infer<typeof FactQuote>;
 
 export const ParentToFrame = z.discriminatedUnion("kind", [

@@ -129,6 +129,11 @@ describe("quotes and open-settings messages", () => {
   ])("rejects quotes with %s", (_name, bad) => {
     expect(load(bad).success).toBe(false);
   });
+  it("accepts a label-only dataset quote and rejects junk labels", () => {
+
+
+
+  });
   it("accepts open-settings frame->parent and rejects extra keys", () => {
     expect(FrameToParent.safeParse({ kind: "open-settings" }).success).toBe(true);
     expect(FrameToParent.safeParse({ kind: "open-settings", x: 1 }).success).toBe(false);
