@@ -92,11 +92,11 @@ export function PlayerFrame({
         sandbox="allow-scripts"
         allow=""
         src={PLAYER_FRAME_URL}
-        className="block aspect-[4/3] w-full rounded border border-neutral-300 bg-neutral-900"
+        className="block aspect-[4/3] w-full rounded-lg border border-line-soft bg-board-well"
         onLoad={onFrameLoad}
       />
       {error && (
-        <p role="alert" data-testid="player-error" className="mt-2 text-sm text-red-700">
+        <p role="alert" data-testid="player-error" className="mt-2 text-sm text-danger">
           Game preview failed: {error}
         </p>
       )}

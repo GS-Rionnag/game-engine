@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PALETTE, paletteFromTokens, parseCssColor } from "../src/view/palette";
+import {
+  DEFAULT_PALETTE,
+  DEFAULT_TOKENS,
+  isDarkPalette,
+  paletteFromTokens,
+  parseCssColor,
+} from "../src/view/palette";
 
 describe("parseCssColor", () => {
   it("parses hex and rgb()/rgba() forms", () => {
@@ -20,24 +26,41 @@ describe("paletteFromTokens", () => {
     const p = paletteFromTokens({
       "--ce-board-well": "#0f1320",
       "--ce-board": "#171d2e",
-      "--ce-line": "#3a4460",
-      "--ce-cue-go": "#00ff00",
+      "--w-board-line": "#6a84d6",
       "--w-thread": "#f0525a",
       "--w-piece": "#eeeae0",
       "--w-piece-ink": "#2846a0",
-      "--ce-text": "#eceae3",
+      "--ce-accent-fill": "#3554b8",
+      "--ce-accent": "#8ea6f5",
+      "--ce-on-accent": "#ffffff",
+      "--ce-text-muted": "#a3a9ba",
     });
     expect(p.background).toBe(0x0f1320);
     expect(p.floor).toBe(0x171d2e);
-    expect(p.exit).toBe(0x00ff00);
-    expect(p.object).toBe(0xf0525a);
-    expect(p.player).toBe(0xeeeae0);
-    expect(p.label).toBe(0xeceae3);
+    expect(p.line).toBe(0x6a84d6);
+    expect(p.thread).toBe(0xf0525a);
+    expect(p.piece).toBe(0xeeeae0);
+    expect(p.pieceInk).toBe(0x2846a0);
+    expect(p.playerFill).toBe(0x3554b8);
+    expect(p.playerRing).toBe(0x8ea6f5);
+    expect(p.playerInk).toBe(0xffffff);
+    expect(p.label).toBe(0xa3a9ba);
   });
   it("falls back per colour for missing or unparseable tokens", () => {
-    const p = paletteFromTokens({ "--ce-board": "#171d2e", "--ce-line": "nonsense" });
+    const p = paletteFromTokens({ "--ce-board": "#171d2e", "--w-board-line": "nonsense" });
     expect(p.floor).toBe(0x171d2e);
-    expect(p.wall).toBe(DEFAULT_PALETTE.wall);
-    expect(p.exit).toBe(DEFAULT_PALETTE.exit);
+    expect(p.line).toBe(DEFAULT_PALETTE.line);
+    expect(p.thread).toBe(DEFAULT_PALETTE.thread);
+  });
+  it("defaults to the light porcelain tokens", () => {
+    expect(DEFAULT_PALETTE).toEqual(paletteFromTokens(DEFAULT_TOKENS));
+    expect(DEFAULT_PALETTE.floor).toBe(0xf4f5f1);
+  });
+});
+
+describe("isDarkPalette", () => {
+  it("is true for a dark ground only", () => {
+    expect(isDarkPalette(paletteFromTokens({ "--ce-board-well": "#0f1320" }))).toBe(true);
+    expect(isDarkPalette(DEFAULT_PALETTE)).toBe(false);
   });
 });

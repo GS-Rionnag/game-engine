@@ -5,12 +5,23 @@ import { placeOf } from "./core/state";
 import { fitScale } from "./sim";
 import { type GameSnapshot, installTestHook, type PlayerState } from "./test-hook";
 import { type Intent, type Panel, routeKey, uiMode } from "./view/input";
-import { accuseList, dialogueView, endingView, interactHint, notebookView } from "./view/model";
+import {
+  accuseList,
+  dialogueView,
+  endingView,
+  interactHint,
+  notebookEntries,
+  supportingClues,
+} from "./view/model";
+import { prefersReducedMotion } from "./view/motion";
 import { createOverlay, type OverlayModel } from "./view/overlay";
-import { paletteFromTokens } from "./view/palette";
+import { DEFAULT_TOKENS, paletteFromTokens } from "./view/palette";
+import type { FactQuotes } from "./view/quote";
 import { createScene } from "./view/scene";
 
 export type { PlayerState };
+
+const MAX_SCALE = 2.4;
 export type ThemeMode = "light" | "dark";
 export type PlayerHandle = {
   destroy(): void;
@@ -22,6 +33,8 @@ export type MountOptions = {
   tileSize?: number;
   /** Applied before the first frame so the game never flashes the default palette. */
   theme?: { tokens: Readonly<Record<string, string>>; mode: ThemeMode };
+  /** Passage text for cited facts, shown in the dialogue's "built on this line" card. */
+  quotes?: FactQuotes;
   /** Called when a move, talk or interaction yields a new clue. */
   onClueGained?: (clue: { clueId: string; text: string }) => void;
 };
@@ -34,11 +47,9 @@ export async function mountPlayer(
   const tileSize = opts.tileSize ?? 32;
   // Throws a descriptive error for a blueprint with no usable player or places.
   let state: GameState = createGame(bp);
-  const scene = createScene(
-    bp,
-    tileSize,
-    opts.theme ? paletteFromTokens(opts.theme.tokens) : undefined,
-  );
+  const scene = createScene(bp, tileSize, paletteFromTokens(opts.theme?.tokens ?? DEFAULT_TOKENS), {
+    reducedMotion: prefersReducedMotion,
+  });
   let panel: Panel | null = null;
   let selected = 0;
   let accused: string | undefined;
@@ -62,7 +73,7 @@ export async function mountPlayer(
     await app.init({
       width: 1,
       height: 1,
-      background: opts.theme ? paletteFromTokens(opts.theme.tokens).background : "#111118",
+      background: paletteFromTokens(opts.theme?.tokens ?? DEFAULT_TOKENS).background,
       antialias: true,
       autoStart: false,
       resolution: window.devicePixelRatio || 1,
@@ -104,19 +115,36 @@ export async function mountPlayer(
     stage.appendChild(overlay.root);
     cleanups.push(() => overlay.destroy());
 
+    // The canvas is repainted only when something changed or is moving.
+    let dirty = true;
     const fit = () => {
       const { w, h } = scene.size();
       const cw = el.clientWidth > 0 ? el.clientWidth : w;
-      const s = fitScale(w, h, cw, el.clientHeight);
+      // Keep the HUD row clear of the room: the room is fitted below it.
+      const top = el.clientHeight > 0 ? Math.min(56, el.clientHeight * 0.1) : 0;
+      // Small rooms are not blown up: past this a tile gets so big that lines and names turn clumsy.
+      const s = Math.min(
+        MAX_SCALE,
+        fitScale(w, h, cw, el.clientHeight > 0 ? el.clientHeight - top : 0),
+      );
       const ch = el.clientHeight > 0 ? el.clientHeight : h * s;
-      // The canvas fills the whole frame; the room is scaled to fit and centred inside it.
+      // The canvas fills the whole frame; the room is scaled to fit and centred in what is left.
       scene.root.scale.set(s);
-      scene.root.position.set((cw - w * s) / 2, (ch - h * s) / 2);
+      scene.root.position.set((cw - w * s) / 2, top + (ch - top - h * s) / 2);
+      scene.setZoom(s);
       app.renderer.resize(cw, ch);
       stage.style.width = `${cw}px`;
       stage.style.height = `${ch}px`;
-      overlay.setFontSize(Math.max(11, Math.min(17, ch / 32)));
+      overlay.setFontSize(Math.max(11, Math.min(16, ch / 57)));
       app.render();
+      dirty = false;
+      refresh();
+    };
+
+    /** A scene point (unscaled room px) in overlay pixels. */
+    const toOverlay = (p: { x: number; y: number }) => {
+      const s = scene.root.scale.x;
+      return { x: scene.root.x + p.x * s, y: scene.root.y + p.y * s };
     };
 
     const dock = (): "top" | "bottom" => {
@@ -126,20 +154,32 @@ export async function mountPlayer(
 
     const overlayModel = (): OverlayModel => ({
       mode: uiMode(state, panel),
-      dialogue: dialogueView(state),
-      notebook: notebookView(state),
+      dialogue: dialogueView(state, opts.quotes),
+      notebook: notebookEntries(state),
       suspects: accuseList(state),
       selected,
+      supporting: supportingClues(state, accuseList(state)[selected]?.characterId ?? ""),
+      ...speakerPoint(),
       hint: interactHint(state),
       ending: endingView(state, accused),
       clueCount: state.clues.length,
       dock: dock(),
     });
 
+    const speakerPoint = () => {
+      const id = state.dialogue?.characterId;
+      const at = id === undefined ? undefined : scene.anchorOf({ kind: "character", id });
+      if (!at) return {};
+      return { speakerAt: { ...toOverlay(at), r: (tileSize * 0.4 + 5) * scene.root.scale.x } };
+    };
+
     /** Brings picture and UI in line with `state`. */
     const refresh = (snap = false) => {
-      if (scene.sync(state, { snap })) fit();
-      overlay.render(overlayModel());
+      const resized = scene.sync(state, { snap });
+      scene.setSpeaker(state.dialogue?.characterId ?? null);
+      dirty = true;
+      if (resized) fit();
+      else overlay.render(overlayModel());
     };
 
     const setState = (next: GameState) => {
@@ -148,11 +188,23 @@ export async function mountPlayer(
       const newClue = gained ? next.clues.find((id) => !state.clues.includes(id)) : undefined;
       state = next;
       if (state.outcome !== "playing") panel = null;
+      refresh();
       if (gained && state.notice) {
         overlay.toast(state.notice);
-        if (newClue !== undefined) opts.onClueGained?.({ clueId: newClue, text: state.notice });
+        if (newClue !== undefined) {
+          // The clue springs from the object it was taken from, else from whoever gave it.
+          const obj = bp.objects.find((o) => o.clueId === newClue && o.placeId === state.placeId);
+          if (obj) scene.glint(obj.objectId);
+          const id = state.dialogue?.characterId;
+          const from = obj
+            ? scene.anchorOf({ kind: "object", id: obj.objectId })
+            : id === undefined
+              ? scene.anchorOf({ kind: "player" })
+              : scene.anchorOf({ kind: "character", id });
+          overlay.flyClue(from ? toOverlay(from) : undefined);
+          opts.onClueGained?.({ clueId: newClue, text: state.notice });
+        }
       }
-      refresh();
     };
     const act = (action: Action) => setState(dispatch(state, action));
 
@@ -282,7 +334,10 @@ export async function mountPlayer(
       const dt = Math.min(now - last, 100);
       last = now;
       if (!manual) scene.advance(dt);
-      app.render();
+      if (dirty || scene.busy()) {
+        app.render();
+        dirty = false;
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -298,9 +353,12 @@ export async function mountPlayer(
       scene.setPalette(palette);
       app.render();
     };
+    // Every colour in the overlay is a token read from the mount element: set defaults first.
+    for (const [name, value] of Object.entries(DEFAULT_TOKENS)) el.style.setProperty(name, value);
     if (opts.theme) {
-      for (const [name, value] of Object.entries(opts.theme.tokens))
+      for (const [name, value] of Object.entries(opts.theme.tokens)) {
         el.style.setProperty(name, value);
+      }
       el.style.colorScheme = opts.theme.mode;
     }
 
