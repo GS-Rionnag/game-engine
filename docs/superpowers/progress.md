@@ -212,7 +212,9 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | X-5 @ce/player deleted; AGENTS.md + depcruise updated (review: accept, Sonnet) | done 7038947 — check 1958; e2e 5/5 |
 | WO10.4a Settings screen (reject → fixed → accept, Opus) | done 27c77cf — check 1972; e2e 5/5 |
 | WO10.4b Accounts cards (reject: 15 s empty-list poll → main list() waits for first run → accept) | done 1e7ac20 — check 1898; e2e 5/5 |
-| WO10.4c sign-in/out flow (reject: switch off mid-sign-in → fixed) | in re-review |
+| WO10.4c sign-in/out flow (reject ×2 → accept, Opus) | done 037c8a0 |
+| WO10.4d add/edit/duplicate form + rescan (reject: secret rename, arrow-key dialog, device-name ids, shared folders → fixed → accept) | done 330399f |
+| WO10.6a accounts e2e (sign-in, default, secret never leaks, managed-folder removal) | running |
 | K2 studio-kit three r187 (llms-full split; mostly TSL) | done b993e6f · K2b core three skills running |
 | Phase N design (rev. 1 → 4; three Opus reviews + one verification; design converged at rev. 2, rev. 3–4 fixed the split so every order stays green) | **frozen** — `plans/2026-12-06-m12-phase-n-contracts.md`, waves W1–W19 |
 | K1 studio-kit Phaser + PixiJS | done c37fa7c |
@@ -269,7 +271,9 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | N1 paths (reject: node_modules writes → fixed → accept, Opus security) | done 73d7994 — 34 tests |
 | A0 desktop role maps (accept) | done 5c880b8 |
 | A0b engine role maps (reject: catalogue tests iterate every BotType → fixed → accept) | done f0df64b — wave 1 complete |
-| N2 project contracts (Opus) | running |
+| N2 project contracts (reject: col cap → fixed → accept) | done 8ddc681 — 47 tests |
+| N3 tester API v1 (accept, Opus) | done c585183 — 56 tests |
+| N4 brief contracts (reject ×2: placeholder bypasses, slug `new` → fixing) | fix running |
 ### Phase 0c usage meter (owner request)
 - Research done (`research/2026-12-06-usage-meter.md`): CLI only — Claude `get_usage` control request, Codex
   `app-server` `account/rateLimits/read`; owner OK'd Codex CLI use for usage. U0 verification running (read-only).
@@ -280,3 +284,15 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - Queued hardening order H1 (from the U3 review): packaged builds must ignore the dev/test CLI overrides
   `CE_CLAUDE_PATH` and `CE_CODEX_PATH` (main strips them from the engine host's env when `app.isPackaged`), and the
   `FAKE_CLAUDE_*` / `FAKE_CODEX_*` env prefixes stay test-only. Both providers today honour the overrides always.
+### Phase 0c usage meter — progress
+| WO | Status |
+|---|---|
+| U0 probes verified (read-only) | done 44cac34 |
+| U1 usage contracts (reject → fixed → accept) | done 1a9c874 |
+| U2 Claude probe (accept) · U2b polish (accept) | done 018a098 · 3e3063c |
+| U3 Codex probe (reject: unsafe reset ms → fixed → accept) | done 9e0f2e1 |
+| U5 view model (reject: stale dropped → fixed → accept; owner's numbers exact) | done 60801f5 |
+| U4a host usage command | running · then U4b main usage service, U4c IPC/preload, U6 widget |
+| H1 packaged builds ignore CLI overrides | in review |
+| K2b/K2c three-core skills | done 068eb7b · 909cf3e |
+- Combined e2e after U2b + 10.4d + U3: 5/5.
