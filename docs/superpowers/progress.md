@@ -214,7 +214,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | WO10.4b Accounts cards (reject: 15 s empty-list poll → main list() waits for first run → accept) | done 1e7ac20 — check 1898; e2e 5/5 |
 | WO10.4c sign-in/out flow (reject ×2 → accept, Opus) | done 037c8a0 |
 | WO10.4d add/edit/duplicate form + rescan (reject: secret rename, arrow-key dialog, device-name ids, shared folders → fixed → accept) | done 330399f |
-| WO10.6a accounts e2e (sign-in, default, secret never leaks, managed-folder removal) | running |
+| WO10.6a accounts e2e (sign-in, default, secret never leaks, managed-folder removal; review: accept, Opus) | done abbf213 — check 2304; e2e 9/9. WO10.6b hardening queued (record show/focus events and assert none; never skip settings.json or secrets/* in the leak scan; `expect.poll` for the secrets-folder removal) |
 | K2 studio-kit three r187 (llms-full split; mostly TSL) | done b993e6f · K2b core three skills running |
 | Phase N design (rev. 1 → 4; three Opus reviews + one verification; design converged at rev. 2, rev. 3–4 fixed the split so every order stays green) | **frozen** — `plans/2026-12-06-m12-phase-n-contracts.md`, waves W1–W19 |
 | K1 studio-kit Phaser + PixiJS | done c37fa7c |
@@ -273,7 +273,9 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | A0b engine role maps (reject: catalogue tests iterate every BotType → fixed → accept) | done f0df64b — wave 1 complete |
 | N2 project contracts (reject: col cap → fixed → accept) | done 8ddc681 — 47 tests |
 | N3 tester API v1 (accept, Opus) | done c585183 — 56 tests |
-| N4 brief contracts (reject ×2: placeholder bypasses, slug `new` → fixing) | fix running |
+| N4 brief contracts (reject ×2: placeholder bypasses, slug `new`, dotted TBD → fixed → accept) | done 48fe6bd |
+| A1a roles, orders, Director turn, critics (accept, Opus) | done (see git log) — check 2323 |
+| A1b events + `budget` pause · A1c IPC + settings (scope cut: no `Settings.bots`, see owner direction) | A1b in review · A1c running |
 ### Phase 0c usage meter (owner request)
 - Research done (`research/2026-12-06-usage-meter.md`): CLI only — Claude `get_usage` control request, Codex
   `app-server` `account/rateLimits/read`; owner OK'd Codex CLI use for usage. U0 verification running (read-only).
@@ -292,19 +294,39 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | U2 Claude probe (accept) · U2b polish (accept) | done 018a098 · 3e3063c |
 | U3 Codex probe (reject: unsafe reset ms → fixed → accept) | done 9e0f2e1 |
 | U5 view model (reject: stale dropped → fixed → accept; owner's numbers exact) | done 60801f5 |
-| U4a host usage command | running · then U4b main usage service, U4c IPC/preload, U6 widget |
-| H1 packaged builds ignore CLI overrides | in review |
+| U4a host usage command (accept) | done cdfe345 |
+| U4b main usage service | running · then U4c IPC/preload + e2e smoke, U6 widget (screenshots to the owner first) |
+| H1 packaged builds ignore CLI overrides (reject: accounts store needed the gated env → fixed → accept) | done b852314 |
 | K2b/K2c three-core skills | done 068eb7b · 909cf3e |
 - Combined e2e after U2b + 10.4d + U3: 5/5.
 
-### Owner decisions (2026-12-06, relayed from a side chat)
-1. Codex: approved for WO12.S4 (sign-in, image generation, `codex exec` as a bot provider) and the usage meter's Codex
-   probe.
-2. AI audio: choice delegated — S5's pick stands: ElevenLabs first (one key for SFX v3 + music; ~$0.12/min SFX,
-   ~$0.15/min music; paid plan needed for commercial output), Stability Stable Audio 2.5 fallback; procedural stays the
-   free default. The owner supplies the key in Phase P.
-3. Priority: Claude-only work first (Phase N/W/T/K/R/Q/U, usage meter wiring, accounts e2e); S4 and the Phase P
-   Codex/audio orders later.
+### Owner direction on assets and providers (2026-12-06; replaces the side-chat decisions relayed earlier)
+1. **Art** defaults to the Artist drawing in code (SVG, canvas drawing, shaders, 3D primitives; simple, clean art).
+2. **Sound** defaults to procedural (ZzFX / plinkfx), written by the Sound bot in code.
+3. Generated or downloaded assets are optional, never required for a build to finish, offered only when available AND
+   approved by the user in the Director's question round, per game: AI images via Codex (only when Codex is signed in);
+   AI audio (only when a key is saved; ElevenLabs first, Stability Stable Audio 2.5 fallback, per S5); free internet
+   sounds when no audio key is saved — explicit per-game permission, CC0 / public domain only unless the user agrees to
+   attribution terms, source URL + licence + author recorded per file, downloaded by the engine (never the game or a
+   bot), same type/size checks as uploads before `sounds/`. "No" → procedural.
+4. Research spike WO12.S6 (free CC0 sound sources and how the engine fetches them for the bots) — dispatched
+   2026-12-06, read-only, generic queries only.
+5. Codex is the only provider we can test, so media generation is tested through Codex only (image generation). AI
+   audio stays built but untested until a key exists.
+6. **Every bot role runs on Claude.** Codex only for optional image generation and the usage meter; no Codex bot-run
+   provider, no per-role provider setting unless the owner asks. → A1c told to drop `Settings.bots` / `BotProviders`;
+   Phase P's "Settings → Bots" dropped; S4 narrowed to Codex sign-in, status and image generation.
+7. Order: Claude-only work first (Phase N/W/T/K/R/Q/U, usage-meter wiring and widget, accounts e2e). S4 runs when
+   Phase P starts; internet-sound fetching lands with the Sound bot (Phase R/P). Plan updated to match.
+- Phase N follow-ups from the direction (after S6 reports): a small additive contract order — SoundSource `internet`
+  (sound-source card offers it only with no AI-audio key; allowYouDecide stays; recommended stays `procedural`),
+  per-file provenance (source URL, licence, author, retrieved, sha256) on `asset.created` + a project credits file kept
+  in exports; the frozen doc's §1.5 `BotProviders` and "a role on codex … fails start with `account`" are void.
+- A1a review notes (accept) → carry-forwards: (1) a free question id `card-<topic>` can collide with an engine-built card
+  id and fail `QuestionRound` uniqueness — refuse free ids starting `card-` in B2; (2) a `studio` ask during a mystery
+  build is accepted by `validate.ts` without a card, so the Director could wait forever — B4 rejects it (or reject now);
+  (3) the scribe running cap stays 3 until D3 drops planner/tinker/tuner, then lower it with them; (4) nit: evidence
+  `text` allows "" (doc gives only a max).
 - U4a review carry-forwards: usage probes still running at host shutdown are abandoned (their CLIs exit on stdin close)
   — register probe children in the PID ledger when it is wired to the host; main must never request usage for the
   `discovery` pseudo-account (dedupe keys on accountId); the host should replace `unavailable.message` with fixed
