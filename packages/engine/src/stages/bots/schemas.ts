@@ -4,9 +4,11 @@
  * (`DesignerOutput`, `WriterOutput`) and follow the sketches in `work-orders/2026-12-06-m11-b4-split.md`.
  *
  * Rules: every array and string is bounded; every field has a `.describe()` the model reads; every maker schema
- * allows `noop` (nothing to change) and `decline` (cannot do this). With either set the rest of the output is
- * ignored, so the minimum list lengths below are enforced by zod only (not in the JSON Schema sent to the CLI)
- * and are waived then. Cross-references (does this slug exist, is the clue reachable) are checked by canon v2 and
+ * allows `noop` (nothing to change) and `decline` (cannot do this), and lists them FIRST (models fill fields in
+ * schema order, so a model can say noop before writing the rest). With either set the rest of the output is
+ * ignored, so the minimum list lengths (`ZOD_ONLY_MINIMUMS`) are enforced by zod only (not in the JSON Schema
+ * sent to the CLI) and are waived then. Rules the CLI can see (one key of `foundAt`, two keys of a clue link) are
+ * stated as JSON Schema keywords through `.meta()`. Cross-references (does this slug exist, is the clue reachable) are checked by canon v2 and
  * the tester, not here.
  */
 import {
@@ -92,20 +94,29 @@ const decline = z
     "Set only when you cannot or should not do this task: one sentence why. The rest of the output is then ignored.",
   );
 
-/** A maker output: `shape` plus `noop`/`decline`; `mins` are minimum list lengths, waived when either is set. */
-function maker<S extends z.ZodRawShape>(
-  description: string,
-  shape: S,
-  mins: Partial<Record<keyof S & string, number>> = {},
-) {
+/**
+ * Minimum list lengths that only zod enforces (the JSON Schema sent to the CLI has none, because `noop` and
+ * `decline` waive them): schema name -> field -> minimum. The maker refinements read this table, and
+ * `promptPin` hashes it, so changing a minimum changes the pin of the types that use that schema.
+ */
+export const ZOD_ONLY_MINIMUMS = {
+  PlannerCase: { cast: 2, clues: 3 },
+  PlannerBoard: { rooms: 2 },
+  ScribeDialogue: { nodes: 3 },
+} as const satisfies Record<string, Record<string, number>>;
+
+/** A maker output: `noop`/`decline` first, then `shape`; the `ZOD_ONLY_MINIMUMS` of `name` apply unless either is set. */
+function maker<S extends z.ZodRawShape>(name: string, description: string, shape: S) {
+  const mins: Readonly<Record<string, number>> =
+    (ZOD_ONLY_MINIMUMS as Record<string, Record<string, number>>)[name] ?? {};
   return z
-    .strictObject({ ...shape, noop, decline })
+    .strictObject({ noop, decline, ...shape })
     .superRefine((value, ctx) => {
       const v = value as Record<string, unknown>;
       if (v.noop !== undefined || v.decline !== undefined) return;
       for (const [field, min] of Object.entries(mins)) {
         const list = v[field];
-        if (Array.isArray(list) && list.length < (min as number)) {
+        if (Array.isArray(list) && list.length < min) {
           ctx.addIssue({
             code: "custom",
             path: [field],
@@ -118,13 +129,17 @@ function maker<S extends z.ZodRawShape>(
 }
 
 /** Archivist, free-text need only: Haiku picks which dataset entries to open. */
-export const ArchivistSelect = maker("The dataset entries that answer the need.", {
-  slugs: z
-    .array(Slug)
-    .max(16)
-    .describe("Slugs of the entries to open, best first. Only slugs you were shown."),
-  why: z.string().max(200).describe("One sentence on why these answer the need."),
-});
+export const ArchivistSelect = maker(
+  "ArchivistSelect",
+  "The dataset entries that answer the need.",
+  {
+    slugs: z
+      .array(Slug)
+      .max(16)
+      .describe("Slugs of the entries to open, best first. Only slugs you were shown."),
+    why: z.string().max(200).describe("One sentence on why these answer the need."),
+  },
+);
 
 /** One lore card (built by code from the dataset; not an LLM output). */
 export const LoreCard = z
@@ -172,7 +187,9 @@ const CaseClue = z.strictObject({
       (f) => [f.characterId, f.objectId, f.placeId].filter((x) => x !== undefined).length === 1,
       { message: "exactly one of characterId, objectId, placeId" },
     )
-    .describe("Where the clue is found: exactly one of characterId, objectId, placeId."),
+    .describe("Where the clue is found: exactly one of characterId, objectId, placeId.")
+    // the same rule as the refinement above, for the CLI (which cannot see refinements)
+    .meta({ minProperties: 1, maxProperties: 1 }),
   implies: Slug.describe("The entity this clue points toward (usually the culprit)."),
   deduction: z.string().max(200).describe("The step of reasoning this clue gives the player."),
   claims: Claims,
@@ -187,6 +204,7 @@ const RedHerring = z.strictObject({
 
 /** Planner, write slot `case`: the case file. Locked by the engine once canon and the solver pass. */
 export const PlannerCase = maker(
+  "PlannerCase",
   "The case file: who did it and how the player can prove it.",
   {
     title: z.string().max(80).describe("Title of the game."),
@@ -228,7 +246,6 @@ export const PlannerCase = maker(
       .optional()
       .describe("Up to 6 pieces of art worth commissioning."),
   },
-  { cast: 2, clues: 3 },
 );
 
 const BoardRoom = z.strictObject({
@@ -272,6 +289,7 @@ const BoardRoom = z.strictObject({
 
 /** Planner, write slot `board`: the rooms and where everything stands. */
 export const PlannerBoard = maker(
+  "PlannerBoard",
   "The board: rooms, doors, and where characters and objects stand.",
   {
     layout: z
@@ -279,7 +297,6 @@ export const PlannerBoard = maker(
       .describe("Board-wide layout."),
     rooms: z.array(BoardRoom).max(4).describe("2 to 4 rooms."),
   },
-  { rooms: 2 },
 );
 
 const DialogueNodeShape = z.strictObject({
@@ -300,23 +317,19 @@ const DialogueNodeShape = z.strictObject({
 });
 
 /** Scribe, write slot `dialogue/<slug>`: one character's conversation graph. */
-export const ScribeDialogue = maker(
-  "One character's dialogue graph.",
-  {
-    voice: z
-      .string()
-      .max(300)
-      .describe("How this character speaks: diction, tics, attitude. Later lines must match it."),
-    nodes: z
-      .array(DialogueNodeShape)
-      .max(24)
-      .describe("3 to 24 nodes; the first is where the talk starts."),
-  },
-  { nodes: 3 },
-);
+export const ScribeDialogue = maker("ScribeDialogue", "One character's dialogue graph.", {
+  voice: z
+    .string()
+    .max(300)
+    .describe("How this character speaks: diction, tics, attitude. Later lines must match it."),
+  nodes: z
+    .array(DialogueNodeShape)
+    .max(24)
+    .describe("3 to 24 nodes; the first is where the talk starts."),
+});
 
 /** Inspector, write slot `report`: rulings on the canon warnings it was given. */
-export const InspectorReport = maker("Your ruling on each canon warning.", {
+export const InspectorReport = maker("InspectorReport", "Your ruling on each canon warning.", {
   verdict: z.enum(["pass", "fail"]).describe("pass only if every warning is dismissed."),
   summary: z.string().max(400).describe("Two or three sentences for the Director."),
   rulings: z
@@ -344,49 +357,55 @@ export const InspectorReport = maker("Your ruling on each canon warning.", {
 });
 
 /** Tinker, only when assembly fails: structural repair ops that code applies and re-tests. */
-export const TinkerRepair = maker("Structural repairs for a board that failed the tester.", {
-  moves: z
-    .array(
-      z.strictObject({
-        kind: z.enum(["cast", "object"]).describe("What to move."),
-        id: Slug.describe("The character or object."),
-        placeId: Slug.describe("The room it goes to."),
-        x: Tile("Column"),
-        y: Tile("Row"),
-      }),
-    )
-    .max(24)
-    .describe("Characters or objects to move."),
-  exits: z
-    .array(
-      z.strictObject({
-        placeId: Slug.describe("The room the door is in."),
-        to: Slug.describe("The room it leads to."),
-        side: Side,
-        op: z.enum(["add", "remove"]).describe("Add or remove the door."),
-      }),
-    )
-    .max(12)
-    .describe("Doors to add or remove."),
-  clueLinks: z
-    .array(
-      z
-        .strictObject({
-          clueId: ClueId,
-          objectId: Slug.optional().describe("Find the clue on this object."),
-          characterId: Slug.optional().describe("Have this character reveal the clue."),
-        })
-        .refine((l) => (l.objectId === undefined) !== (l.characterId === undefined), {
-          message: "exactly one of objectId, characterId",
+export const TinkerRepair = maker(
+  "TinkerRepair",
+  "Structural repairs for a board that failed the tester.",
+  {
+    moves: z
+      .array(
+        z.strictObject({
+          kind: z.enum(["cast", "object"]).describe("What to move."),
+          id: Slug.describe("The character or object."),
+          placeId: Slug.describe("The room it goes to."),
+          x: Tile("Column"),
+          y: Tile("Row"),
         }),
-    )
-    .max(8)
-    .describe("Where unreachable clues should be found instead."),
-  rationale: z.string().max(300).describe("Why these repairs fix the failure."),
-});
+      )
+      .max(24)
+      .describe("Characters or objects to move."),
+    exits: z
+      .array(
+        z.strictObject({
+          placeId: Slug.describe("The room the door is in."),
+          to: Slug.describe("The room it leads to."),
+          side: Side,
+          op: z.enum(["add", "remove"]).describe("Add or remove the door."),
+        }),
+      )
+      .max(12)
+      .describe("Doors to add or remove."),
+    clueLinks: z
+      .array(
+        z
+          .strictObject({
+            clueId: ClueId,
+            objectId: Slug.optional().describe("Find the clue on this object."),
+            characterId: Slug.optional().describe("Have this character reveal the clue."),
+          })
+          .refine((l) => (l.objectId === undefined) !== (l.characterId === undefined), {
+            message: "exactly one of objectId, characterId",
+          })
+          // clueId plus exactly one of objectId, characterId: two keys (stated for the CLI, as for foundAt)
+          .meta({ minProperties: 2, maxProperties: 2 }),
+      )
+      .max(8)
+      .describe("Where unreachable clues should be found instead."),
+    rationale: z.string().max(300).describe("Why these repairs fix the failure."),
+  },
+);
 
 /** Artist, write slot `art/<id>`: one prop, room style or token. */
-export const ArtistArt = maker("One piece of art.", {
+export const ArtistArt = maker("ArtistArt", "One piece of art.", {
   style: z.string().max(60).describe("The art style in a few words."),
   palette: z.array(Hex).max(6).describe("Up to 6 colours used."),
   prompt: z.string().max(300).describe("What the art shows, as a short description."),
@@ -411,7 +430,7 @@ export const ArtistArt = maker("One piece of art.", {
 });
 
 /** Tuner, write slot `tuning`. */
-export const TunerTuning = maker("Difficulty and hint tuning.", {
+export const TunerTuning = maker("TunerTuning", "Difficulty and hint tuning.", {
   difficulty: z.enum(["easy", "normal", "hard"]).describe("Overall difficulty."),
   hints: z
     .array(

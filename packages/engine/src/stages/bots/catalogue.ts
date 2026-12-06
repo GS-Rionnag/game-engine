@@ -1,7 +1,7 @@
 /**
  * The bot catalogue (WO11.B4-2): one data entry per bot type in `catalogue.json` — model, prompt file, output
  * schema, limits, tools, studio-kit plugin, MCP servers and the slot kinds the type writes. Adding a type means a
- * prompt, a schema and an entry (spec §3). The generic executor reads it; `promptPins` feeds the memo key so a
+ * prompt, a schema and an entry (spec §3). The generic executor reads it; `promptPin`/`promptPins` feed the memo key so a
  * changed prompt, schema or model never replays a stale recorded run (split doc, gap 4).
  */
 import { createHash } from "node:crypto";
@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { SlotKind } from "../../burrow/types";
 import { toCliJsonSchema } from "../../providers/claude/schema";
 import raw from "./catalogue.json";
-import { BOT_SCHEMAS } from "./schemas";
+import { BOT_SCHEMAS, ZOD_ONLY_MINIMUMS } from "./schemas";
 
 const SLOT_KINDS = [
   "lore",
@@ -160,35 +160,57 @@ function stable(value: unknown): string {
   return JSON.stringify(value);
 }
 
+type Minimums = Readonly<Record<string, Readonly<Record<string, number>>>>;
+
 /**
- * Per bot type, a sha256 over the prompt texts its runs use, the JSON Schema the CLI is given for each of its
- * output schemas, and the whole entry (model, limits, tools, plugin, variants). Any of the three changing changes the
- * pin; nothing else does (other types' prompts included). `promptTexts` is keyed by prompt file name; a missing
- * text throws, so a pin never silently ignores a prompt.
+ * One bot type's sha256 over the prompt texts its runs use, the JSON Schema the CLI is given for each of its output
+ * schemas, the zod-only minimums of those schemas (`ZOD_ONLY_MINIMUMS`, which the JSON Schema cannot show) and the
+ * whole entry (model, limits, tools, plugin, variants). Any of them changing changes the pin; nothing else does
+ * (other types' prompts included). `promptTexts` is keyed by prompt file name; a text missing for any of the type's
+ * prompt files throws an error naming that file, so a pin never silently ignores a prompt.
+ */
+export function promptPin(
+  catalogue: Catalogue,
+  type: BotType,
+  promptTexts: Readonly<Record<string, string>>,
+  schemas: Readonly<Record<string, z.ZodType>> = BOT_SCHEMAS,
+  minimums: Minimums = ZOD_ONLY_MINIMUMS,
+): string {
+  const entry = catalogue[type];
+  const prompts: Record<string, string> = {};
+  for (const file of promptFiles(entry)) {
+    const text = promptTexts[file];
+    if (text === undefined) throw new Error(`no prompt text for ${file} (${type})`);
+    prompts[file] = text;
+  }
+  const jsonSchemas: Record<string, unknown> = {};
+  const zodOnly: Record<string, unknown> = {};
+  for (const run of runsOf(entry)) {
+    const schema = schemas[run.schema];
+    if (schema === undefined) throw new Error(`no schema ${run.schema} (${type})`);
+    jsonSchemas[run.schema] = toCliJsonSchema(schema);
+    zodOnly[run.schema] = minimums[run.schema] ?? {};
+  }
+  return createHash("sha256")
+    .update(stable({ prompts, schemas: jsonSchemas, zodOnly, entry }))
+    .digest("hex");
+}
+
+/**
+ * The pins (see `promptPin`) of every type whose prompt texts, all variants included, are present in
+ * `promptTexts`. Types with a missing text are omitted rather than throwing: some prompts arrive in later waves,
+ * and the types that are ready must still be pinnable. Use `promptPin` for a type that must be complete.
  */
 export function promptPins(
   catalogue: Catalogue,
   promptTexts: Readonly<Record<string, string>>,
   schemas: Readonly<Record<string, z.ZodType>> = BOT_SCHEMAS,
-): Record<BotType, string> {
-  const pins = {} as Record<BotType, string>;
+  minimums: Minimums = ZOD_ONLY_MINIMUMS,
+): Partial<Record<BotType, string>> {
+  const pins: Partial<Record<BotType, string>> = {};
   for (const type of BotType.options) {
-    const entry = catalogue[type];
-    const prompts: Record<string, string> = {};
-    for (const file of promptFiles(entry)) {
-      const text = promptTexts[file];
-      if (text === undefined) throw new Error(`no prompt text for ${file} (${type})`);
-      prompts[file] = text;
-    }
-    const jsonSchemas: Record<string, unknown> = {};
-    for (const run of runsOf(entry)) {
-      const schema = schemas[run.schema];
-      if (schema === undefined) throw new Error(`no schema ${run.schema} (${type})`);
-      jsonSchemas[run.schema] = toCliJsonSchema(schema);
-    }
-    pins[type] = createHash("sha256")
-      .update(stable({ prompts, schemas: jsonSchemas, entry }))
-      .digest("hex");
+    if (promptFiles(catalogue[type]).some((file) => promptTexts[file] === undefined)) continue;
+    pins[type] = promptPin(catalogue, type, promptTexts, schemas, minimums);
   }
   return pins;
 }

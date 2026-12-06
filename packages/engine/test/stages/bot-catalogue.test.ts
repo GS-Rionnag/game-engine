@@ -9,6 +9,7 @@ import {
   CatalogueEntry,
   loadCatalogue,
   promptFiles,
+  promptPin,
   promptPins,
   resolveRun,
 } from "../../src/stages/bots/catalogue";
@@ -24,6 +25,7 @@ import {
   ScribeDialogue,
   TinkerRepair,
   TunerTuning,
+  ZOD_ONLY_MINIMUMS,
 } from "../../src/stages/bots/schemas";
 
 
@@ -159,6 +161,18 @@ const examples = {
 } as const;
 
 const NAMES = Object.keys(BOT_SCHEMAS);
+const MAKERS = [
+  "ArchivistSelect",
+  "PlannerCase",
+  "PlannerBoard",
+  "ScribeDialogue",
+  "InspectorReport",
+  "TinkerRepair",
+  "ArtistArt",
+  "TunerTuning",
+] as const;
+// biome-ignore lint/suspicious/noExplicitAny: a loose view of generated JSON Schema
+type Json = any;
 /** The schemas defined in this work order; the others are the contracts' own. */
 const OWN = Object.keys(examples);
 
@@ -335,6 +349,64 @@ describe("bot schemas", () => {
       expect(shape.decline?.safeParse("x".repeat(201)).success).toBe(false);
     }
     expect(Object.keys(CriticJudge.shape)).not.toContain("noop");
+  });
+
+  it("puts noop and decline first in every maker schema's JSON Schema", () => {
+    for (const name of MAKERS) {
+      const json = toCliJsonSchema(BOT_SCHEMAS[name]) as { properties: Record<string, unknown> };
+      expect(Object.keys(json.properties).slice(0, 2), name).toEqual(["noop", "decline"]);
+    }
+  });
+
+  it("states foundAt (one key) and clueLinks (two keys) in the JSON Schema the CLI gets", () => {
+    const found = (toCliJsonSchema(PlannerCase) as unknown as Json).properties.clues.items
+      .properties.foundAt;
+    expect(found).toMatchObject({ minProperties: 1, maxProperties: 1 });
+    expect(typeof found.description).toBe("string");
+    const link = (toCliJsonSchema(TinkerRepair) as unknown as Json).properties.clueLinks.items;
+    expect(link).toMatchObject({ minProperties: 2, maxProperties: 2 });
+  });
+
+  it("zod and the JSON Schema agree on foundAt and clueLink key counts", () => {
+    const json = toCliJsonSchema(PlannerCase) as unknown as Json;
+    const foundJson = json.properties.clues.items.properties.foundAt;
+    const linkJson = (toCliJsonSchema(TinkerRepair) as unknown as Json).properties.clueLinks.items;
+    const fits = (j: { minProperties: number; maxProperties: number }, o: object) =>
+      Object.keys(o).length >= j.minProperties && Object.keys(o).length <= j.maxProperties;
+    const foundAt = (o: object) =>
+      PlannerCase.safeParse({
+        ...examples.PlannerCase,
+        clues: [{ ...clue(1), foundAt: o }, clue(2), clue(3)],
+      }).success;
+    const link = (o: object) =>
+      TinkerRepair.safeParse({ ...examples.TinkerRepair, clueLinks: [o] }).success;
+    for (const o of [
+      {},
+      { objectId: "a" },
+      { placeId: "p" },
+      { objectId: "a", characterId: "b" },
+      { objectId: "a", characterId: "b", placeId: "p" },
+    ]) {
+      expect(foundAt(o), JSON.stringify(o)).toBe(fits(foundJson, o));
+    }
+    for (const o of [
+      { clueId: "clue.a" },
+      { clueId: "clue.a", objectId: "a" },
+      { clueId: "clue.a", characterId: "b" },
+      { clueId: "clue.a", objectId: "a", characterId: "b" },
+    ]) {
+      expect(link(o), JSON.stringify(o)).toBe(fits(linkJson, o));
+    }
+  });
+
+  it("declares the zod-only minimums in one table the refinements read", () => {
+    expect(ZOD_ONLY_MINIMUMS).toEqual({
+      PlannerCase: { cast: 2, clues: 3 },
+      PlannerBoard: { rooms: 2 },
+      ScribeDialogue: { nodes: 3 },
+    });
+    const none = { ...examples.PlannerCase, cast: examples.PlannerCase.cast.slice(0, 1) };
+    expect(PlannerCase.safeParse(none).error?.issues[0]?.message).toContain("at least 2");
   });
 
   it("rejects out-of-bounds output", () => {
@@ -573,9 +645,38 @@ describe("promptPins", () => {
     expect(next.scribe).toBe(base.scribe);
   });
 
-  it("throws on a missing prompt text", () => {
+  it("pins the types whose prompts are present and omits the rest", () => {
     const t = texts();
     delete t["inspector.md"];
-    expect(() => promptPins(cat, t)).toThrow(/no prompt text for inspector\.md/);
+    delete t["critic-vote.md"]; // one of the critic's four variants is enough to omit it
+    const pins = promptPins(cat, t);
+    expect(pins.inspector).toBeUndefined();
+    expect(pins.critic).toBeUndefined();
+    expect(Object.keys(pins).sort()).toEqual(
+      BotType.options.filter((x) => x !== "inspector" && x !== "critic").sort(),
+    );
+    for (const x of Object.keys(pins) as BotType[]) expect(pins[x]).toBe(base[x]);
+  });
+
+  it("promptPin throws naming the missing file, for that type only", () => {
+    const t = texts();
+    delete t["inspector.md"];
+    expect(() => promptPin(cat, "inspector", t)).toThrow(/no prompt text for inspector\.md/);
+    expect(promptPin(cat, "scribe", t)).toBe(base.scribe);
+    expect(promptPin(cat, "inspector", texts())).toBe(base.inspector);
+  });
+
+  it("changes the pin of exactly the types using a schema whose zod-only minimum changed", () => {
+    const edit = (schema: keyof typeof ZOD_ONLY_MINIMUMS, field: string, min: number) => ({
+      ...ZOD_ONLY_MINIMUMS,
+      [schema]: { ...ZOD_ONLY_MINIMUMS[schema], [field]: min },
+    });
+    const pinsWith = (m: Record<string, Record<string, number>>) =>
+      promptPins(cat, texts(), BOT_SCHEMAS, m);
+    const changed = (m: Record<string, Record<string, number>>) =>
+      BotType.options.filter((t) => pinsWith(m)[t] !== base[t]);
+    expect(changed(edit("PlannerCase", "clues", 4))).toEqual(["planner"]);
+    expect(changed(edit("ScribeDialogue", "nodes", 4))).toEqual(["scribe"]);
+    expect(changed(ZOD_ONLY_MINIMUMS)).toEqual([]);
   });
 });
