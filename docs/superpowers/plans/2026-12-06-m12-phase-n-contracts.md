@@ -411,3 +411,16 @@ finding the user may waive after one fix attempt.
 
 ## 7. Open questions (none block a schema)
 - `studio-events.jsonl` source: hand-written in C1 (default) vs recorded from the studio runner in B10 — default hand-written, re-recorded in B10.
+
+## 8. Review carry-forwards (from order reviews after the freeze)
+- **N1 review → B1a:** the folded duplicate guard compares each write against existing files PLUS earlier writes in the
+  same commit (`src/Foo.ts` + `src/foo.ts`, `src/a` + `src/a/b.ts` in one commit must be refused); `project.import`
+  rejects folded duplicates (`foldedIndex` keeps the last silently).
+- **N1 review → B3a/B4:** nothing protects `src/ce/**` until these land. The read-only check on a lease uses
+  `globsOverlap(readOnly, lease)` (NOT `globCovers` — `globCovers("src/ce/**","src/**")` is false); the commit reducer
+  also checks every written path with `READ_ONLY_FOR_BOTS.some(r => globCovers(r, path))` regardless of lease; the
+  Builder's exemption from `module` is explicit and does NOT exempt it from READ_ONLY_FOR_BOTS; add an end-to-end test
+  where a coder and a builder each try to write `src/CE/index.ts` and both are refused.
+- **N1 review → Phase T:** S2's project reader must skip only the top-level `dist/` (not `src/dist/…`), and refuse (not
+  skip) `node_modules` anywhere; Windows long paths (200-char project path under AppData) need `\?\` or long-path
+  support for writes.
