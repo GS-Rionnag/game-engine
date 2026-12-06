@@ -188,3 +188,12 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - **All M11 work stopped** (D6b-fix and B4-4 cancelled mid-run; B4-5…B4-10, B8a1-fix, B8a2… not started). Spec rev. 3
   approved: `specs/2026-12-06-studio-any-game-design.md`; plan: `plans/2026-12-06-m12-studio.md`; studio-kit research:
   `research/2026-12-06-studio-kit-skills-mcps.md`. Execution moves to a new orchestrator chat.
+
+## M12 The Studio — execution (orchestrator session, 2026-12-06)
+| WO | Status |
+|---|---|
+| 0a B2c4 PID-ledger tune (review: accept, Opus) | done e220f22 — check 2454 tests; e2e 10/10 |
+| S1 engines in the sandbox (Opus) · S2 build in the utility process (Sonnet) · S3 replay + LLM tester (Opus) | running (shared checkout; research doc + scratch only) |
+| Phase X deletion inventory (read-only, Sonnet) | running |
+| 0b host wiring, split: 0b-1 host provider per command + account commands; 0b-2a engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
+- Note (0a review): `kill9.test.ts` still cites a removed `SPAWN_TOLERANCE_MS` and a symmetric ±2 s helper window; harmless (stricter), tidy with the next engine-test order.
