@@ -288,7 +288,7 @@ const REQUEST_PATTERNS: RegExp[] = [
 ];
 
 /** True when `text` reads as an order to do work (see the module comment for the exact rules). */
-function looksLikeWorkAssignment(text: string): boolean {
+export function looksLikeWorkAssignment(text: string): boolean {
   if (EXPLICIT_ASSIGNMENT.test(text)) return true;
   const sentences = text.split(/(?<=[.!?\n])\s+/);
   return sentences.some((s) => WORK_OBJECT.test(s) && REQUEST_PATTERNS.some((p) => p.test(s)));

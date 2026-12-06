@@ -13,10 +13,8 @@
  * - A provider error is not thrown: the asker gets "I couldn't answer right now." (cost 0) so the thread
  *   can close. The one exception is an abort: when `signal` is aborted the error is rethrown, because
  *   the engine is cancelling and wants no answer journaled.
- * - The callee can't assign work, so a model sentence that reads as an assignment is dropped. The mailbox's
- *   heuristic (`looksLikeWorkAssignment`) is not exported, so `ASSIGNMENT` below is a smaller local
- *   version of the same rules (explicit assignment; "please/can you/you must <verb>"; a sentence that
- *   opens with a work verb). Like the mailbox's it errs toward letting chatter through.
+ * - The callee can't assign work, so a model sentence that reads as an assignment is dropped, using the
+ *   mailbox's `looksLikeWorkAssignment` (one heuristic for both paths).
  *
  * Imports no `node:*`, timers or I/O of its own.
  */
@@ -25,7 +23,7 @@ import type { AgentProvider, BotId, CanonClaim, DatasetWorld } from "@ce/contrac
 import { z } from "zod";
 import { checkCanonV2, indexDataset } from "../checks";
 import type { DatasetIndex } from "../checks/canon-v2";
-import { MAX_ANSWER_WORDS, MAX_PEER_TEXT_CHARS } from "./mailbox";
+import { looksLikeWorkAssignment, MAX_ANSWER_WORDS, MAX_PEER_TEXT_CHARS } from "./mailbox";
 import type { OrderRecord, Workbench, WorkbenchSlice } from "./types";
 import { sliceFor } from "./workbench";
 
@@ -88,29 +86,10 @@ function capWords(text: string): string {
 
 // ── Work assignments ────────────────────────────────────────────────────────────────────────────
 
-const VERBS =
-  "(?:write|rewrite|draft|compose|create|make|build|paint|draw|fix|redo|do|update|change|edit|revise|replace|rename|add|insert|remove|delete|assign|generate|produce|implement|tune|assemble|polish)";
-const ASSIGNMENT = [
-  /\bi(?:'m|\s+am)?\s+(?:assign|instruct)\w*\s+you\b/i,
-  /\bassigned\s+to\s+you\b/i,
-  /\byour\s+(?:new\s+)?(?:task|assignment|job|order)\s+is\b/i,
-  new RegExp(`\\b(?:please|pls|kindly)\\s+(?:go\\s+|just\\s+|now\\s+)?${VERBS}\\b`, "i"),
-  new RegExp(`\\b(?:can|could|would|will)\\s+you\\s+(?:please\\s+)?(?:go\\s+)?${VERBS}\\b`, "i"),
-  new RegExp(`\\byou\\s+(?:must|need\\s+to|have\\s+to|should|shall)\\s+${VERBS}\\b`, "i"),
-  new RegExp(`^(?:now\\s+|then\\s+|next\\s+|go\\s+|just\\s+)?${VERBS}\\b(?!\\s*:)`, "i"),
-];
-const NOT_AN_ORDER = /^(?:do\s+not|don't|make\s+(?:sure|certain))\b/i;
-
-function looksAssigned(sentence: string): boolean {
-  const s = sentence.trim();
-  if (NOT_AN_ORDER.test(s)) return false;
-  return ASSIGNMENT.some((p) => p.test(s));
-}
-
 function withoutAssignments(text: string): string {
   return text
     .split(/(?<=[.!?\n])\s+/)
-    .filter((s) => !looksAssigned(s))
+    .filter((s) => !looksLikeWorkAssignment(s))
     .join(" ")
     .trim();
 }
