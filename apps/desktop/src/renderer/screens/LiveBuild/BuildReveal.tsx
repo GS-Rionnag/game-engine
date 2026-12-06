@@ -91,6 +91,11 @@ export function BuildReveal({ build, book, playRef, onDone }: BuildRevealProps) 
         duration: 150,
         easing: EASE_OUT_STRONG,
       }),
+      // Threads let go first (exit): their ends sit on panes that are about to move.
+      fade(live.querySelector("[data-thread-overlay]"), [{ opacity: 1 }, { opacity: 0 }], {
+        duration: 150,
+        easing: EASE_OUT_STRONG,
+      }),
       fade(
         board,
         [

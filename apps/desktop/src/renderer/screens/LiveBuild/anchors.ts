@@ -6,6 +6,7 @@
  */
 import { createContext, useContext } from "react";
 import type { QuoteCardHandle } from "../../components/QuoteCard";
+import type { ThreadHover } from "../../lib/live-build/threads";
 import type { ThreadSpec } from "../../lib/live-build/view";
 
 export interface ViewportPoint {
@@ -13,7 +14,7 @@ export interface ViewportPoint {
   y: number;
 }
 
-/** @public The thread overlay (next task) reads this through `ThreadAnchorsContext` or `anchorsRef`. */
+/** @public The thread overlay (ThreadOverlay.tsx) reads this through `ThreadAnchorsContext`; tests through `anchorsRef`. */
 export interface ThreadAnchors {
   /** Threads at the current presentation cursor, in the order they were tied. */
   threads(): readonly ThreadSpec[];
@@ -25,6 +26,10 @@ export interface ThreadAnchors {
   boardPaneRect(): DOMRect | null;
   /** Fires after anything that moves an anchor: a new step, a resize, a pane scroll. Returns unsubscribe. */
   subscribe(listener: () => void): () => void;
+  /** The quote or board element the user points at or focuses (its threads light up, the rest drop back). */
+  hover(): ThreadHover;
+  /** Fires when the hover changes (no geometry moves). Returns unsubscribe. */
+  subscribeHover(listener: () => void): () => void;
 }
 
 /** The mutable side the panes write to. */
@@ -36,6 +41,8 @@ export class AnchorRegistry implements ThreadAnchors {
   bookEl: HTMLElement | null = null;
   boardEl: HTMLElement | null = null;
   private queued = false;
+  private hovered: ThreadHover = null;
+  private hoverListeners = new Set<() => void>();
 
   threads = () => this.threadList;
   quoteRect = (factId: string) => this.quotes.get(factId)?.getAnchorRect(factId) ?? null;
@@ -48,6 +55,19 @@ export class AnchorRegistry implements ThreadAnchors {
       this.listeners.delete(listener);
     };
   };
+
+  hover = () => this.hovered;
+  subscribeHover = (listener: () => void) => {
+    this.hoverListeners.add(listener);
+    return () => {
+      this.hoverListeners.delete(listener);
+    };
+  };
+  setHover(next: ThreadHover) {
+    if (JSON.stringify(next) === JSON.stringify(this.hovered)) return;
+    this.hovered = next;
+    for (const l of this.hoverListeners) l();
+  }
 
   setQuote(factId: string, handle: QuoteCardHandle | null) {
     if (handle) this.quotes.set(factId, handle);

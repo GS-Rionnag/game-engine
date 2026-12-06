@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TAMSIN_CREW } from "../../components/CrewCard";
 import { useMotionReduced } from "../../components/Toast/use-motion-reduced";
 import {
@@ -426,7 +426,8 @@ export const BoardPane = memo(function BoardPane({
     y: fit.oy + p.y * T * fit.scale,
   });
 
-  useEffect(() => {
+  // Before the overlay measures in the same commit (layout effects run in tree order), so knots never lag a frame.
+  useLayoutEffect(() => {
     if (!registry) return;
     registry.boardEl = paneRef.current;
     registry.setBoard((key) => {
@@ -484,6 +485,14 @@ export const BoardPane = memo(function BoardPane({
               aria-hidden
               data-testid="board-plan"
               className="absolute inset-0 size-full"
+              // Pointing at a piece lights its threads (the overlay above takes no pointer events).
+              onPointerOver={(ev) => {
+                const key = (ev.target as Element)
+                  .closest("[data-board-anchor]")
+                  ?.getAttribute("data-board-anchor");
+                registry?.setHover(key ? { elementKey: key } : null);
+              }}
+              onPointerLeave={() => registry?.setHover(null)}
               viewBox={`0 0 ${size.width} ${size.height}`}
             >
               <Lattice />

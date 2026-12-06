@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FactChip } from "../../components/FactChip";
 import {
   chapterLabel,
@@ -98,12 +98,17 @@ function Passage({
         ) : null}
         <div className="flex flex-wrap gap-1.5">
           {facts.map((f) => (
-            <FactChip
+            // biome-ignore lint/a11y/noStaticElementInteractions: focus and hover bubble up from the chip's button; they light its threads like the quote it stands in for
+            <span
               key={f.factId}
-              id={f.factId}
-              name={nameOf(names, f.factId)}
-              footnote={f.footnote}
-            />
+              className="inline-flex"
+              onFocus={() => setHovered(f.factId)}
+              onBlur={() => setHovered(null)}
+              onPointerEnter={() => setHovered(f.factId)}
+              onPointerLeave={() => setHovered(null)}
+            >
+              <FactChip id={f.factId} name={nameOf(names, f.factId)} footnote={f.footnote} />
+            </span>
           ))}
         </div>
       </div>
@@ -197,6 +202,10 @@ export const BookPane = memo(function BookPane({
   useEffect(() => {
     if (registry) registry.bookEl = scrollRef.current;
   }, [registry]);
+  // A new passage can push the ones below it down: thread starts move.
+  useLayoutEffect(() => {
+    registry?.notify();
+  });
 
   return (
     <section

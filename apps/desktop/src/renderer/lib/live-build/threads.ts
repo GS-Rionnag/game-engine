@@ -1,0 +1,193 @@
+/**
+ * Pure geometry and selection for the red thread overlay (DESIGN.md 4.1 "Fact → thread", 4.4, 6 "Threads").
+ * No DOM: callers read rects first, pass plain numbers in, and write the results out.
+ */
+import type { ThreadSpec } from "./view";
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** The parts of a DOMRect the geometry needs (viewport or overlay coordinates, as long as all agree). */
+export interface Box {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export const THREAD = {
+  /** Paths drawn at once at most; older threads collapse to their knots (DESIGN.md 4.4). */
+  cap: 40,
+  /** Threads drawing at the same time at most; the rest fade in. */
+  maxDrawing: 3,
+  /** A patch citing several facts draws one thread per fact, this far apart. */
+  stagger: 60,
+  /** A fresh thread stays at full opacity (and the newest keeps its glow) this long after it lands. */
+  freshMs: 2400,
+  /** A quote scrolled out of view attaches here: inside the top edge, and above the bottom fade. */
+  edgeTop: 6,
+  edgeBottom: 30,
+  /** How far the curve eases out of the edge and into the element (the mockup's 90 / 120 px). */
+  easeOut: 90,
+  easeIn: 120,
+} as const;
+
+export interface ThreadStart {
+  /** Where the thread leaves the book pane (its right edge). */
+  x: number;
+  y: number;
+  /** Where the lead begins, just after the span's last word; null when the start is clamped or flush. */
+  leadX: number | null;
+  /** The quote is scrolled out of view and the start sits on this edge. */
+  edge: "top" | "bottom" | null;
+}
+
+/**
+ * Where a thread leaves the book pane: the pane's right edge, level with the quote's last line (a little below its
+ * middle, like an underline). A quote above or below the visible pane clamps to that edge.
+ */
+export function threadStart(
+  quote: (Box & { height: number }) | null,
+  pane: Box,
+): ThreadStart | null {
+  if (!quote) return null;
+  const y = quote.top + quote.height / 2 + Math.min(7, quote.height * 0.32);
+  const x = pane.right;
+  if (y < pane.top + THREAD.edgeTop)
+    return { x, y: pane.top + THREAD.edgeTop, leadX: null, edge: "top" };
+  if (y > pane.bottom - THREAD.edgeBottom)
+    return { x, y: pane.bottom - THREAD.edgeBottom, leadX: null, edge: "bottom" };
+  const leadX = quote.right + 3;
+  return { x, y, leadX: leadX < x - 4 ? leadX : null, edge: null };
+}
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * The thread's path: a lead from the span to the pane edge, then one cubic that leaves level and arrives level,
+ * easing out 90 px and in 120 px (scaled down when the element is close, so the curve never loops).
+ */
+export function threadPath(start: ThreadStart, end: Point): string {
+  const dx = Math.abs(end.x - start.x);
+  const c1 = start.x + Math.min(THREAD.easeOut, dx * 0.3);
+  const c2 = end.x - Math.min(THREAD.easeIn, dx * 0.4);
+  const head =
+    start.leadX === null
+      ? `M${r1(start.x)} ${r1(start.y)}`
+      : `M${r1(start.leadX)} ${r1(start.y)}H${r1(start.x)}`;
+  return `${head}C${r1(c1)} ${r1(start.y)} ${r1(c2)} ${r1(end.y)} ${r1(end.x)} ${r1(end.y)}`;
+}
+
+/** The thread token: `clamp(500, distancePx × 0.9, 900)` ms (DESIGN.md 4). */
+export function drawDuration(from: Point, to: Point): number {
+  const d = Math.hypot(to.x - from.x, to.y - from.y);
+  return Math.round(Math.min(900, Math.max(500, d * 0.9)));
+}
+
+/** Knot offsets from the element's anchor, in screen px, by element kind (the key's prefix). */
+const KNOT_AT: Record<string, Point> = {
+  room: { x: 0, y: 14 },
+  cast: { x: -12, y: -12 },
+  object: { x: -12, y: -12 },
+  clue: { x: -15, y: -15 },
+  dialogue: { x: -16, y: -20 },
+};
+const KNOT_STEP = 16;
+/** Knots fan out this far at most; further ones stack on the last (a room can rest on many facts). */
+const KNOT_FAN = 3;
+
+/** Where a thread's knot sits: beside the piece (up-left, as in the mockup), one knot width left per extra fact. */
+export function knotPoint(anchor: Point, elementKey: string, index: number): Point {
+  const kind = elementKey.slice(0, elementKey.indexOf(":"));
+  const off = KNOT_AT[kind] ?? { x: -12, y: -12 };
+  return { x: anchor.x + off.x - Math.min(index, KNOT_FAN) * KNOT_STEP, y: anchor.y + off.y };
+}
+
+/** Each thread's index among its element's threads (for `knotPoint`). */
+export function knotIndexes(threads: readonly ThreadSpec[]): Map<string, number> {
+  const count = new Map<string, number>();
+  const out = new Map<string, number>();
+  for (const t of threads) {
+    const i = count.get(t.elementKey) ?? 0;
+    out.set(t.id, i);
+    count.set(t.elementKey, i + 1);
+  }
+  return out;
+}
+
+/** What the user points at or focuses: a quote (its fact) or a board element. */
+export type ThreadHover = { factId: string } | { elementKey: string } | null;
+
+export interface ThreadLook {
+  /** Draw the path (else only the knot shows). */
+  path: boolean;
+  /** Full opacity for a while after landing. */
+  fresh: boolean;
+  /** The one path with a glow (dark mode): the newest fresh thread. */
+  glow: boolean;
+  /** Matches the hover: shown at 1 while the rest drop back. */
+  hot: boolean;
+}
+
+/**
+ * How each thread shows (DESIGN.md 4.4): the newest `cap` by tie order keep a path and older ones collapse to knots;
+ * one glow at most; hovering a quote or an element lights its threads only (and brings collapsed ones back).
+ */
+export function threadLooks(
+  threads: readonly ThreadSpec[],
+  { hover, fresh }: { hover: ThreadHover; fresh: ReadonlySet<string> },
+): Map<string, ThreadLook> {
+  const byAge = threads.map((t, i) => ({ t, i })).sort((a, b) => b.t.seq - a.t.seq || b.i - a.i);
+  const newest = new Set(byAge.slice(0, THREAD.cap).map(({ t }) => t.id));
+  const glow = byAge.find(({ t }) => fresh.has(t.id))?.t.id;
+  const out = new Map<string, ThreadLook>();
+  for (const t of threads) {
+    const hot =
+      hover !== null &&
+      ("factId" in hover ? t.factId === hover.factId : t.elementKey === hover.elementKey);
+    out.set(t.id, {
+      path: newest.has(t.id) || hot,
+      fresh: fresh.has(t.id),
+      glow: t.id === glow,
+      hot,
+    });
+  }
+  return out;
+}
+
+/**
+ * Which new threads draw on and which fade in: at most `maxDrawing` draw at once (counting ones still drawing),
+ * overlapped `stagger` ms apart; `delay: null` means fade in. `instant` (reduced motion, a burst applied at once)
+ * fades all of them; a burst larger than `maxDrawing` lands settled except its newest thread, so it doesn't flare.
+ * Returns the updated end times of draws in flight.
+ */
+export function planDraws(
+  items: readonly { id: string; duration: number }[],
+  now: number,
+  activeEnds: readonly number[],
+  { instant = false }: { instant?: boolean } = {},
+): { plans: { id: string; delay: number | null; fresh: boolean }[]; activeEnds: number[] } {
+  const ends = activeEnds.filter((e) => e > now);
+  if (instant) {
+    const burst = items.length > THREAD.maxDrawing;
+    return {
+      plans: items.map(({ id }, i) => ({
+        id,
+        delay: null,
+        fresh: !burst || i === items.length - 1,
+      })),
+      activeEnds: ends,
+    };
+  }
+  let drawn = 0;
+  const plans = items.map(({ id, duration }) => {
+    if (ends.length >= THREAD.maxDrawing) return { id, delay: null, fresh: true };
+    const delay = drawn * THREAD.stagger;
+    drawn++;
+    ends.push(now + delay + duration);
+    return { id, delay, fresh: true };
+  });
+  return { plans, activeEnds: ends };
+}
