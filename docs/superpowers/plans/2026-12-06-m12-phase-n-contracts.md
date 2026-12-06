@@ -521,3 +521,10 @@ finding the user may waive after one fix attempt.
   REDUCER too (engine-origin orders bypass validate); in a remix the Director re-asks parent art/sound sources no longer
   available and slugs missing from the current world. B7b's fallback never proposes with stale answers. B10 passes
   `origin` on live reduces and journals answers / import / approve as `host`.
+- **B3a review (accept) → B3b / B4:** B3b's scheduler runs `checkWrites` + `canAcquire` BEFORE journaling
+  `order.admit` (a refused/blocked admit throws and could retry forever) — export one shared resolver. B4: run
+  `checkWrites` in `validate` at order creation; refuse a maker order with `writes: []` (it leases nothing); designer /
+  builder orders naming a module are refused (stricter than §2.1 — align validate); a design change doesn't re-check globs
+  already leased by live orders. Studio journals from before B3a won't replay `order.start` (fine: studio not wired yet).
+- **T16 (merged) → T15 / Phase Q:** `no-captured-text` joined canon v2's code union (additive); `unknown-name` stays a
+  warning — show warnings to the Inspector.
