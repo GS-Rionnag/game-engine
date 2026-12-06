@@ -84,6 +84,56 @@ describe("settings store", () => {
     });
     await expect(store.set({ motion: "slow" })).rejects.toThrow();
   });
+  it("updates crewSize and criticPanel, keeping theme, motion and accounts", async () => {
+    const file = path.join(await tmp(), "settings.json");
+    const account = {
+      id: "work",
+      driver: "claude",
+      displayName: "Work",
+      enabled: true,
+      managedConfigDir: false,
+      env: [],
+    };
+    await writeFile(
+      file,
+      JSON.stringify({
+        theme: "dark",
+        motion: "full",
+        accounts: [account],
+        defaultAccountId: "work",
+      }),
+    );
+    const store = createSettingsStore(file);
+    const afterSize = await store.set({ crewSize: "large" });
+    expect(afterSize).toMatchObject({
+      theme: "dark",
+      motion: "full",
+      crewSize: "large",
+      criticPanel: "full",
+      defaultAccountId: "work",
+    });
+    expect(afterSize.accounts).toEqual([account]);
+    const afterPanel = await store.set({ criticPanel: "off" });
+    expect(afterPanel).toMatchObject({ crewSize: "large", criticPanel: "off", theme: "dark" });
+    expect(afterPanel.accounts).toEqual([account]);
+    expect(await createSettingsStore(file).get()).toEqual(afterPanel);
+  });
+  it("rejects an invalid crewSize or criticPanel and changes nothing", async () => {
+    const store = createSettingsStore(path.join(await tmp(), "settings.json"));
+    const before = await store.set({ crewSize: "small" });
+    await expect(store.set({ crewSize: "huge" })).rejects.toThrow();
+    await expect(store.set({ criticPanel: "maybe" })).rejects.toThrow();
+    await expect(store.set({ theme: "dark", crewSize: "huge" })).rejects.toThrow();
+    expect(await store.get()).toEqual(before);
+  });
+  it("an old file without crewSize or criticPanel reads medium and full", async () => {
+    const file = path.join(await tmp(), "settings.json");
+    await writeFile(file, JSON.stringify({ theme: "light", motion: "reduced" }));
+    expect(await createSettingsStore(file).get()).toMatchObject({
+      crewSize: "medium",
+      criticPanel: "full",
+    });
+  });
   it("falls back to defaults for a corrupt file", async () => {
     const file = path.join(await tmp(), "settings.json");
     await writeFile(file, "{not json");

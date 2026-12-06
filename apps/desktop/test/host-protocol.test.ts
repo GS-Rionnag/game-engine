@@ -46,6 +46,22 @@ describe("HostCommand", () => {
     for (const cmd of cmds) expect(HostCommand.parse(cmd)).toEqual(cmd);
   });
 
+  it("parses a customer chat message, with or without a bot tag", () => {
+    const msg = { kind: "message", buildId: "b1", text: "make it faster" };
+    expect(HostCommand.parse(msg)).toEqual(msg);
+    const tagged = { ...msg, botId: "scribe-2" };
+    expect(HostCommand.parse(tagged)).toEqual(tagged);
+  });
+
+  it("rejects blank or over-long message text and a bad botId", () => {
+    const msg = { kind: "message", buildId: "b1", text: "hi" };
+    expect(HostCommand.safeParse({ ...msg, text: "   " }).success).toBe(false);
+    expect(HostCommand.safeParse({ ...msg, text: "" }).success).toBe(false);
+    expect(HostCommand.safeParse({ ...msg, text: "x".repeat(2001) }).success).toBe(false);
+    expect(HostCommand.safeParse({ ...msg, botId: "Bad Id" }).success).toBe(false);
+    expect(HostCommand.safeParse({ ...msg, extra: 1 }).success).toBe(false);
+  });
+
   it("rejects signIn with an unknown method", () => {
     const r = HostCommand.safeParse({
       kind: "signIn",

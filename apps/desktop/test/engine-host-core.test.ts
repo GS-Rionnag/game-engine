@@ -185,6 +185,17 @@ describe("engine host controller", () => {
     expect(received).toEqual([answers]);
   });
 
+  it("accepts a chat message for an unknown or running build without events or errors", async () => {
+    const { host, posted } = setup(() => hanging());
+    const msg = (buildId: string) => ({ kind: "message", buildId, text: "hello" });
+    expect(() => host.handle(msg("nope"))).not.toThrow();
+    host.handle(start("b1"));
+    await tick();
+    const before = posted.length;
+    expect(() => host.handle(msg("b1"))).not.toThrow();
+    expect(posted.length).toBe(before);
+  });
+
   it("ignores cancel for an unknown build and a duplicate start", async () => {
     let runs = 0;
     const { host } = setup(() => {

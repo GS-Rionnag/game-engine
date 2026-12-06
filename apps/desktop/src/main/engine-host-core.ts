@@ -148,6 +148,9 @@ export function createHostController({
         case "answers":
           builds.get(cmd.buildId)?.handle?.submitAnswers(cmd.answers);
           break;
+        case "message":
+          // No Director loop yet: accepted and dropped (WO11.B2b/B3 routes it to the build).
+          break;
         case "cancel":
           builds.get(cmd.buildId)?.controller.abort();
           break;

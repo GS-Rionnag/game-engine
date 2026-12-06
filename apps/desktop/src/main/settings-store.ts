@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { MotionPreference, Settings } from "@ce/contracts";
+import { CrewSize, CriticPanel, MotionPreference, Settings } from "@ce/contracts";
 import { z } from "zod";
 
 const DEFAULTS: Settings = {
@@ -15,6 +15,8 @@ const DEFAULTS: Settings = {
 const Update = z.object({
   theme: Settings.shape.theme.optional(),
   motion: MotionPreference.optional(),
+  crewSize: CrewSize.optional(),
+  criticPanel: CriticPanel.optional(),
 });
 
 function stripUndefined<T extends object>(value: T): Partial<T> {

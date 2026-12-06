@@ -1,8 +1,10 @@
 import {
   AccountId,
   AccountStatus,
+  BotId,
   EngineEvent,
   EnvVarName,
+  SendMessageRequest,
   SignInMethod,
   SignInProgress,
   StartBuildRequest,
@@ -53,6 +55,13 @@ export const HostCommand = z.discriminatedUnion("kind", [
     account: ResolvedAccount.optional(),
   }),
   z.object({ kind: z.literal("answers"), buildId: BuildId, answers: Answers }),
+  /** A customer chat message; the host ignores it until the Director loop lands (WO11.B2b/B3). */
+  z.strictObject({
+    kind: z.literal("message"),
+    buildId: BuildId,
+    text: SendMessageRequest.shape.text,
+    botId: BotId.optional(),
+  }),
   z.object({ kind: z.literal("cancel"), buildId: BuildId }),
   z.object({ kind: z.literal("status") }),
   z.object({ kind: z.literal("shutdown") }),
