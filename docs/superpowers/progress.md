@@ -210,8 +210,11 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | X-4 engine old pipeline deleted, 64 files (review: accept, Opus) | done 5f9bf09 — check 2105 |
 | 0b-2c main accounts wiring + e2e isolation (review: accept, Opus) | done 0d0c049 — check 2118; e2e 5/5 (temp userData + temp home per test; first-run discovery test) |
 | X-5 @ce/player deleted; AGENTS.md + depcruise updated (review: accept, Sonnet) | done 7038947 — check 1958; e2e 5/5 |
-| WO10.4a Settings shell (review: REJECT — section list mixed nav/tab keyboard patterns) | fix sent back to the implementer (option A: nav list, every section tabbable, arrows extra) |
-| S3b · Phase N contracts design doc (Opus) · WO10.4a-fix | running |
+| WO10.4a Settings screen (reject → fixed → accept, Opus) | done 27c77cf — check 1972; e2e 5/5 |
+| WO10.4b Accounts cards (reject: 15 s empty-list poll → main list() waits for first run → accept) | done 1e7ac20 — check 1898; e2e 5/5 |
+| WO10.4c sign-in/out flow (Opus) | running |
+| K1 studio-kit: Phaser 4.2.1 (28 skills) + pixijs (two full-read vettings: no security issues; quality fixes applied) | in re-review |
+| Phase N design rev. 2 (re-review: ACCEPT WITH CHANGES — 13 doc edits, design unchanged) | rev. 3 with the designer |
 | X-6 contracts (review: reject — lost default-in-options refine → fixed → accept) | done 6f4893a — check 1916; e2e 5/5 |
 | X-7 WorldPack retirement (review: reject — FactId regex lost its escaped dot → fixed → accept) | done (see git log) — check 1873; e2e 5/5. **Phase X complete** |
 | Phase N contracts design (Opus) | review: ACCEPT WITH CHANGES (Opus xhigh) → rev. 2 queued for a writer slot |
