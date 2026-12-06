@@ -72,6 +72,12 @@ Every build owns a **game project folder** under the app's data dir: `games/<wor
 - The lore cards, the brief and the design doc are files too; the old slot kinds (case, board, dialogue, blueprint,
   tuning) go away. The canon report and tester findings stay engine records.
 
+> **Departure (Phase W design, 2026-12-06):** the project folder holds no working tree. Truth is the journal plus a
+> per-game content-addressed blob store (`games/<worldId>/<gameId>/{journal.jsonl, blobs/, dist/, head.json}`). Builds,
+> the source panel, export and remix read files by hash; the layout above is the logical project, and export
+> materialises it. *Why:* the engine is the only writer, and this removes the symlink/TOCTOU and long-path classes. See
+> `plans/2026-12-06-m12-phase-wt.md` §1.11.
+
 ### 4.2 The Director: questions, brief, plan
 
 **Question rounds [D].** The Director runs question cards (B §6) in rounds. Round one always covers: the kind of game and
@@ -125,6 +131,11 @@ stays free in what it orders and when (B §4.2), inside the guarantees (§4.4).
   code, Codex-made textures, or user uploads.
 - **Build [C]**: esbuild runs inside the engine utility process; no shell, no npm, no network. A test build includes the
   tester API and text capture; the play and export builds strip them.
+
+> **Departure (Phase T design, 2026-12-06):** builds run in one `worker_threads` worker inside the engine host, not in a
+> separate utility process (S2). It has a minimal env, verifies the esbuild binary's pinned sha256 before importing
+> esbuild, and is restarted on any esbuild service death. *Why:* it keeps tsc off the engine loop and the MCP server
+> without a third process or main-brokered ports. See `plans/2026-12-06-m12-phase-wt.md` §1.34.
 
 ### 4.6 Proof of play: tester API and play server
 

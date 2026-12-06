@@ -469,3 +469,7 @@ finding the user may waive after one fix attempt.
   `brief.approved` carries only edited field NAMES, so "approve with edits" shows edited text only if the engine first
   emits a user-authored `brief.proposed` (as the C1 fixture does), which flashes needs-you briefly — B2 confirms the
   event order (or emits the edited record with the approval); nothing clears a superseded proposal except a newer one.
+- **Phase W+T plan (frozen rev. 2) → B1b:** enforce a `files.engine` reason → paths table (`brief` → `brief.md` +
+  `game.json`; `template` → create-only outside `ENGINE_OWNED`, never over a live file; `world`/`lore`/`credits` → their
+  engine-owned roots); engine writes bump versions and emit `file.written { by: "engine" }`. B1b also wires the
+  `budget.raise` reducer case using B9's pure `applyRaise` (host origin only).
