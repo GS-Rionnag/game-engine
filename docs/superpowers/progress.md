@@ -197,7 +197,10 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | S1 engines in the sandbox (Opus) · S2 build in the utility process (Sonnet) | reported; docs in review (Opus). S1: one CSP for all four engines, no network, scheme stays standard+secure, assets inside the bundle; pins Phaser 4.2.1, pixi.js 8.23.0, three r187, rapier-compat 0.21.0, planck 1.5.1. S2: native esbuild as an extraResource + ESBUILD_BINARY_PATH (esbuild-wasm ~40× slower); engine pre-bundled to an IIFE global, game bundle ~11 ms; type-check in its own utility process, warm edit 85–180 ms |
 | 0b-1 host provider per command + account commands (Sonnet; review: accept, Opus) | done 62c8240 — check 2475; e2e 8/10 + the 2 failures passed on rerun (status line >5 s under another agent's load) |
 | Phase X map (read-only inventory) | done d749a6d (`plans/2026-12-06-m12-phase-x-map.md`) |
-| X-1 renderer stops building/playing · X-3b Burrow core decoupled from Blueprint · 0b-2b accounts IPC + preload | running (worktrees) |
+| S1 doc (review: accept, 2 wording fixes) | done 172b9eb |
+| 0b-2b accounts IPC + preload (review: accept, Opus) | done f60f9da — check 2493; e2e 10/10 |
+| 0b-1-fix shutdown waits for sign-ins (review: accept, Opus) | done 911c30c — check 2497; e2e 10/10 |
+| X-1 renderer stops building/playing · X-3b Burrow core decoupled from Blueprint · S2-fix (Opus) | running |
 | Phase X deletion inventory (read-only, Sonnet) | running |
 | 0b host wiring, rest: 0b-2a (after X-1; supersede rule added from the 0b-1 review) engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
 - Note (0a review): `kill9.test.ts` still cites a removed `SPAWN_TOLERANCE_MS` and a symmetric ±2 s helper window; harmless (stricter), tidy with the next engine-test order.
