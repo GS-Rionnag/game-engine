@@ -41,7 +41,50 @@ whitelist of actions. Several bots of one type may exist. The Director names eac
 | **Tinker** | blue, boxy, wrench | `assemble()`, turns the workbench into a Blueprint, runs the player-core tester, fixes structural failures |
 | **Inspector** | green, round, magnifier | `check_lore()`, canon check against the dataset + relationship graph; `bounce(order, reason)` sends work back |
 
-Final silhouettes come from the style exploration (plan WO11.C).
+More maker types [C] (owner asked for many kinds of agents): **Artist** (violet, palette; `paint(svg prop | token |
+room style)`, owns the look of the board and props) and **Tuner** (orange, dial; `tune(difficulty | pacing | clue
+spread)`, adjusts balance after critics report). The catalogue is data (`stages/bots/catalogue.json`), so adding a type
+means adding a prompt + schema + entry.
+
+### 3.1 Critics (playtesters who argue) [D]
+
+Several critic bots per build. Each plays the finished game **in its own way**, **sees** it through screenshots, then
+the critics **argue** and produce harsh, specific findings. One type, **Critic** (charcoal, with a persona badge), with
+personas the Director picks from or invents:
+
+| Persona | Plays by… | Hunts for |
+|---|---|---|
+| Speedrunner | the shortest path; skips dialogue | sequence breaks, accusing too early, trivial wins |
+| Completionist | talking to everyone and inspecting everything | dead ends, missing or duplicate clues, unreachable items |
+| Lore Pedant | reading every line against the dataset | out-of-character lines, wrong places or relations (backs up the Inspector) |
+| Confused Newcomer | guessing; asking "what do I do?" | unclear goals, bad onboarding, unreadable UI |
+| Chaos Gremlin | spamming keys, walking into walls, odd orders | crashes, soft-locks, state bugs |
+| Grumpy Art Critic | looking only at screenshots | clutter, overlap, contrast, ugly layout, off-style art |
+| Accessibility Advocate | keyboard only, reduced motion | focus traps, colour-only cues, tiny text |
+
+**Seeing and playing.** Critics play the real player core through tools, not a summary:
+- A per-run MCP server exposes `look`, `move`, `talk`, `inspect`, `notebook`, `accuse` and `screenshot`.
+- `screenshot` renders the real Pixi frame offscreen (a hidden, never-shown, offscreen Electron window plus
+  `capturePage`; no focus is taken) and returns a PNG the critic views.
+- The headless engine CLI falls back to state-only play.
+- The exact mechanism is decided by the Phase R research.
+
+**Argument protocol [C]:**
+1. **Independent play:** critics play blind to each other, so they don't converge.
+2. **Review:** each critic writes findings, and every finding must cite evidence (a screenshot id, a step
+   number, a state snapshot). Findings without evidence are dropped.
+3. **Debate:** at most 2 rounds. Each critic sees the others' findings and may agree (+1), dispute (with evidence) or
+   escalate.
+4. **Verdict:** the Director ranks findings by severity × agreement and routes fixes to maker bots as work orders.
+   It may waive a finding only with a stated reason that is shown to the customer.
+
+**Guarantee [C]:** like the lore check, the engine requires **at least one playtest round with ≥ 2 critics** on the
+current version before `finish`. Any blocker found must be fixed or explicitly waived. Reason: the owner asked that
+games are tried before they ship. This can be made optional if cost hurts.
+
+**In the Burrow:** critics gather around a live thumbnail of the game. Each one's screenshots pop up like Polaroids
+with scribbled red circles. During the debate their speech bubbles overlap and react (a frown, a thumbs-up on another
+critic's point, a little steam puff when escalating). A "grumbles" meter shows open findings draining as fixes land.
 
 **[D] Skills per bot type (studio kit).** Bots may use Agent Skills while building. A curated, pinned set of
 game-making skills ships in `studio-kit/skills/`, separate from this repo's own `.claude/skills` (AGENTS.md). Each bot
@@ -74,6 +117,8 @@ prompt, the task note, and the workbench slice its type is allowed to see. When 
 message arrives and no question is pending), the Director gets its next turn.
 
 **Guarantees (engine-enforced, not prompt-only):**
+0. `finish` is refused until a playtest round (≥ 2 critics, §3.1) has run on the current version and its blockers
+   are fixed or waived.
 1. `finish` is refused unless an Inspector order has passed against the *current* workbench. On refusal the
    engine itself spawns or reuses an Inspector, runs `check_lore`, and gives the report to the Director.
 2. `finish` also requires the Tinker's Blueprint to validate (`Blueprint` zod) and the tester to win the game.
