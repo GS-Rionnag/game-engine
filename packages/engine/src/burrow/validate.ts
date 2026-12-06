@@ -16,7 +16,8 @@ import type {
   OrderState,
   Slot,
 } from "@ce/contracts";
-import { CREW_CAPS, MAX_ORDERS, MAX_QUESTION_CARDS, slotKind } from "./constants";
+import { budgetLimits } from "./budgets";
+import { CREW_CAPS, MAX_QUESTION_CARDS, slotKind } from "./constants";
 import { isTerminal } from "./order-machine";
 import { deriveSlot, hasRole, resolveReads, UnknownRoleError } from "./slots";
 import type { BotRecord, DatasetIndex, OrderRecord, Rejection, Workbench } from "./types";
@@ -431,8 +432,9 @@ function decide(
   // Item checks made every dependency existing or same-turn; a same-turn one not accepted was rejected.
   const j = deps.findIndex((d) => !wb.orders[d] && !accepted.has(d));
   if (j !== -1) return bad(`.dependsOn[${j}]`, `depends on order ${deps[j]}, which was rejected`);
-  if (Object.keys(wb.orders).length + acceptedCount >= MAX_ORDERS) {
-    return bad("", `the build has used its ${MAX_ORDERS} orders`);
+  const maxOrders = budgetLimits(wb).maxOrders;
+  if (Object.keys(wb.orders).length + acceptedCount >= maxOrders) {
+    return bad("", `the build has used its ${maxOrders} orders`);
   }
   const first =
     c.bot.ordersIssued === 0 &&

@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyRaise,
   type BudgetKind,
+  type BudgetLimits,
+  type BudgetRaise,
+  budgetLimits,
   checkBudgets,
+  continueStep,
   DEFAULT_WALL_CLOCK_MS,
+  decideBudget,
   MAX_BOUNCES_PER_SLOT,
   MAX_DIRECTOR_TURNS,
   MAX_ORDERS,
@@ -40,85 +46,50 @@ describe("checkBudgets", () => {
   });
 
   describe("Director turns", () => {
-    it(`the last of ${MAX_DIRECTOR_TURNS} turns is forced final; none left after it is exceeded (fatal)`, () => {
+    it(`warns when 2 of ${MAX_DIRECTOR_TURNS} are left; at the limit nothing here fails (decideBudget pauses)`, () => {
       const writes = (n: number) => Array.from({ length: n }, (_, i) => i);
-      const before = check(
+      expect(
+        check(makeWb({ turns: turns(writes(MAX_DIRECTOR_TURNS - 3)), appliedWrites: 99 })).warn,
+      ).toEqual([]);
+      const near = check(
         makeWb({ turns: turns(writes(MAX_DIRECTOR_TURNS - 2)), appliedWrites: 99 }),
       );
-      expect(before.forceFinal).toBe(false);
-      expect(kinds(before.warn)).toEqual(["turns"]);
-
+      expect(kinds(near.warn)).toEqual(["turns"]);
+      // The turn before the limit is no longer forced final: a limit is a pause, not a deadline.
       const last = check(
         makeWb({ turns: turns(writes(MAX_DIRECTOR_TURNS - 1)), appliedWrites: 99 }),
       );
-      expect(last.forceFinal).toBe(true);
-      expect(last.exceeded).toEqual([]);
-
+      expect(last.forceFinal).toBe(false);
       const over = check(makeWb({ turns: turns(writes(MAX_DIRECTOR_TURNS)), appliedWrites: 99 }));
-      expect(kinds(over.exceeded)).toEqual(["turns"]);
-      expect(over.exceeded[0]).toMatchObject({
-        used: MAX_DIRECTOR_TURNS,
-        limit: MAX_DIRECTOR_TURNS,
-        fatal: true,
-      });
+      expect(over).toMatchObject({ exceeded: [], warn: [] });
     });
   });
 
   describe("orders", () => {
-    it(`warns near ${MAX_ORDERS} orders and is exceeded (not fatal) at the cap`, () => {
+    it(`warns when 5 of ${MAX_ORDERS} are left; the limit itself is decideBudget's pause`, () => {
       expect(check(makeWb({ orders: orders(MAX_ORDERS - 6) })).warn).toEqual([]);
       expect(kinds(check(makeWb({ orders: orders(MAX_ORDERS - 5) })).warn)).toEqual(["orders"]);
-      const at = check(makeWb({ orders: orders(MAX_ORDERS) }));
-      expect(kinds(at.exceeded)).toEqual(["orders"]);
-      expect(at.exceeded[0]?.fatal).toBe(false);
-      expect(at.warn).toEqual([]);
-    });
-  });
-
-  describe("$ caps", () => {
-    const cfg = makeConfig({ softCapUsd: 5, hardCapUsd: 10 });
-
-    it("below the soft cap: nothing", () => {
-      expect(check(makeWb({ config: cfg, costUsd: 4.99 }))).toMatchObject({
+      expect(check(makeWb({ orders: orders(MAX_ORDERS) }))).toMatchObject({
         exceeded: [],
         warn: [],
       });
     });
-
-    it("the soft cap warns the Director", () => {
-      const r = check(makeWb({ config: cfg, costUsd: 5 }));
-      expect(kinds(r.warn)).toEqual(["softUsd"]);
-      expect(r.exceeded).toEqual([]);
-      expect(r.warn[0]?.reason).toMatch(/\$5\.00/);
-    });
-
-    it("the hard cap is exceeded and fatal (the soft warning is subsumed)", () => {
-      const r = check(makeWb({ config: cfg, costUsd: 10 }));
-      expect(kinds(r.exceeded)).toEqual(["hardUsd"]);
-      expect(r.exceeded[0]?.fatal).toBe(true);
-      expect(r.warn).toEqual([]);
-    });
   });
 
-  describe("wall clock", () => {
-    it("warns at 80% and is exceeded (fatal) at the cap", () => {
-      const cap = DEFAULT_WALL_CLOCK_MS;
-      expect(check(makeWb(), START + cap * 0.8 - 1)).toMatchObject({ exceeded: [], warn: [] });
-      expect(kinds(check(makeWb(), START + cap * 0.8).warn)).toEqual(["wallClock"]);
-      const over = check(makeWb(), START + cap);
-      expect(kinds(over.exceeded)).toEqual(["wallClock"]);
-      expect(over.exceeded[0]?.fatal).toBe(true);
-      expect(over.warn).toEqual([]);
-    });
-
-    it("follows the configured cap", () => {
+  describe("time", () => {
+    it("is not a budget: a build any age is inside every budget", () => {
       const wb = makeWb({ config: makeConfig({ wallClockMs: 10_000 }) });
-      expect(kinds(check(wb, START + 10_000).exceeded)).toEqual(["wallClock"]);
+      expect(check(wb, START + 100 * DEFAULT_WALL_CLOCK_MS)).toEqual({
+        exceeded: [],
+        warn: [],
+        stall: 0,
+        forceFinal: false,
+      });
     });
   });
 
   describe("bounces per slot", () => {
-    it(`${MAX_BOUNCES_PER_SLOT} bounces warn (the one escalation is next); one more is exceeded (not build-fatal)`, () => {
+    it(`${MAX_BOUNCES_PER_SLOT} bounces warn (the one escalation is next); one more is exceeded (fails its order, not the build)`, () => {
       const one = check(makeWb({ failuresBySlot: { case: MAX_BOUNCES_PER_SLOT - 1 } }));
       expect(one).toMatchObject({ exceeded: [], warn: [] });
 
@@ -130,7 +101,7 @@ describe("checkBudgets", () => {
         makeWb({ failuresBySlot: { "dialogue/owl": MAX_BOUNCES_PER_SLOT + 1, case: 0 } }),
       );
       expect(over.exceeded).toEqual([
-        expect.objectContaining({ kind: "bounces", slot: "dialogue/owl", fatal: false }),
+        expect.objectContaining({ kind: "bounces", slot: "dialogue/owl" }),
       ]);
     });
 
@@ -141,11 +112,10 @@ describe("checkBudgets", () => {
   });
 
   describe("question cards", () => {
-    it(`${MAX_QUESTION_CARDS} cards used is exceeded (no more cards; not fatal)`, () => {
+    it(`${MAX_QUESTION_CARDS} cards used is exceeded (no more cards)`, () => {
       expect(check(makeWb({ questionCards: { used: 1, open: false } })).exceeded).toEqual([]);
       const r = check(makeWb({ questionCards: { used: MAX_QUESTION_CARDS, open: false } }));
       expect(kinds(r.exceeded)).toEqual(["cards"]);
-      expect(r.exceeded[0]?.fatal).toBe(false);
     });
   });
 
@@ -178,5 +148,276 @@ describe("checkBudgets", () => {
     const copy = structuredClone(wb);
     check(wb);
     expect(wb).toEqual(copy);
+  });
+});
+
+describe("decideBudget", () => {
+  const cfg = makeConfig({ softCapUsd: 5, hardCapUsd: 10 });
+  const turnsOf = (n: number) => turns(Array.from({ length: n }, (_, i) => i));
+
+  const table: {
+    name: string;
+    wb: () => Workbench;
+    expected: Record<string, unknown>;
+  }[] = [
+    { name: "a fresh build", wb: () => makeWb({ config: cfg }), expected: { ok: true } },
+    {
+      name: "just below the soft cap",
+      wb: () => makeWb({ config: cfg, costUsd: 4.99 }),
+      expected: { ok: true },
+    },
+    {
+      name: "the soft cap: a notice",
+      wb: () => makeWb({ config: cfg, costUsd: 5 }),
+      expected: { notice: "soft", used: 5, limit: 5 },
+    },
+    {
+      name: "just below the hard cap: still the notice",
+      wb: () => makeWb({ config: cfg, costUsd: 9.99 }),
+      expected: { notice: "soft" },
+    },
+    {
+      name: "the hard cap: a cost pause",
+      wb: () => makeWb({ config: cfg, costUsd: 10 }),
+      expected: { pause: "budget", which: "cost", used: 10, limit: 10 },
+    },
+    {
+      name: "far over the hard cap: the same pause",
+      wb: () => makeWb({ config: cfg, costUsd: 99 }),
+      expected: { pause: "budget", which: "cost", limit: 10 },
+    },
+    {
+      name: "one order short of the limit",
+      wb: () => makeWb({ config: cfg, orders: orders(MAX_ORDERS - 1) }),
+      expected: { ok: true },
+    },
+    {
+      name: "the order limit: an orders pause",
+      wb: () => makeWb({ config: cfg, orders: orders(MAX_ORDERS) }),
+      expected: { pause: "budget", which: "orders", used: MAX_ORDERS, limit: MAX_ORDERS },
+    },
+    {
+      name: "one turn short of the limit",
+      wb: () => makeWb({ config: cfg, turns: turnsOf(MAX_DIRECTOR_TURNS - 1) }),
+      expected: { ok: true },
+    },
+    {
+      name: "the Director turn limit: a turns pause",
+      wb: () => makeWb({ config: cfg, turns: turnsOf(MAX_DIRECTOR_TURNS) }),
+      expected: {
+        pause: "budget",
+        which: "turns",
+        used: MAX_DIRECTOR_TURNS,
+        limit: MAX_DIRECTOR_TURNS,
+      },
+    },
+    {
+      name: "cost beats orders and turns when several limits are hit",
+      wb: () =>
+        makeWb({
+          config: cfg,
+          costUsd: 10,
+          orders: orders(MAX_ORDERS),
+          turns: turnsOf(MAX_DIRECTOR_TURNS),
+        }),
+      expected: { pause: "budget", which: "cost" },
+    },
+    {
+      name: "a hard limit beats the soft notice",
+      wb: () => makeWb({ config: cfg, costUsd: 6, orders: orders(MAX_ORDERS) }),
+      expected: { pause: "budget", which: "orders" },
+    },
+  ];
+
+  it.each(table)("$name", ({ wb, expected }) => {
+    expect(decideBudget(wb())).toMatchObject(expected);
+  });
+
+  it("never reads time: a build of any age decides the same", () => {
+    const wb = makeWb({ config: makeConfig({ wallClockMs: 1, softCapUsd: 5, hardCapUsd: 10 }) });
+    expect(decideBudget(wb)).toEqual({ ok: true });
+  });
+
+  it("takes explicit limits (a raised build)", () => {
+    const wb = makeWb({ config: cfg, costUsd: 10, orders: orders(MAX_ORDERS) });
+    const raised: BudgetLimits = {
+      hardCapUsd: 20,
+      maxOrders: MAX_ORDERS + 1,
+      maxDirectorTurns: MAX_DIRECTOR_TURNS,
+    };
+    expect(decideBudget(wb, raised)).toMatchObject({ notice: "soft" });
+    expect(decideBudget(wb)).toMatchObject({ pause: "budget", which: "cost" });
+  });
+
+  it("budgetLimits are the config's hard cap and the constants", () => {
+    expect(budgetLimits(makeWb({ config: cfg }))).toEqual({
+      hardCapUsd: 10,
+      maxOrders: MAX_ORDERS,
+      maxDirectorTurns: MAX_DIRECTOR_TURNS,
+    });
+  });
+
+  it("is pure: the workbench is not mutated", () => {
+    const wb = makeWb({ config: cfg, costUsd: 11, orders: orders(3) });
+    const copy = structuredClone(wb);
+    decideBudget(wb);
+    expect(wb).toEqual(copy);
+  });
+});
+
+describe("applyRaise", () => {
+  const limits: BudgetLimits = { hardCapUsd: 10, maxOrders: 200, maxDirectorTurns: 150 };
+
+  const accepted: { name: string; raise: BudgetRaise; limits: BudgetLimits }[] = [
+    {
+      name: "the hard cap alone",
+      raise: { hardCapUsd: 25 },
+      limits: { ...limits, hardCapUsd: 25 },
+    },
+    {
+      name: "the order limit alone",
+      raise: { maxOrders: 300 },
+      limits: { ...limits, maxOrders: 300 },
+    },
+    {
+      name: "the turn limit alone",
+      raise: { maxDirectorTurns: 151 },
+      limits: { ...limits, maxDirectorTurns: 151 },
+    },
+    {
+      name: "a fractional hard cap just above",
+      raise: { hardCapUsd: 10.01 },
+      limits: { ...limits, hardCapUsd: 10.01 },
+    },
+    {
+      name: "all three",
+      raise: { hardCapUsd: 20, maxOrders: 400, maxDirectorTurns: 300 },
+      limits: { hardCapUsd: 20, maxOrders: 400, maxDirectorTurns: 300 },
+    },
+  ];
+
+  it.each(accepted)("accepts $name", ({ raise, limits: next }) => {
+    expect(applyRaise(limits, raise)).toEqual({ ok: true, limits: next });
+  });
+
+  const refused: { name: string; raise: BudgetRaise; reason: RegExp }[] = [
+    { name: "an empty raise", raise: {}, reason: /at least one/ },
+    {
+      name: "only undefined fields",
+      raise: { hardCapUsd: undefined, maxOrders: undefined },
+      reason: /at least one/,
+    },
+    {
+      name: "a hard cap equal to the current",
+      raise: { hardCapUsd: 10 },
+      reason: /hard cap.*above/,
+    },
+    { name: "a lower hard cap", raise: { hardCapUsd: 5 }, reason: /hard cap.*above/ },
+    {
+      name: "an order limit equal to the current",
+      raise: { maxOrders: 200 },
+      reason: /order limit/,
+    },
+    { name: "a lower order limit", raise: { maxOrders: 100 }, reason: /order limit/ },
+    {
+      name: "a turn limit equal to the current",
+      raise: { maxDirectorTurns: 150 },
+      reason: /turn limit/,
+    },
+    { name: "a lower turn limit", raise: { maxDirectorTurns: 1 }, reason: /turn limit/ },
+    { name: "a fractional order limit", raise: { maxOrders: 250.5 }, reason: /whole number/ },
+    { name: "a fractional turn limit", raise: { maxDirectorTurns: 160.5 }, reason: /whole number/ },
+    { name: "NaN", raise: { hardCapUsd: Number.NaN }, reason: /number/ },
+    { name: "Infinity", raise: { maxOrders: Number.POSITIVE_INFINITY }, reason: /number/ },
+    {
+      name: "one good field beside one that is not higher",
+      raise: { hardCapUsd: 50, maxOrders: 200 },
+      reason: /order limit/,
+    },
+  ];
+
+  it.each(refused)("refuses $name", ({ raise, reason }) => {
+    const r = applyRaise(limits, raise);
+    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ reason: expect.stringMatching(reason) });
+  });
+
+  it("does not mutate the limits it is given", () => {
+    const copy = { ...limits };
+    applyRaise(limits, { hardCapUsd: 99 });
+    expect(limits).toEqual(copy);
+  });
+});
+
+describe("continued limits", () => {
+  const cfg = makeConfig({ softCapUsd: 5, hardCapUsd: 10 });
+  const note = (text: string, seq: number) => ({
+    seq,
+    from: "engine" as const,
+    to: "director",
+    kind: "heads-up" as const,
+    text,
+  });
+
+  it.each([
+    ["cost", { costUsd: 10 }, "Budget limit cost: 15.00.", { hardCapUsd: 15 }],
+    [
+      "orders",
+      { orders: orders(MAX_ORDERS) },
+      `Budget limit orders: ${MAX_ORDERS + 50}.`,
+      { maxOrders: MAX_ORDERS + 50 },
+    ],
+    [
+      "turns",
+      { turns: turns(Array.from({ length: MAX_DIRECTOR_TURNS }, () => 0)) },
+      `Budget limit turns: ${MAX_DIRECTOR_TURNS + 30}.`,
+      { maxDirectorTurns: MAX_DIRECTOR_TURNS + 30 },
+    ],
+  ] as const)("continueStep lifts the %s limit one step", (which, over, text, lifted) => {
+    const wb = makeWb({ config: cfg, ...over });
+    const step = continueStep(wb);
+    expect(step).toMatchObject({ which });
+    expect(step?.text.startsWith(text)).toBe(true);
+    const next = makeWb({
+      config: cfg,
+      ...over,
+      messages: [note(step?.text ?? "", 1)],
+    });
+    expect(budgetLimits(next)).toMatchObject(lifted);
+    expect(decideBudget(next)).not.toHaveProperty("pause");
+  });
+
+  it("continueStep is undefined when nothing is at its limit", () => {
+    expect(continueStep(makeWb({ config: cfg }))).toBeUndefined();
+  });
+
+  it("a continued limit does not hide the others", () => {
+    const wb = makeWb({
+      config: cfg,
+      costUsd: 10,
+      orders: orders(MAX_ORDERS),
+      messages: [note("Budget limit cost: 15.00. The player continued.", 1)],
+    });
+    expect(decideBudget(wb)).toMatchObject({ pause: "budget", which: "orders" });
+  });
+
+  it("steps stack: each continue lifts from the limit before it; the last note wins", () => {
+    const wb = makeWb({
+      config: cfg,
+      messages: [
+        note("Budget limit orders: 250. x", 1),
+        note("Budget limit orders: 300. x", 2),
+        note("not a limit note", 3),
+      ],
+    });
+    expect(budgetLimits(wb).maxOrders).toBe(300);
+  });
+
+  it("only the engine's heads-ups count", () => {
+    const wb = makeWb({
+      config: cfg,
+      messages: [{ ...note("Budget limit orders: 999. x", 1), from: "customer" as never }],
+    });
+    expect(budgetLimits(wb).maxOrders).toBe(MAX_ORDERS);
   });
 });

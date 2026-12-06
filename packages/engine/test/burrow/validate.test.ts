@@ -4,6 +4,7 @@ import {
   type BotRecord,
   type DatasetIndex,
   isKnownRole,
+  MAX_ORDERS,
   NEEDS,
   PRECONDITIONS,
   preconditionOf,
@@ -365,21 +366,72 @@ describe("validateTurn orders", () => {
     expect(r.orders.map((o) => o.id)).toEqual(["o-2", "o-3"]);
   });
 
-  it("rejects the 31st order of the build", () => {
+  it("rejects the order past the build's limit", () => {
     const orders = Object.fromEntries(
-      Array.from({ length: 29 }, (_, i) => [
+      Array.from({ length: MAX_ORDERS - 1 }, (_, i) => [
         `x-${i}`,
         makeOrder({ id: `x-${i}`, state: "completed" }),
       ]),
     );
     const r = validateTurn(
-      turn({ orders: [order("o-30", "archivist-1"), order("o-31", "inspector-1")] }),
+      turn({ orders: [order("o-last", "archivist-1"), order("o-over", "inspector-1")] }),
       wbWith({ orders }),
       idx,
       NOW,
     );
-    expect(r.orders.map((o) => o.id)).toEqual(["o-30"]);
-    expect(r.rejections).toEqual([{ path: "orders[1]", reason: expect.stringMatching(/30/) }]);
+    expect(r.orders.map((o) => o.id)).toEqual(["o-last"]);
+    expect(r.rejections).toEqual([
+      { path: "orders[1]", reason: expect.stringContaining(String(MAX_ORDERS)) },
+    ]);
+  });
+
+  it("a continue at the order limit lets the next order through, up to the next step", () => {
+    const existing = Object.fromEntries(
+      Array.from({ length: MAX_ORDERS }, (_, i) => [
+        `x-${i}`,
+        makeOrder({ id: `x-${i}`, state: "completed" }),
+      ]),
+    );
+    const continued = {
+      seq: 1,
+      from: "engine" as const,
+      to: "director",
+      kind: "heads-up" as const,
+      text: `Budget limit orders: ${MAX_ORDERS + 50}. The player continued the build.`,
+    };
+    const blocked = validateTurn(
+      turn({ orders: [order("o-next", "archivist-1")] }),
+      wbWith({ orders: existing }),
+      idx,
+      NOW,
+    );
+    expect(blocked.orders).toEqual([]);
+
+    const r = validateTurn(
+      turn({ orders: [order("o-next", "archivist-1")] }),
+      wbWith({ orders: existing, messages: [continued] }),
+      idx,
+      NOW,
+    );
+    expect(r.rejections).toEqual([]);
+    expect(r.orders.map((o) => o.id)).toEqual(["o-next"]);
+
+    const atStep = Object.fromEntries(
+      Array.from({ length: MAX_ORDERS + 50 }, (_, i) => [
+        `x-${i}`,
+        makeOrder({ id: `x-${i}`, state: "completed" }),
+      ]),
+    );
+    const over = validateTurn(
+      turn({ orders: [order("o-over", "archivist-1")] }),
+      wbWith({ orders: atStep, messages: [continued] }),
+      idx,
+      NOW,
+    );
+    expect(over.orders).toEqual([]);
+    expect(over.rejections).toEqual([
+      { path: "orders[0]", reason: expect.stringContaining(String(MAX_ORDERS + 50)) },
+    ]);
   });
 
   it("rejects a slot hint the engine can't agree with", () => {

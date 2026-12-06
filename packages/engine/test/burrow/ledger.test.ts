@@ -4,6 +4,8 @@ import {
   estimateTokens,
   LEDGER_CAP_TOKENS,
   type LogMessage,
+  MAX_DIRECTOR_TURNS,
+  MAX_ORDERS,
   type OrderRecord,
   type Workbench,
 } from "../../src/burrow";
@@ -164,8 +166,8 @@ describe("buildDirectorSummary: layout", () => {
     expect(s.ledger).toMatch(/o-3 .*queued.*noop/);
     expect(s.ledger).toContain("Unknown slug 'moth-king' in cast.");
     expect(s.ledger).toContain("Name drift: 'Warden Moth'.");
-    expect(s.ledger).toMatch(/turns: 1\/16/);
-    expect(s.ledger).toMatch(/orders: 3\/30/);
+    expect(s.ledger).toContain(`turns: 1/${MAX_DIRECTOR_TURNS}`);
+    expect(s.ledger).toContain(`orders: 3/${MAX_ORDERS}`);
     expect(s.ledger).toMatch(/cards: 1\/2/);
     expect(s.ledger).toMatch(/case: 1\/2/);
     expect(s.ledger).toContain("$1.23");
@@ -203,7 +205,7 @@ describe("buildDirectorSummary: layout", () => {
   it("works on an empty workbench", () => {
     const s = buildDirectorSummary(makeWb(), { sinceSeq: 0, worldSummary: WORLD });
     expect(s.ledger).toContain("test prompt");
-    expect(s.ledger).toMatch(/turns: 0\/16/);
+    expect(s.ledger).toContain(`turns: 0/${MAX_DIRECTOR_TURNS}`);
     expect(s.delta).toContain("nothing new");
     expect(s.tokens).toBe(
       estimateTokens(s.static) + estimateTokens(s.ledger) + estimateTokens(s.delta),

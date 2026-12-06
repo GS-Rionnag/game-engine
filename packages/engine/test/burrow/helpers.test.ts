@@ -247,8 +247,8 @@ describe("constants", () => {
   });
 
   it("matches the spec's budgets", () => {
-    expect(MAX_DIRECTOR_TURNS).toBe(16);
-    expect(MAX_ORDERS).toBe(30);
+    expect(MAX_DIRECTOR_TURNS).toBe(150);
+    expect(MAX_ORDERS).toBe(200);
     expect(MAX_BOUNCES_PER_SLOT).toBe(2);
     expect(MAX_QUESTION_CARDS).toBe(2);
     expect(STALL_NOTICE_TURNS).toBe(2);
