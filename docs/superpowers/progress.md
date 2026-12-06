@@ -296,3 +296,12 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | H1 packaged builds ignore CLI overrides | in review |
 | K2b/K2c three-core skills | done 068eb7b · 909cf3e |
 - Combined e2e after U2b + 10.4d + U3: 5/5.
+
+### Owner decisions (2026-12-06, relayed from a side chat)
+1. Codex: approved for WO12.S4 (sign-in, image generation, `codex exec` as a bot provider) and the usage meter's Codex
+   probe.
+2. AI audio: choice delegated — S5's pick stands: ElevenLabs first (one key for SFX v3 + music; ~$0.12/min SFX,
+   ~$0.15/min music; paid plan needed for commercial output), Stability Stable Audio 2.5 fallback; procedural stays the
+   free default. The owner supplies the key in Phase P.
+3. Priority: Claude-only work first (Phase N/W/T/K/R/Q/U, usage meter wiring, accounts e2e); S4 and the Phase P
+   Codex/audio orders later.
