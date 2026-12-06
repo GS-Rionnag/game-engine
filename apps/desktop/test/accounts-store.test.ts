@@ -1,8 +1,9 @@
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { inspect } from "node:util";
 import type { AccountStatus, ClaudeAccountInput } from "@ce/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ safeStorage: {} }));
 
@@ -101,7 +102,32 @@ const input = (over: Partial<ClaudeAccountInput> = {}): ClaudeAccountInput => ({
   ...over,
 });
 
+// Every test runs with console spied: whatever the store logs (warnings on rollback or cleanup
+// failures included) must never contain a secret value.
+const LOG_METHODS = ["log", "info", "warn", "error", "debug"] as const;
+let logged: string[] = [];
+
+const render = (arg: unknown): string =>
+  arg instanceof Error
+    ? `${arg.stack ?? ""} ${arg.message} ${JSON.stringify(arg)}`
+    : typeof arg === "string"
+      ? arg
+      : inspect(arg, { depth: 10 });
+
+beforeEach(() => {
+  logged = [];
+  for (const method of LOG_METHODS) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(render).join(" "));
+    });
+  }
+});
+
 afterEach(async () => {
+  for (const line of logged) {
+    expect(line).not.toContain(SECRET);
+    expect(line).not.toContain(SECRET_2);
+  }
   vi.restoreAllMocks();
   await Promise.all(tempDirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
 });
@@ -138,7 +164,35 @@ describe("accounts store: upsert", () => {
       ["work", "Work 2", false],
       ["home", "Home", true],
     ]);
-    expect(defaultAccountId).toBe("work");
+    // A disabled account can't stay the default.
+    expect(defaultAccountId).toBe("home");
+  });
+
+  it("moves the default to the next enabled account when the default is turned off", async () => {
+    const { store } = await setup();
+    await store.upsert(input());
+    await store.upsert(input({ id: "off", configDir: HOME_DIR, enabled: false }));
+    await store.upsert(input({ id: "home", configDir: HOME_DIR }));
+    await store.upsert(input({ enabled: false }));
+    expect((await store.list()).defaultAccountId).toBe("home");
+    expect((await store.resolveAccountEnv(undefined)).accountId).toBe("home");
+
+    // Turning a non-default account back on leaves the default alone.
+    await store.upsert(input());
+    expect((await store.list()).defaultAccountId).toBe("home");
+  });
+
+  it("leaves no default when the last enabled account is turned off, and takes one when turned on", async () => {
+    const { store } = await setup();
+    await store.upsert(input());
+    await store.upsert(input({ id: "off", configDir: HOME_DIR, enabled: false }));
+    await store.upsert(input({ enabled: false }));
+    expect((await store.list()).defaultAccountId).toBeUndefined();
+    await expect(store.resolveAccountEnv(undefined)).rejects.toBeInstanceOf(
+      AccountUnavailableError,
+    );
+    await store.upsert(input({ id: "off", configDir: HOME_DIR, enabled: true }));
+    expect((await store.list()).defaultAccountId).toBe("off");
   });
 
   it("keeps the saved secret when the value is omitted, replaces it when given, clears it on clear", async () => {
@@ -256,6 +310,73 @@ describe("accounts store: upsert", () => {
     expect(fs.made).toEqual([managed]);
   });
 
+  it("creates no managed folder when the settings write fails", async () => {
+    const { store, settings, fs, secrets } = await setup();
+    vi.spyOn(settings, "update").mockRejectedValue(new Error("disk full"));
+    const err = await store
+      .upsert(
+        input({
+          id: "fresh",
+          configDir: undefined,
+          managedConfigDir: true,
+          env: [{ name: "API_KEY", sensitive: true, value: SECRET }],
+        }),
+      )
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(fs.mkdir).not.toHaveBeenCalled();
+    expect(fs.made).toEqual([]);
+    expect(await secrets.has("fresh", "API_KEY")).toBe(false);
+  });
+
+  it("undoes the whole save when the managed folder can't be created", async () => {
+    const { store, fs, secrets, settingsFile } = await setup();
+    await store.upsert(input());
+    const before = await readFile(settingsFile, "utf8");
+    vi.mocked(fs.mkdir).mockRejectedValueOnce(new Error("EACCES"));
+    const err = await store
+      .upsert(
+        input({
+          id: "fresh",
+          configDir: undefined,
+          managedConfigDir: true,
+          env: [{ name: "API_KEY", sensitive: true, value: SECRET }],
+        }),
+      )
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/folder/i);
+    expect(String(err) + JSON.stringify(err)).not.toContain(SECRET);
+    expect(await readFile(settingsFile, "utf8")).toBe(before);
+    expect((await store.list()).accounts.map((a) => a.id)).toEqual(["work"]);
+    expect(await secrets.has("fresh", "API_KEY")).toBe(false);
+  });
+
+  it("rejects Windows device names as ids, writing nothing", async () => {
+    const { store, fs, secretFiles } = await setup();
+    for (const id of ["con", "nul", "prn", "aux", "com1", "com9", "lpt1", "lpt9"]) {
+      const err = await store
+        .upsert(
+          input({
+            id,
+            configDir: undefined,
+            managedConfigDir: true,
+            env: [{ name: "API_KEY", sensitive: true, value: SECRET }],
+          }),
+        )
+        .catch((e: unknown) => e);
+      expect(err, id).toBeInstanceOf(Error);
+      expect((err as Error).message, id).toMatch(/reserved/i);
+    }
+    expect(fs.made).toEqual([]);
+    expect(await secretFiles()).toEqual([]);
+    expect((await store.list()).accounts).toEqual([]);
+    // Names that only start like one are fine.
+    await store.upsert(input({ id: "console" }));
+    await store.upsert(input({ id: "com10", configDir: HOME_DIR }));
+    expect((await store.list()).accounts.map((a) => a.id)).toEqual(["console", "com10"]);
+  });
+
   it("never marks a chosen external folder as managed", async () => {
     const { store } = await setup();
     const err = await store
@@ -326,6 +447,20 @@ describe("accounts store: remove and default", () => {
     await expect(store.setDefault("missing")).rejects.toThrow();
     await expect(store.setDefault("off")).rejects.toThrow();
     expect((await store.list()).defaultAccountId).toBe("home");
+  });
+
+  it("runs a remove and an upsert of the same id one after the other", async () => {
+    const { store, secrets } = await setup();
+    await store.upsert(input({ env: [{ name: "API_KEY", sensitive: true, value: SECRET }] }));
+    const removing = store.remove("work", { deleteManagedDir: true });
+    const readding = store.upsert(
+      input({ env: [{ name: "API_KEY", sensitive: true, value: SECRET_2 }] }),
+    );
+    await Promise.all([removing, readding]);
+    // The remove's secret cleanup ran before the upsert wrote, not after.
+    expect(await secrets.get("work", "API_KEY")).toBe(SECRET_2);
+    expect((await store.list()).accounts.map((a) => a.id)).toEqual(["work"]);
+    expect((await store.resolveAccountEnv("work")).env.API_KEY).toBe(SECRET_2);
   });
 
   it("rejects removing an unknown account", async () => {
@@ -439,6 +574,71 @@ describe("accounts store: resolveAccountEnv", () => {
     expect(err).toBeInstanceOf(AccountUnavailableError);
     expect(err).toMatchObject({ reason: "account" });
     await expect(store.resolveAccountEnv("ghost")).rejects.toBeInstanceOf(AccountUnavailableError);
+  });
+
+  it("waits for a pending save, so it never sees a secret that is then rolled back", async () => {
+    const { store, secrets } = await setup();
+    await store.upsert(input({ env: [{ name: "A_KEY", sensitive: true, value: SECRET }] }));
+    const realSet = secrets.set.bind(secrets);
+    let reachedB!: () => void;
+    const atB = new Promise<void>((r) => {
+      reachedB = r;
+    });
+    let failB!: () => void;
+    const gate = new Promise<void>((r) => {
+      failB = r;
+    });
+    vi.spyOn(secrets, "set").mockImplementation(async (id, name, value) => {
+      if (name === "B_KEY") {
+        reachedB();
+        await gate;
+        throw new Error("disk full");
+      }
+      return realSet(id, name, value);
+    });
+    const saving = store
+      .upsert(
+        input({
+          env: [
+            { name: "A_KEY", sensitive: true, value: SECRET_2 },
+            { name: "B_KEY", sensitive: true, value: SECRET_2 },
+          ],
+        }),
+      )
+      .catch((e: unknown) => e);
+    await atB; // A_KEY now holds the new value, about to be rolled back.
+    const resolving = store.resolveAccountEnv("work");
+    failB();
+    expect(await saving).toBeInstanceOf(Error);
+    expect((await resolving).env).toEqual({ A_KEY: SECRET, CLAUDE_CONFIG_DIR: WORK_DIR });
+  });
+
+  it("logs failures without ever logging a value", async () => {
+    const { store, secrets } = await setup();
+    await store.upsert(input({ env: [{ name: "A_KEY", sensitive: true, value: SECRET }] }));
+    const realSet = secrets.set.bind(secrets);
+    vi.spyOn(secrets, "set").mockImplementation(async (id, name, value) => {
+      if (name === "B_KEY" || value === SECRET) throw new Error(`write failed: ${value}`);
+      return realSet(id, name, value);
+    });
+    vi.spyOn(secrets, "list").mockRejectedValue(new Error(`list failed: ${SECRET}`));
+    // The rollback of A_KEY fails too, so the store warns about it.
+    await store
+      .upsert(
+        input({
+          env: [
+            { name: "A_KEY", sensitive: true, value: SECRET_2 },
+            { name: "B_KEY", sensitive: true, value: SECRET_2 },
+          ],
+        }),
+      )
+      .catch(() => undefined);
+    // The post-save cleanup fails, so the store warns again.
+    await store.upsert(input({ env: [{ name: "A_KEY", sensitive: true }] }));
+    vi.spyOn(secrets, "removeAll").mockRejectedValue(new Error(`rm failed: ${SECRET}`));
+    await store.remove("work", { deleteManagedDir: false });
+    expect(logged.length).toBeGreaterThanOrEqual(3);
+    // The afterEach guard checks every line for both secret values.
   });
 
   it("a saved secret that can't be read is an account error that names the var, not the value", async () => {

@@ -59,8 +59,13 @@ export interface SecretsStore {
 // OS to keep the store portable. Env names sit after the first dot, where those words are harmless.
 const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 
+/** True for an id a secret can't use: a Windows device name. Ids are lowercase with no dots. */
+export function isWindowsDeviceName(accountId: string): boolean {
+  return WINDOWS_DEVICE.test(accountId);
+}
+
 function checkAccountId(accountId: string): void {
-  if (!AccountId.safeParse(accountId).success || WINDOWS_DEVICE.test(accountId)) {
+  if (!AccountId.safeParse(accountId).success || isWindowsDeviceName(accountId)) {
     throw new TypeError("Invalid account id for a secret");
   }
 }

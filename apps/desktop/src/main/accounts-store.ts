@@ -12,7 +12,7 @@ import {
 import type { z } from "zod";
 import { type FoundCandidate, firstRunAccounts, withStatus } from "./account-discovery";
 import type { HostCommand } from "./host-protocol";
-import { type SecretsStore, SecretsUnavailableError } from "./secrets";
+import { isWindowsDeviceName, type SecretsStore, SecretsUnavailableError } from "./secrets";
 import type { SettingsStore } from "./settings-store";
 
 /** What main sends the engine host for one spawn. Secrets included: never log or emit it. */
@@ -115,13 +115,20 @@ function dirKey(dir: string): string {
 
 const upper = (name: string): string => name.toUpperCase();
 
+/** The current default while it exists and is on, else the first enabled account, else none. */
+function pickDefault(accounts: ClaudeAccount[], current: string | undefined): string | undefined {
+  const kept = accounts.find((a) => a.id === current);
+  return kept?.enabled ? kept.id : accounts.find((a) => a.enabled)?.id;
+}
+
 export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
   const { settings, secrets, discovery, fs } = deps;
   const env = deps.env ?? process.env;
   const homedir = deps.homedir ?? os.homedir();
 
-  // Mutations (secret writes + settings write + cleanup) run one at a time, so a remove's cleanup
-  // can never delete secrets a later upsert of the same id just wrote.
+  // Mutations (secret writes + settings write + cleanup) and resolves run one at a time, so a
+  // remove's cleanup can never delete secrets a later upsert of the same id just wrote, and a
+  // resolve never sees a half-done save.
   let chain: Promise<unknown> = Promise.resolve();
   function exclusive<T>(task: () => Promise<T>): Promise<T> {
     const run = chain.then(task);
@@ -138,6 +145,10 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
     if (!parsed.success)
       throw new AccountRequestError(`Invalid account: ${issuesOf(parsed.error)}`);
     const input = parsed.data;
+    // The id names the secrets' files and the managed folder, so it can't be a device (CON, NUL …).
+    if (isWindowsDeviceName(input.id)) {
+      throw new AccountRequestError("That id is reserved by Windows; pick another");
+    }
     for (const v of input.env) {
       if (v.clear && v.value !== undefined) {
         throw new AccountRequestError(`${v.name}: give a new value or clear it, not both`);
@@ -205,11 +216,8 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
       env: stored,
     });
 
-    if (input.managedConfigDir && configDir !== undefined) {
-      await fs.mkdir(configDir, { recursive: true });
-    }
-
-    // Write secrets, remembering what they replaced so a failure puts everything back.
+    // Write secrets, then settings, then the managed folder, remembering what each replaced so a
+    // failure at any step puts everything back (and no folder is made for a save that failed).
     const undo: { name: string; previous: string | undefined }[] = [];
     const rollback = async (): Promise<void> => {
       for (const { name, previous } of undo.reverse()) {
@@ -221,6 +229,22 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
         }
       }
     };
+    // The account entry and default this save replaced; set only once the settings write lands.
+    type Before = { previous: ClaudeAccount | undefined; defaultAccountId: string | undefined };
+    let saved: Before | undefined;
+    const revertSettings = async (before: Before): Promise<void> => {
+      try {
+        await settings.update((s) => {
+          const accounts = before.previous
+            ? s.accounts.map((a) => (a.id === input.id && before.previous ? before.previous : a))
+            : s.accounts.filter((a) => a.id !== input.id);
+          return { ...s, accounts, defaultAccountId: before.defaultAccountId };
+        });
+      } catch {
+        console.warn(`[accounts] could not undo the saved settings of ${input.id}`);
+      }
+    };
+    let step: "save" | "folder" = "save";
     try {
       for (const w of writes) {
         const previous = (await secrets.has(input.id, w.name))
@@ -229,23 +253,32 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
         undo.push({ name: w.name, previous });
         await secrets.set(input.id, w.name, w.value);
       }
+      let before: Before | undefined;
       await settings.update((s) => {
-        const accounts = s.accounts.some((a) => a.id === account.id)
+        const previous = s.accounts.find((a) => a.id === account.id);
+        before = { previous, defaultAccountId: s.defaultAccountId };
+        const accounts = previous
           ? s.accounts.map((a) => (a.id === account.id ? account : a))
           : [...s.accounts, account];
-        const hasDefault = accounts.some((a) => a.id === s.defaultAccountId);
-        const defaultAccountId = hasDefault
-          ? s.defaultAccountId
-          : account.enabled
-            ? account.id
-            : undefined;
-        return { ...s, accounts, defaultAccountId };
+        return { ...s, accounts, defaultAccountId: pickDefault(accounts, s.defaultAccountId) };
       });
+      saved = before;
+      // Made only after the save, so a failed save leaves no folder behind; a failed mkdir undoes
+      // the save, so no stored account points at a folder that isn't there.
+      if (input.managedConfigDir && configDir !== undefined) {
+        step = "folder";
+        await fs.mkdir(configDir, { recursive: true });
+      }
     } catch (err) {
+      if (saved) await revertSettings(saved);
       await rollback();
       if (err instanceof SecretsUnavailableError) throw new SecretsUnavailableError();
-      // Neither secrets nor settings errors carry values, but say it plainly all the same.
-      throw new AccountRequestError(`Could not save ${input.displayName}`);
+      // Neither secrets, settings nor fs errors carry values, but say it plainly all the same.
+      throw new AccountRequestError(
+        step === "folder"
+          ? `Could not create the folder for ${input.displayName}`
+          : `Could not save ${input.displayName}`,
+      );
     }
 
     // Saved: drop secrets that are cleared, gone, or now non-sensitive (and any left by an old id).
@@ -265,11 +298,7 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
     if (!account) throw new AccountRequestError("That account doesn't exist");
     await settings.update((s) => {
       const accounts = s.accounts.filter((a) => a.id !== id);
-      const defaultAccountId =
-        s.defaultAccountId !== id && accounts.some((a) => a.id === s.defaultAccountId)
-          ? s.defaultAccountId
-          : (accounts.find((a) => a.enabled) ?? accounts[0])?.id;
-      return { ...s, accounts, defaultAccountId };
+      return { ...s, accounts, defaultAccountId: pickDefault(accounts, s.defaultAccountId) };
     });
     try {
       await secrets.removeAll(id);
@@ -380,6 +409,7 @@ export function createAccountsStore(deps: AccountsStoreDeps): AccountsStore {
     setDefault: (id) => exclusive(() => setDefault(id)),
     ensureFirstRun: () => exclusive(ensureFirstRun),
     rescan,
-    resolveAccountEnv,
+    // Queued behind mutations: a spawn never reads a secret an in-flight upsert later rolls back.
+    resolveAccountEnv: (id) => exclusive(() => resolveAccountEnv(id)),
   };
 }
