@@ -21,6 +21,7 @@ import { createDatasetService } from "./dataset-service";
 import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { hiddenWindowOptions, isHidden } from "./hidden-mode";
+import { hostEnv } from "./host-env";
 import { createPassageService } from "./passage-service";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
 import { createSecretsStore, safeStorageCipher } from "./secrets";
@@ -107,10 +108,13 @@ const settings = createSettingsStore(path.join(userDataDir, "settings.json"));
 const cipher = safeStorageCipher();
 const secrets = createSecretsStore(path.join(userDataDir, "secrets"), cipher);
 
+// One gated env for the host and the accounts store, so a packaged build never sees dev CLI overrides in either.
+const engineEnv = hostEnv(process.env, { packaged: app.isPackaged, worldsDir });
+
 function forkEngineHost(): HostHandle {
   const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
     serviceName: "engine-host",
-    env: { ...process.env, CE_WORLDS_DIR: worldsDir },
+    env: engineEnv,
   });
   return {
     postMessage: (message) => child.postMessage(message),
@@ -152,7 +156,7 @@ const accounts = createAccountsWiring({
     mkdir: (dir, opts) => mkdir(dir, opts),
     rm: (target, opts) => rm(target, opts),
   },
-  env: process.env,
+  env: engineEnv,
   homedir: discoveryHome,
   userDataDir,
   getWindow: () => mainWindow,

@@ -13,6 +13,7 @@ import {
   AccountUnavailableError,
   createAccountsStore,
 } from "../src/main/accounts-store";
+import { hostEnv } from "../src/main/host-env";
 import { type Cipher, createSecretsStore } from "../src/main/secrets";
 import { createSettingsStore } from "../src/main/settings-store";
 
@@ -619,6 +620,14 @@ describe("accounts store: resolveAccountEnv", () => {
     const { store } = await setup({ env: { CE_CLAUDE_PATH: "fake-claude.mjs" } });
     await store.upsert(input({ binaryPath: path.join(FAKE_HOME, "claude.exe") }));
     expect((await store.resolveAccountEnv("work")).binaryPath).toBeUndefined();
+  });
+
+  it("a packaged build's gated env keeps the account's binaryPath despite CE_CLAUDE_PATH", async () => {
+    const env = hostEnv({ CE_CLAUDE_PATH: "fake-claude.mjs" }, { packaged: true, worldsDir: "/w" });
+    const { store } = await setup({ env });
+    const binaryPath = path.join(FAKE_HOME, "claude.exe");
+    await store.upsert(input({ binaryPath }));
+    expect((await store.resolveAccountEnv("work")).binaryPath).toBe(binaryPath);
   });
 
   it("a disabled, unknown or missing default account is a typed account error", async () => {
