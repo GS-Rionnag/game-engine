@@ -1,14 +1,17 @@
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import type {
+  AccountStatus,
   BuildFailReason,
   DatasetWorld,
   EngineEvent,
   ProviderStatus,
+  SignInProgress,
   SubmitAnswersRequest,
 } from "@ce/contracts";
 import { type DatasetIssue, loadDataset } from "@ce/world";
 import { HostCommand, type HostMessage } from "./host-protocol";
+import type { HostProvider, ResolvedAccount } from "./host-provider";
 import { isTerminalEvent } from "./ipc-routing";
 
 interface HostRunOptions {
@@ -17,6 +20,8 @@ interface HostRunOptions {
   dataset: DatasetWorld;
   worldId: string;
   buildId: string;
+  /** The account main resolved for this build; absent means the process's own Claude setup. */
+  account?: ResolvedAccount;
   signal: AbortSignal;
   onEvent: (event: EngineEvent) => void;
 }
@@ -36,7 +41,8 @@ export interface HostControllerOptions {
    * plain, user-facing message (it becomes the `detail` of the build's `build.failed`).
    */
   loadDataset: (worldId: string) => Promise<DatasetWorld>;
-  detect: () => Promise<ProviderStatus>;
+  /** A Claude provider for the account (or the plain one when none); built per command. */
+  providerFor: (account: ResolvedAccount | undefined) => HostProvider;
   post: (message: HostMessage) => void;
   /** Ends the host process. */
   exit: (code: number) => void;
@@ -80,7 +86,7 @@ function describeIssue(issue: DatasetIssue): string {
 export function createHostController({
   run,
   loadDataset: loadDatasetWorld,
-  detect,
+  providerFor,
   post,
   exit,
   shutdownGraceMs = 1_500,
@@ -89,6 +95,8 @@ export function createHostController({
   /** Every in-flight build pipeline (dataset load + run), so shutdown can wait for them. */
   const pipelines = new Set<Promise<unknown>>();
   const datasets = new Map<string, Promise<DatasetWorld>>();
+  /** At most one sign-in per account id. */
+  const signIns = new Map<string, AbortController>();
   let shuttingDown = false;
 
   function dataset(worldId: string): Promise<DatasetWorld> {
@@ -102,7 +110,12 @@ export function createHostController({
     return cached;
   }
 
-  function start(buildId: string, prompt: string, worldId: string): void {
+  function start(
+    buildId: string,
+    prompt: string,
+    worldId: string,
+    account: ResolvedAccount | undefined,
+  ): void {
     if (shuttingDown || builds.has(buildId)) return;
     const tracked: TrackedBuild = { controller: new AbortController() };
     builds.set(buildId, tracked);
@@ -132,7 +145,15 @@ export function createHostController({
       .then(
         (loaded) => {
           if (signal.aborted) return fail("cancelled");
-          tracked.handle = run({ prompt, dataset: loaded, worldId, buildId, signal, onEvent });
+          tracked.handle = run({
+            prompt,
+            dataset: loaded,
+            worldId,
+            buildId,
+            signal,
+            onEvent,
+            ...(account !== undefined && { account }),
+          });
           return tracked.handle.done;
         },
         (error: unknown) => fail("exited", error instanceof Error ? error.message : undefined),
@@ -146,7 +167,8 @@ export function createHostController({
   }
 
   function status(): void {
-    detect()
+    Promise.resolve()
+      .then(() => providerFor(undefined).detect())
       .catch((): ProviderStatus => ({ installed: false }))
       .then((providerStatus) =>
         post({
@@ -156,11 +178,61 @@ export function createHostController({
       );
   }
 
+  function accountStatus(requestId: string, account: ResolvedAccount): void {
+    Promise.resolve()
+      .then(() => providerFor(account).authStatus())
+      .catch(
+        // Never the thrown message: it could carry a path or a value.
+        (): AccountStatus => ({
+          installed: false,
+          checkedAt: Date.now(),
+          error: "Couldn't check this account.",
+        }),
+      )
+      .then((accountState) => post({ kind: "accountStatus", requestId, status: accountState }));
+  }
+
+  function signIn(
+    requestId: string,
+    method: Extract<HostCommand, { kind: "signIn" }>["method"],
+    account: ResolvedAccount,
+  ): void {
+    if (shuttingDown) return;
+    const id = account.accountId;
+    signIns.get(id)?.abort();
+    const controller = new AbortController();
+    signIns.set(id, controller);
+    const progress = (update: Omit<SignInProgress, "id">): void =>
+      post({ kind: "signInProgress", requestId, progress: { id, ...update } });
+    Promise.resolve()
+      .then(() => providerFor(account).signIn(method, progress, controller.signal))
+      .catch(() => progress({ state: "failed", error: "Sign-in failed." }))
+      .finally(() => {
+        // A newer sign-in for the same account may already have replaced this one.
+        if (signIns.get(id) === controller) signIns.delete(id);
+      });
+  }
+
+  function signOut(requestId: string, account: ResolvedAccount): void {
+    Promise.resolve()
+      .then(() => providerFor(account).signOut())
+      .catch((): { ok: boolean; error?: string } => ({ ok: false, error: "Sign-out failed." }))
+      .then((result) =>
+        post({
+          kind: "signOutResult",
+          requestId,
+          ok: result.ok,
+          ...(result.error !== undefined && { error: result.error.slice(0, 500) }),
+        }),
+      );
+  }
+
   /** Aborts every build, waits (bounded) for them to settle, then ends the process. */
   function shutdown(): void {
     if (shuttingDown) return;
     shuttingDown = true;
     for (const { controller } of builds.values()) controller.abort();
+    for (const controller of signIns.values()) controller.abort();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const grace = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, shutdownGraceMs);
@@ -179,7 +251,7 @@ export function createHostController({
       const cmd = parsed.data;
       switch (cmd.kind) {
         case "start":
-          start(cmd.buildId, cmd.prompt, cmd.worldId);
+          start(cmd.buildId, cmd.prompt, cmd.worldId, cmd.account);
           break;
         case "answers":
           builds.get(cmd.buildId)?.handle?.submitAnswers(cmd.answers);
@@ -192,6 +264,18 @@ export function createHostController({
           break;
         case "status":
           status();
+          break;
+        case "accountStatus":
+          accountStatus(cmd.requestId, cmd.account);
+          break;
+        case "signIn":
+          signIn(cmd.requestId, cmd.method, cmd.account);
+          break;
+        case "signInCancel":
+          signIns.get(cmd.accountId)?.abort();
+          break;
+        case "signOut":
+          signOut(cmd.requestId, cmd.account);
           break;
         case "shutdown":
           shutdown();

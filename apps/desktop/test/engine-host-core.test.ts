@@ -9,7 +9,8 @@ import {
   type HostBuild,
   type HostRun,
 } from "../src/main/engine-host-core";
-import type { HostMessage } from "../src/main/host-protocol";
+import { HostMessage } from "../src/main/host-protocol";
+import type { HostProvider, ResolvedAccount } from "../src/main/host-provider";
 
 const at = "2026-12-05T00:00:00.000Z";
 const started = (buildId: string, seq: number): EngineEvent => ({
@@ -47,7 +48,31 @@ function hanging(): HostBuild & { settle: () => void } {
 
 const finished = (): HostBuild => ({ submitAnswers: () => {}, done: Promise.resolve() });
 
-function setup(run: HostRun, extra: { loadDataset?: (id: string) => Promise<DatasetWorld> } = {}) {
+const SENTINEL = "sk-SENTINEL-123";
+const CONFIG_DIR = "C:\\acct\\one";
+const account = (accountId = "acct-1"): ResolvedAccount => ({
+  accountId,
+  env: { ANTHROPIC_API_KEY: SENTINEL, CLAUDE_CONFIG_DIR: CONFIG_DIR },
+});
+
+/** A provider whose methods can be overridden per test. */
+function fakeProvider(over: Partial<HostProvider> = {}): HostProvider {
+  return {
+    detect: async () => ({ installed: true, version: "2.1.330" }),
+    authStatus: async () => ({ installed: true, loggedIn: true, checkedAt: 1 }),
+    signIn: async () => {},
+    signOut: async () => ({ ok: true }),
+    ...over,
+  };
+}
+
+function setup(
+  run: HostRun,
+  extra: {
+    loadDataset?: (id: string) => Promise<DatasetWorld>;
+    providerFor?: (account: ResolvedAccount | undefined) => HostProvider;
+  } = {},
+) {
   const posted: HostMessage[] = [];
   const exits: number[] = [];
   const loaded: string[] = [];
@@ -59,7 +84,7 @@ function setup(run: HostRun, extra: { loadDataset?: (id: string) => Promise<Data
         loaded.push(id);
         return fakeDataset;
       }),
-    detect: async () => ({ installed: true, version: "2.1.330" }),
+    providerFor: extra.providerFor ?? (() => fakeProvider()),
     post: (m) => posted.push(m),
     exit: (code) => exits.push(code),
     shutdownGraceMs: 50,
@@ -258,9 +283,12 @@ describe("engine host controller", () => {
     const host = createHostController({
       run: () => hanging(),
       loadDataset: async () => fakeDataset,
-      detect: async () => {
-        throw new Error("x");
-      },
+      providerFor: () =>
+        fakeProvider({
+          detect: async () => {
+            throw new Error("x");
+          },
+        }),
       post: (m) => posted.push(m),
       exit: () => {},
     });
@@ -269,6 +297,243 @@ describe("engine host controller", () => {
     expect(posted).toEqual([
       { kind: "status", status: { providers: [{ id: "claude", status: { installed: false } }] } },
     ]);
+  });
+
+  it("passes the start command's account to run", async () => {
+    let seen: Parameters<HostRun>[0] | undefined;
+    const { host } = setup((o) => {
+      seen = o;
+      return finished();
+    });
+    const acct = account();
+    host.handle(start("b1", { account: acct }));
+    await tick();
+    expect(seen?.account).toEqual(acct);
+    host.handle(start("b2"));
+    await tick();
+    expect(seen?.account).toBeUndefined();
+  });
+
+  it("answers status from the plain provider (no account)", async () => {
+    const accounts: Array<ResolvedAccount | undefined> = [];
+    const { host } = setup(() => hanging(), {
+      providerFor: (a) => {
+        accounts.push(a);
+        return fakeProvider();
+      },
+    });
+    host.handle({ kind: "status" });
+    await tick();
+    expect(accounts).toEqual([undefined]);
+  });
+
+  describe("accounts", () => {
+    const parsesAll = (posted: HostMessage[]) => {
+      for (const m of posted) expect(HostMessage.safeParse(m).success).toBe(true);
+    };
+
+    it("accountStatus uses the command's account and echoes the requestId", async () => {
+      const accounts: Array<ResolvedAccount | undefined> = [];
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: (a) => {
+          accounts.push(a);
+          return fakeProvider();
+        },
+      });
+      const acct = account();
+      host.handle({ kind: "accountStatus", requestId: "r1", account: acct });
+      await tick();
+      expect(accounts).toEqual([acct]);
+      expect(posted).toEqual([
+        {
+          kind: "accountStatus",
+          requestId: "r1",
+          status: { installed: true, loggedIn: true, checkedAt: 1 },
+        },
+      ]);
+      parsesAll(posted);
+    });
+
+    it("accountStatus reports a generic error when authStatus throws", async () => {
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () =>
+          fakeProvider({
+            authStatus: async () => {
+              throw new Error(`boom ${SENTINEL} ${CONFIG_DIR}`);
+            },
+          }),
+      });
+      host.handle({ kind: "accountStatus", requestId: "r1", account: account() });
+      await tick();
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toMatchObject({
+        kind: "accountStatus",
+        requestId: "r1",
+        status: { installed: false, error: "Couldn't check this account." },
+      });
+      expect(JSON.stringify(posted)).not.toContain(SENTINEL);
+      parsesAll(posted);
+    });
+
+    it("signIn posts each progress with the account id and requestId, in order", async () => {
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () =>
+          fakeProvider({
+            signIn: async (_method, onProgress) => {
+              onProgress({ state: "starting" });
+              onProgress({ state: "waiting-for-browser", url: "https://claude.ai/login" });
+              onProgress({ state: "signed-in" });
+            },
+          }),
+      });
+      host.handle({ kind: "signIn", requestId: "r9", method: "claudeai", account: account("a1") });
+      await tick();
+      expect(posted).toEqual([
+        { kind: "signInProgress", requestId: "r9", progress: { id: "a1", state: "starting" } },
+        {
+          kind: "signInProgress",
+          requestId: "r9",
+          progress: { id: "a1", state: "waiting-for-browser", url: "https://claude.ai/login" },
+        },
+        { kind: "signInProgress", requestId: "r9", progress: { id: "a1", state: "signed-in" } },
+      ]);
+      parsesAll(posted);
+    });
+
+    it("signIn posts a plain failed progress when the provider throws", async () => {
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () =>
+          fakeProvider({
+            signIn: async () => {
+              throw new Error(`x ${SENTINEL}`);
+            },
+          }),
+      });
+      host.handle({ kind: "signIn", requestId: "r1", method: "console", account: account("a1") });
+      await tick();
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toMatchObject({
+        kind: "signInProgress",
+        progress: { id: "a1", state: "failed" },
+      });
+      expect(JSON.stringify(posted)).not.toContain(SENTINEL);
+      parsesAll(posted);
+    });
+
+    /** A provider whose signIn records its signal and stays pending until aborted. */
+    function pendingSignIns() {
+      const signals: AbortSignal[] = [];
+      const providerFor = () =>
+        fakeProvider({
+          signIn: (_m, _p, signal) =>
+            new Promise<void>((resolve) => {
+              if (signal) signals.push(signal);
+              signal?.addEventListener("abort", () => resolve());
+            }),
+        });
+      return { signals, providerFor };
+    }
+
+    it("a second signIn for the same account aborts the first", async () => {
+      const { signals, providerFor } = pendingSignIns();
+      const { host } = setup(() => hanging(), { providerFor });
+      host.handle({ kind: "signIn", requestId: "r1", method: "claudeai", account: account("a1") });
+      await tick();
+      host.handle({ kind: "signIn", requestId: "r2", method: "claudeai", account: account("a1") });
+      await tick();
+      expect(signals.map((s) => s.aborted)).toEqual([true, false]);
+    });
+
+    it("sign-ins for different accounts do not abort each other", async () => {
+      const { signals, providerFor } = pendingSignIns();
+      const { host } = setup(() => hanging(), { providerFor });
+      host.handle({ kind: "signIn", requestId: "r1", method: "claudeai", account: account("a1") });
+      host.handle({ kind: "signIn", requestId: "r2", method: "claudeai", account: account("a2") });
+      await tick();
+      expect(signals.map((s) => s.aborted)).toEqual([false, false]);
+    });
+
+    it("signInCancel aborts that account's sign-in and ignores unknown accounts", async () => {
+      const { signals, providerFor } = pendingSignIns();
+      const { host } = setup(() => hanging(), { providerFor });
+      host.handle({ kind: "signIn", requestId: "r1", method: "sso", account: account("a1") });
+      await tick();
+      host.handle({ kind: "signInCancel", accountId: "other" });
+      expect(signals[0]?.aborted).toBe(false);
+      host.handle({ kind: "signInCancel", accountId: "a1" });
+      expect(signals[0]?.aborted).toBe(true);
+    });
+
+    it("forgets a settled sign-in (cancel afterwards is a no-op)", async () => {
+      const { host, posted } = setup(() => hanging());
+      host.handle({ kind: "signIn", requestId: "r1", method: "sso", account: account("a1") });
+      await tick();
+      expect(() => host.handle({ kind: "signInCancel", accountId: "a1" })).not.toThrow();
+      expect(posted).toEqual([]);
+    });
+
+    it("signOut posts ok, and the error case", async () => {
+      const results = [{ ok: true }, { ok: false, error: "Not signed in." }];
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () => fakeProvider({ signOut: async () => results.shift() ?? { ok: true } }),
+      });
+      host.handle({ kind: "signOut", requestId: "r1", account: account() });
+      host.handle({ kind: "signOut", requestId: "r2", account: account() });
+      await tick();
+      expect(posted).toEqual([
+        { kind: "signOutResult", requestId: "r1", ok: true },
+        { kind: "signOutResult", requestId: "r2", ok: false, error: "Not signed in." },
+      ]);
+      parsesAll(posted);
+    });
+
+    it("signOut throwing posts ok:false with a plain error", async () => {
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () =>
+          fakeProvider({
+            signOut: async () => {
+              throw new Error(SENTINEL);
+            },
+          }),
+      });
+      host.handle({ kind: "signOut", requestId: "r1", account: account() });
+      await tick();
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toMatchObject({ kind: "signOutResult", requestId: "r1", ok: false });
+      expect(JSON.stringify(posted)).not.toContain(SENTINEL);
+      parsesAll(posted);
+    });
+
+    it("shutdown aborts active sign-ins", async () => {
+      const { signals, providerFor } = pendingSignIns();
+      const { host } = setup(() => hanging(), { providerFor });
+      host.handle({ kind: "signIn", requestId: "r1", method: "claudeai", account: account("a1") });
+      host.handle({ kind: "signIn", requestId: "r2", method: "claudeai", account: account("a2") });
+      await tick();
+      host.handle({ kind: "shutdown" });
+      expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+    });
+
+    it("never posts an env value, and every message parses as a HostMessage", async () => {
+      const { host, posted } = setup(() => finished(), {
+        providerFor: () =>
+          fakeProvider({
+            signIn: async (_m, onProgress) => onProgress({ state: "starting" }),
+          }),
+      });
+      const acct = account("a1");
+      host.handle(start("b1", { account: acct }));
+      host.handle({ kind: "accountStatus", requestId: "r1", account: acct });
+      host.handle({ kind: "signIn", requestId: "r2", method: "claudeai", account: acct });
+      host.handle({ kind: "signOut", requestId: "r3", account: acct });
+      host.handle({ kind: "status" });
+      await tick();
+      expect(posted.length).toBeGreaterThanOrEqual(4);
+      const text = JSON.stringify(posted);
+      expect(text).not.toContain(SENTINEL);
+      expect(text).not.toContain("acct");
+      parsesAll(posted);
+    });
   });
 
   it("ignores malformed commands, including unsafe world ids", () => {
@@ -387,7 +652,7 @@ describe("engine host controller", () => {
           dataLoads.push(id);
           return baseLoader(id);
         },
-        detect: async () => ({ installed: true }),
+        providerFor: () => fakeProvider(),
         post: (m) => posted.push(m),
         exit: () => {},
       });

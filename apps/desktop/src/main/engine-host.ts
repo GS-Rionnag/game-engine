@@ -1,6 +1,7 @@
 // Entry of the Electron utilityProcess that runs the engine (built as its own bundle).
 import { ClaudeProvider, runBuild } from "@ce/engine";
 import { createDatasetLoader, createHostController } from "./engine-host-core";
+import { providerOptionsFor } from "./host-provider";
 
 const port = process.parentPort;
 if (!port) throw new Error("engine-host must run as an Electron utilityProcess");
@@ -13,13 +14,13 @@ if (!worldsDir) throw new Error("engine-host needs CE_WORLDS_DIR");
 const gamesDir = process.env.CE_GAMES_DIR;
 if (!gamesDir) throw new Error("engine-host needs CE_GAMES_DIR");
 
-const provider = new ClaudeProvider();
 const host = createHostController({
-  run: (options) => runBuild({ ...options, provider, gamesDir }),
+  run: ({ account, ...options }) =>
+    runBuild({ ...options, provider: new ClaudeProvider(providerOptionsFor(account)), gamesDir }),
   // The id was validated as a safe slug (host-protocol WorldId) before it reaches this point.
   // Builds read `<worldsDir>/<worldId>/data/`; a world without it fails the build with a message.
   loadDataset: createDatasetLoader(worldsDir),
-  detect: () => provider.detect(),
+  providerFor: (account) => new ClaudeProvider(providerOptionsFor(account)),
   post: (message) => port.postMessage(message),
   exit: (code) => process.exit(code),
 });
