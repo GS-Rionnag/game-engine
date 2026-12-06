@@ -65,24 +65,32 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | A2a | Blueprint world refs accept dataset slugs (`WorldRef`) + slug fixture | Sonnet / medium | worktree | — | done d60e21c |
 | A2b | Canon v2 (`CanonClaim` contract + `checks/canon-v2.ts`) | Opus / high | worktree | — | done 2ca907e |
 | A2 review | Fresh review of A2a + A2b | Opus / high | read-only | A2a, A2b | ACCEPT WITH FIXES |
-| A2-fix | belongs_to false error, name-mismatch → warning, stable issue ids, possessives, out-of-world, owns↔belongs_to | Opus / high | worktree | review | dispatched |
+| A2-fix | belongs_to false error, name-mismatch → warning, stable issue ids, possessives, out-of-world, owns↔belongs_to | Opus / high | worktree | review | done b652d60 |
 | H1 | pixijs skill: strip remote-fetch line, re-hash lock | Haiku / medium | main | — | done 7fcdb56 |
-| C1 | Bot style sheet, 3 styles × 9 types × 10 states (Storybook) | Opus / high | worktree | — | dispatched |
+| C1 | Bot style sheet, 3 styles × 9 types × 10 states (Storybook) | Opus / high | worktree | — | done ed53576; **owner picked B · Ink & wash** |
 | B0a | CLI spike: streaming, cache, resources, skills, MCP | Sonnet / high | main (note) | backup | done 236ad2e |
 | B0b | Render spike: hidden window + capturePage, GPU on/off | Sonnet / high | main (note) | — | done 7eba70f |
-| B0c | Config-corruption spike (50 spawns, stagger, `--no-session-persistence`) | Sonnet / high | main (note) | B0a | dispatched |
-| QW | Stable per-stage cwd + cache-token logging (B0 quick win) | Sonnet / high | worktree | B0a | next (before 10.2a: both edit adapter.ts) |
+| B0c | Config-corruption spike (50 spawns, stagger, `--no-session-persistence`) | Sonnet / high | main (note) | B0a | done aa40c62 (no corruption) |
+| QW | Stable per-stage cwd + cache-token usage (B0 quick win) | Sonnet / high | worktree | B0a | done fda1208 |
 | A3a | Stage/event contracts accept slugs; `getDataset` IPC | Sonnet / medium | worktree | A2a | done fca72c6 |
 | A3b | Synthetic mystery dataset fixture | Haiku / medium | worktree | — | done 9ef51bd |
 | A3c | `createWorldView` helper | Sonnet / medium | worktree | — | done e658384 |
-| A3d/e/f | Director+Lorekeeper / Designer / Writer dataset path (strangler: `dataset?` input, legacy untouched) | Sonnet / high | worktree ×3 | a, c | dispatched |
-| A3g–q | see `work-orders/2026-12-06-m11-a3-split.md` | | | | waiting |
-| B1a | Orchestrator contracts (`orchestrator.ts`: bots, slots, orders, DirectorTurn, crew caps) | Sonnet / medium | worktree | A2 | dispatched |
-| B1b/c/d | Critic schemas / §4.9 events / send-message IPC + settings crewSize, criticPanel | Sonnet / medium | worktree | B1a | waiting |
+| A3d/e/f | Director+Lorekeeper / Designer / Writer dataset path (strangler: `dataset?` input, legacy untouched) | Sonnet / high | worktree ×3 | a, c | done 6b3a64a, 04f2773, 2492e5e |
+| A3g, A3i | Engine helpers on slugs / dataset IPC in main | Sonnet / medium | worktree ×2 | a, c | dispatched |
+| A3h, A3j–q | see `work-orders/2026-12-06-m11-a3-split.md` | | | | waiting |
+| B1a | Orchestrator contracts (`orchestrator.ts`) | Sonnet / medium | worktree | A2 | done 497156c |
+| B1b | Critic + playtest contracts (`critics.ts`) | Sonnet / medium | worktree | B1a | done 5958259 |
+| B1d1 | crewSize/criticPanel settings, `ce:send-message`, shared Question | Sonnet / medium | worktree | B1a | done 6d06b03 |
+| B1c | §4.9 events + cache fields on `usage.updated` | Sonnet / medium | worktree | B1b, QW | dispatched |
+| B1d2 | HostCommand `message` + settings store accepts crewSize/criticPanel | Sonnet / medium | worktree | B1d1 | dispatched |
+| D1a | `<TypeOn>` + `useSpringAutoScroll` + ↓ latest pill | Sonnet / high | worktree | C1 pick | dispatched |
+| D1c | Event playout buffer (pure) | Sonnet / medium | worktree | — | dispatched |
+| D1b | Note/plane flight, hatch/retire/fall/iris transitions | Sonnet / high | worktree | D1a | waiting |
 | 10.0 | Spike: headless `claude auth login` | Opus / high | main (note) | — | done 8b7c24f (headless works) |
 | 10.1a | Account contracts (`accounts.ts`, Settings, StartBuildRequest, IPC names) | Sonnet / medium | worktree | — | done ae22752 |
 | 10.1b | HostCommand/HostMessage account commands | Sonnet / medium | worktree | 10.1a | done 97ec467 |
-| 10.2a/b | Per-account provider + env merge / authStatus, signIn, signOut, fake CLI auth | Sonnet / high | worktree | QW | waiting |
+| 10.2a | Per-account ClaudeProvider + `mergeAccountEnv` | Sonnet / high | worktree | QW | dispatched |
+| 10.2b | authStatus / signIn / signOut + fake CLI auth | Sonnet / high | worktree | 10.2a | waiting |
 
 - 2026-12-06: execution session started; baseline `npm run check` green on 8d6990c (890 tests). `~/.claude_work`
   `.claude.json` + `.credentials.json` backed up to the session scratchpad before B0 (no `settings.json` exists there).
@@ -91,3 +99,5 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   (10/10) on master before commit. Check now 1011 tests.
 - Pre-existing drift found by H1's hash check: `skills-lock.json` `shadcn.computedHash` doesn't match the committed files
   (since 93cb0c1). Re-vet shadcn and fix the hash in a housekeeping order.
+- Second wave landed: A2-fix, A3d/e/f (strangler dataset paths), QW (stable cwd), B0c, B1a, B1b, B1d1, C1. Owner picked
+  bot style **B · Ink & wash** (Phase D builds it). Check 1101 tests; e2e 10/10; storybook 111/111.
