@@ -393,6 +393,10 @@ describe("engine host controller", () => {
       return { host, posted, dataLoads, logs };
     }
 
+    // The dataset loads from real disk, so its duration is unbounded under load: wait for the
+    // observable outcome (run called / event posted) instead of sleeping a fixed time.
+    const untilRan = (ran: () => boolean) => vi.waitFor(() => expect(ran()).toBe(true), 30_000);
+
     it("flag off: runBuild gets the world pack and no dataset", async () => {
       let seen: Parameters<HostRun>[0] | undefined;
       const { host, dataLoads } = datasetSetup((o) => {
@@ -400,7 +404,7 @@ describe("engine host controller", () => {
         return finished();
       }, false);
       host.handle(start("b1"));
-      await tick(20);
+      await untilRan(() => seen !== undefined);
       expect(seen?.world).toBe(fakeWorld);
       expect(seen?.dataset).toBeUndefined();
       expect(dataLoads).toEqual([]);
@@ -413,7 +417,7 @@ describe("engine host controller", () => {
         return finished();
       }, true);
       host.handle(start("b1"));
-      await tick(50);
+      await untilRan(() => seen !== undefined);
       expect(seen?.world).toBeUndefined();
 
       const dataset: DatasetWorld | undefined = seen?.dataset;
@@ -427,7 +431,7 @@ describe("engine host controller", () => {
         return finished();
       }, true);
       host.handle(start("b1", { worldId: "nodata" }));
-      await tick(50);
+      await untilRan(() => posted.length > 0);
       expect(ran).toBe(false);
       expect(posted).toHaveLength(1);
       expect(posted[0]).toMatchObject({
@@ -441,11 +445,15 @@ describe("engine host controller", () => {
     });
 
     it("loads the dataset once per world across builds", async () => {
-      const { host, dataLoads } = datasetSetup(() => finished(), true);
+      let runs = 0;
+      const { host, dataLoads } = datasetSetup(() => {
+        runs++;
+        return finished();
+      }, true);
       host.handle(start("b1"));
-      await tick(50);
+      await untilRan(() => runs === 1);
       host.handle(start("b2"));
-      await tick(20);
+      await untilRan(() => runs === 2);
 
     });
   });
