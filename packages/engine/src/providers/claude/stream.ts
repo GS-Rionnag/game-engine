@@ -11,6 +11,7 @@ const AUTH_RE =
   /invalid api key|please run \/login|not logged in|failed to authenticate|authentication[_ ]error|\bunauthorized\b|api error: 401\b/i;
 const RATE_RE =
   /rate.?limit|limit reached|usage limit|overloaded_quota|api error: 429\b|too many requests/i;
+const OVERLOADED_RE = /overloaded_error|api error: 5\d\d\b|\boverloaded\b/i;
 
 function rateLimitEvent(info: Json): ProviderEvent {
   const window = str(info.rateLimitType);
@@ -119,8 +120,12 @@ export async function parseClaudeStream(
     if (rejected || status === 429) {
       throw new ProviderError("rate-limited", text, undefined, rejectedResetsAt);
     }
+    if (type === "overloaded_error" || (status !== undefined && status >= 500 && status <= 599)) {
+      throw new ProviderError("overloaded", text);
+    }
     if (!structured) {
       if (RATE_RE.test(text)) throw new ProviderError("rate-limited", text);
+      if (OVERLOADED_RE.test(text)) throw new ProviderError("overloaded", text);
       if (AUTH_RE.test(text)) throw new ProviderError("not-signed-in", text);
     }
     throw new ProviderError("exited", text);

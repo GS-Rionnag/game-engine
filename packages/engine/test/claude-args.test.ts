@@ -52,4 +52,16 @@ describe("buildClaudeArgs", () => {
     );
     expect(pair(buildClaudeArgs({ ...base, tools: [] }), "--tools")).toBe("");
   });
+
+  it("adds --max-turns and --max-budget-usd only when given", () => {
+    const plain = buildClaudeArgs(base);
+    expect(plain).not.toContain("--max-turns");
+    expect(plain).not.toContain("--max-budget-usd");
+    const args = buildClaudeArgs({ ...base, maxTurns: 12, maxBudgetUsd: 0.75 });
+    expect(pair(args, "--max-turns")).toBe("12");
+    expect(pair(args, "--max-budget-usd")).toBe("0.75");
+    const onlyTurns = buildClaudeArgs({ ...base, maxTurns: 1 });
+    expect(pair(onlyTurns, "--max-turns")).toBe("1");
+    expect(onlyTurns).not.toContain("--max-budget-usd");
+  });
 });

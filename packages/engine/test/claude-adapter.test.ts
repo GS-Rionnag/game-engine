@@ -1,4 +1,13 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,6 +80,21 @@ const texts = (events: ProviderEvent[]) =>
   events.flatMap((e) => (e.type === "text-delta" ? [e.text] : []));
 
 const base = { stage: "director" as const, systemPrompt: "Be brief." };
+
+const RESULT_LINE = {
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  duration_ms: 5,
+  structured_output: { title: "T", suspects: [] },
+};
+
+/** A tiny inline fake CLI (temp dir, path with a space like the real fake). */
+function writeScript(name: string, source: string): string {
+  const file = join(root, "fake bin", name);
+  writeFileSync(file, `#!/usr/bin/env node\n${source}\n`);
+  return file;
+}
 
 describe("ClaudeProvider.run", () => {
   it("returns validated output from a fake CLI in a path with spaces", async () => {
@@ -218,6 +242,171 @@ describe("ClaudeProvider.run", () => {
       }),
     ).rejects.toThrow(/outside/);
     expect(existsSync(join(tmpdir(), "evil.txt"))).toBe(false);
+  });
+
+  describe("liveness hooks and limits", () => {
+    const stdoutLines = (file: string) =>
+      readFileSync(file, "utf8")
+        .split("\n")
+        .filter((l) => l.trim() !== "").length;
+
+    it("calls onActivity once per stdout line", async () => {
+      const fixture = join(fixtures, "success.jsonl");
+      useFake({ FAKE_CLAUDE_FIXTURE: fixture });
+      let activity = 0;
+      await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        onActivity: () => {
+          activity++;
+        },
+      });
+      // the fake CLI echoes the prompt as one extra stream_event line before the fixture
+      expect(activity).toBe(stdoutLines(fixture) + 1);
+    });
+
+    it("counts non-JSON stdout lines as activity too", async () => {
+      useFake();
+      const script = writeScript(
+        "noisy.mjs",
+        `process.stdin.resume(); process.stdin.on("end", () => {
+  process.stdout.write("not json\\n\\n");
+  process.stdout.write(${JSON.stringify(JSON.stringify(RESULT_LINE))} + "\\n");
+});`,
+      );
+      vi.stubEnv("CE_CLAUDE_PATH", script);
+      let activity = 0;
+      await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        onActivity: () => {
+          activity++;
+        },
+      });
+      expect(activity).toBe(2); // the blank line is not activity
+    });
+
+    it("calls onSpawn with the child's real pid before the first activity", async () => {
+      useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+      const order: string[] = [];
+      let spawned: { pid: number; startedAt: number } | undefined;
+      const before = Date.now();
+      await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        onSpawn: (pid, startedAt) => {
+          spawned = { pid, startedAt };
+          order.push("spawn");
+        },
+        onActivity: () => {
+          if (order[order.length - 1] !== "activity") order.push("activity");
+        },
+      });
+      expect(order).toEqual(["spawn", "activity"]);
+      expect(spawned?.pid).toBeGreaterThan(0);
+      expect(spawned?.startedAt).toBeGreaterThanOrEqual(before);
+      expect(spawned?.startedAt).toBeLessThanOrEqual(Date.now());
+    });
+
+    it("reports the same pid the child sees as its own", async () => {
+      const pidFile = join(root, "pids.txt");
+      useFake({
+        FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
+        FAKE_CLAUDE_PID_FILE: pidFile,
+      });
+      rmSync(pidFile, { force: true });
+      let pid: number | undefined;
+      await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        onSpawn: (p) => {
+          pid = p;
+        },
+      });
+      expect(readFileSync(pidFile, "utf8").trim().split("\n")).toContain(String(pid));
+    });
+
+    it("a throwing onActivity or onSpawn does not break the run", async () => {
+      useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
+      const r = await new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        onSpawn: () => {
+          throw new Error("boom");
+        },
+        onActivity: () => {
+          throw new Error("boom");
+        },
+      });
+
+    });
+
+    it("passes --max-turns and --max-budget-usd to the CLI only when set", async () => {
+      const argvFile = join(root, "argv.json");
+      const script = writeScript(
+        "argv.mjs",
+        `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)));
+process.stdin.resume(); process.stdin.on("end", () => {
+  process.stdout.write(${JSON.stringify(JSON.stringify(RESULT_LINE))} + "\\n");
+});`,
+      );
+      vi.stubEnv("CE_CLAUDE_PATH", script);
+      const argvOf = async (limits: { maxTurns?: number; maxBudgetUsd?: number }) => {
+        rmSync(argvFile, { force: true });
+        await new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, ...limits });
+        return JSON.parse(readFileSync(argvFile, "utf8")) as string[];
+      };
+      const none = await argvOf({});
+      expect(none).not.toContain("--max-turns");
+      expect(none).not.toContain("--max-budget-usd");
+      const both = await argvOf({ maxTurns: 6, maxBudgetUsd: 0.4 });
+      expect(both[both.indexOf("--max-turns") + 1]).toBe("6");
+      expect(both[both.indexOf("--max-budget-usd") + 1]).toBe("0.4");
+    });
+
+    const errorResult = (fields: Record<string, unknown>) =>
+      `${JSON.stringify({ type: "result", subtype: "success", is_error: true, duration_ms: 40, ...fields })}\n`;
+    const kindOf = async (resultLine: string) => {
+      const file = join(root, "overloaded-case.jsonl");
+      writeFileSync(file, resultLine);
+      useFake({ FAKE_CLAUDE_FIXTURE: file });
+      return (await failure(new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery })))
+        .kind;
+    };
+
+    it("maps an HTTP 529 overloaded result to kind overloaded", async () => {
+      const line = errorResult({
+        api_error_status: 529,
+        api_error_type: "overloaded_error",
+        terminal_reason: "api_error",
+        result: "API Error: 529 Overloaded. This is a server-side issue, usually temporary.",
+      });
+      expect(await kindOf(line)).toBe("overloaded");
+    });
+
+    it("maps other 5xx api errors and the overloaded_error type to overloaded", async () => {
+      expect(await kindOf(errorResult({ api_error_status: 503, result: "unavailable" }))).toBe(
+        "overloaded",
+      );
+      expect(
+        await kindOf(errorResult({ api_error_type: "overloaded_error", result: "busy" })),
+      ).toBe("overloaded");
+    });
+
+    it("maps unstructured overloaded text to overloaded, but not a 4xx", async () => {
+      expect(
+        await kindOf(errorResult({ result: 'API Error: 529 {"type":"overloaded_error"}' })),
+      ).toBe("overloaded");
+      expect(await kindOf(errorResult({ api_error_status: 404, result: "no such model" }))).toBe(
+        "exited",
+      );
+    });
   });
 
   it("does not leak secrets or loader options into the child environment", async () => {

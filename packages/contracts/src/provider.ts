@@ -68,6 +68,14 @@ export interface AgentRunRequest<T> {
   timeoutMs?: number;
   signal?: AbortSignal;
   onEvent?: (e: ProviderEvent) => void;
+  /** Additive: called for every non-blank stdout line the provider emits, heartbeats included. */
+  onActivity?: () => void;
+  /** Additive: called once, as soon as the child process has a pid (`startedAt` is epoch ms). */
+  onSpawn?: (pid: number, startedAt: number) => void;
+  /** Additive: per-run cap on agent turns (`--max-turns`). */
+  maxTurns?: number;
+  /** Additive: per-run spend cap in USD (`--max-budget-usd`). */
+  maxBudgetUsd?: number;
 }
 
 export interface AgentRunResult<T> {

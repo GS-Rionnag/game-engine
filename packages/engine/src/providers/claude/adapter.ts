@@ -160,6 +160,14 @@ async function stableDir(workKey: string): Promise<string> {
   return dir;
 }
 
+/** Passes lines through, calling `tap` for each non-blank one (any stdout line is a sign of life). */
+async function* tapLines(lines: AsyncIterable<string>, tap: () => void): AsyncGenerator<string> {
+  for await (const line of lines) {
+    if (line.trim() !== "") tap();
+    yield line;
+  }
+}
+
 function execute(
   exe: ClaudeExecutable,
   args: string[],
@@ -258,8 +266,23 @@ function execute(
         // a throwing consumer must not stop draining stdout
       }
     };
+    const notify = (fn: (() => void) | undefined) => {
+      if (settled || fn === undefined) return;
+      try {
+        fn();
+      } catch {
+        // a throwing consumer must not stop draining stdout
+      }
+    };
+    if (child.pid !== undefined) {
+      const { pid } = child;
+      const startedAt = Date.now();
+      const onSpawn = req.onSpawn;
+      if (onSpawn !== undefined) notify(() => onSpawn(pid, startedAt));
+    }
+    const lines = createInterface({ input: stdout, crlfDelay: Number.POSITIVE_INFINITY });
     const parsed = parseClaudeStream(
-      createInterface({ input: stdout, crlfDelay: Number.POSITIVE_INFINITY }),
+      tapLines(lines, () => notify(req.onActivity)),
       onEvent,
     ).then(
       (value) => ({ ok: true as const, value }),
@@ -422,6 +445,8 @@ export class ClaudeProvider implements AgentProvider {
       systemPrompt: req.systemPrompt,
       ...(req.model !== undefined && { model: req.model }),
       ...(req.tools !== undefined && { tools: req.tools }),
+      ...(req.maxTurns !== undefined && { maxTurns: req.maxTurns }),
+      ...(req.maxBudgetUsd !== undefined && { maxBudgetUsd: req.maxBudgetUsd }),
     });
 
     const stable = workKey !== undefined && Object.keys(req.files ?? {}).length === 0;

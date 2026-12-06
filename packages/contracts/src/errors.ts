@@ -8,6 +8,8 @@ export const ProviderErrorKind = z.enum([
   "exited",
   "cancelled",
   "timeout",
+  /** Additive: the provider's API is overloaded (HTTP 529 / 5xx); the caller may back off and retry. */
+  "overloaded",
 ]);
 export type ProviderErrorKind = z.infer<typeof ProviderErrorKind>;
 
