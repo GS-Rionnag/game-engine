@@ -72,3 +72,25 @@ export const DatasetWorld = z.looseObject({
   relationships: z.array(DatasetRelationship),
 });
 export type DatasetWorld = z.infer<typeof DatasetWorld>;
+
+/** One relationship a line of player-facing text asserts, as a slug triple checked against `relationships`. */
+export const CanonClaim = z
+  .strictObject({
+    subject: DatasetSlug.describe(
+      "Dataset slug of the entity the line is about, e.g. the speaker or the character named.",
+    ),
+    relation: z
+      .string()
+      .regex(/^[a-z][a-z_]{0,63}$/)
+      .describe(
+        "Relationship type in snake_case, as the dataset spells it: lives_in, located_in, owns, member_of, participates_in, allied_with, conflicts_with, knows, ...",
+      ),
+    object: DatasetSlug.describe("Dataset slug of the entity the subject is related to."),
+    lineId: z
+      .string()
+      .max(128)
+      .optional()
+      .describe("Id of the dialogue node or clue whose text makes this claim, if any."),
+  })
+  .describe('One fact a line asserts: "this line asserts <subject> <relation> <object>".');
+export type CanonClaim = z.infer<typeof CanonClaim>;
