@@ -23,8 +23,6 @@ const api: CeApi = {
   getPassage: (request) => ipcRenderer.invoke(IpcChannels.getPassage, request),
   getSettings: () => ipcRenderer.invoke(IpcChannels.getSettings),
   setSettings: (settings) => ipcRenderer.invoke(IpcChannels.setSettings, settings),
-  listGames: () => ipcRenderer.invoke(IpcChannels.listGames),
-  getGame: (worldId, gameId) => ipcRenderer.invoke(IpcChannels.getGame, { worldId, gameId }),
   getStatus: () => ipcRenderer.invoke(IpcChannels.getStatus),
   accounts: {
     list: () => ipcRenderer.invoke(IpcChannels.accountsList),

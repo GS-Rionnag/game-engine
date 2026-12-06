@@ -17,7 +17,6 @@ import { PLAYER_FRAME_URL } from "../shared/player-protocol";
 import { createDatasetService } from "./dataset-service";
 import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
-import { createGamesService } from "./games-service";
 import { hiddenWindowOptions, isHidden } from "./hidden-mode";
 import { createPassageService } from "./passage-service";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
@@ -97,17 +96,10 @@ const getPassage = createPassageService(worldsDir);
 const datasets = createDatasetService(worldsDir);
 const settings = createSettingsStore(path.join(app.getPath("userData"), "settings.json"));
 
-// Finished games live under userData; only dev and tests may redirect them.
-const gamesDir =
-  !app.isPackaged && process.env.CE_GAMES_DIR
-    ? process.env.CE_GAMES_DIR
-    : path.join(app.getPath("userData"), "games");
-const games = createGamesService(gamesDir);
-
 function forkEngineHost(): HostHandle {
   const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
     serviceName: "engine-host",
-    env: { ...process.env, CE_WORLDS_DIR: worldsDir, CE_GAMES_DIR: gamesDir },
+    env: { ...process.env, CE_WORLDS_DIR: worldsDir },
   });
   return {
     postMessage: (message) => child.postMessage(message),
@@ -184,14 +176,6 @@ function registerIpc(): void {
   ipcMain.handle(
     IpcChannels.setSettings,
     guarded((payload: unknown) => settings.set(payload)),
-  );
-  ipcMain.handle(
-    IpcChannels.listGames,
-    guarded(() => games.list()),
-  );
-  ipcMain.handle(
-    IpcChannels.getGame,
-    guarded((payload: unknown) => games.get(payload)),
   );
   ipcMain.handle(
     IpcChannels.getStatus,
