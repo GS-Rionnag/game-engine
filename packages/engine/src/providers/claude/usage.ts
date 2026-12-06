@@ -77,17 +77,24 @@ const nonEmpty = (v: unknown): string | undefined =>
 
 const PLAN = /^[a-z0-9_-]{1,30}$/;
 
-function planOf(v: unknown): string | undefined {
-  const slug = nonEmpty(v)?.toLowerCase();
-  return slug !== undefined && PLAN.test(slug) ? slug : undefined;
-}
-
-const slugOf = (name: string): string =>
+const slugify = (name: string, max: number): string =>
   name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
-    .slice(0, 40);
+    .slice(0, max);
+
+/** "Max 20x" -> "max_20x"; undefined when nothing usable is left. */
+function planOf(v: unknown): string | undefined {
+  const name = nonEmpty(v);
+  const slug = name === undefined ? undefined : slugify(name, 30);
+  return slug !== undefined && PLAN.test(slug) ? slug : undefined;
+}
+
+const slugOf = (name: string): string => slugify(name, 40);
+
+/** Cuts at a code point, never inside a surrogate pair. */
+const truncate = (s: string, max: number): string => Array.from(s).slice(0, max).join("");
 
 interface WindowBase {
   id: string;
@@ -167,9 +174,9 @@ export function parseUsageBody(body: unknown, checkedAt: number = Date.now()): C
       windowFrom(entry, {
         id: `seven_day_${slugOf(name) || "model"}`,
         kind: "weekly",
-        label: `Weekly · ${name}`.slice(0, 60),
+        label: truncate(`Weekly · ${name}`, 60),
         windowMins: WEEK_MINS,
-        modelName: name.slice(0, 40),
+        modelName: truncate(name, 40),
       }),
     );
   }
@@ -238,6 +245,7 @@ export function readClaudeUsage(
     timer = setTimeout(abort, timeoutMs);
 
     child.once("error", () => {
+      void rt.killTree(child);
       settle(unavailableUsage("probe-failed"));
     });
     child.once("close", () => {

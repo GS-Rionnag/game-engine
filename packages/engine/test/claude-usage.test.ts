@@ -11,6 +11,7 @@ import {
   buildUsageRequest,
   type ClaudeUsageResult,
   parseUsageBody,
+  readClaudeUsage,
 } from "../src/providers/claude/usage";
 
 const fake = fileURLToPath(new URL("./fixtures/fake-claude.mjs", import.meta.url));
@@ -174,9 +175,51 @@ describe("parseUsageBody", () => {
   });
 
   it("omits a plan that does not fit the contract", () => {
-    const r = parseUsageBody({ ...body, subscription_type: "Max Plan!" }, NOW);
+    const r = parseUsageBody({ ...body, subscription_type: "!!!" }, NOW);
     expect(r.plan).toBeUndefined();
     expect(r.windows).toHaveLength(3);
+  });
+
+  it("slugs a plan name like the model ids", () => {
+    expect(parseUsageBody({ ...body, subscription_type: "Max 20x" }, NOW).plan).toBe("max_20x");
+    expect(parseUsageBody({ ...body, subscription_type: "pro" }, NOW).plan).toBe("pro");
+    const long = parseUsageBody({ ...body, subscription_type: "x".repeat(50) }, NOW);
+    expect(long.plan).toBe("x".repeat(30));
+    expect(asAccountUsage(long).success).toBe(true);
+  });
+
+  it("truncates labels and model names by code point, not inside a surrogate pair", () => {
+    const emoji = String.fromCodePoint(0x1f600);
+    const one = (display_name: string) =>
+      parseUsageBody(
+        {
+          rate_limits_available: true,
+          subscription_type: "max",
+          rate_limits: { model_scoped: [{ display_name, utilization: 1 }] },
+        },
+        NOW,
+      );
+    const edge = one(`${"a".repeat(30)}${emoji.repeat(30)}`);
+    const w = edge.windows[0];
+    expect(w?.modelName).toBe(`${"a".repeat(30)}${emoji.repeat(10)}`);
+    expect(Array.from(w?.label ?? "")).toHaveLength(60);
+    expect(w?.label.endsWith(emoji)).toBe(true);
+    expect(one(`${"a".repeat(39)}${emoji}tail`).windows[0]?.modelName).toBe(
+      `${"a".repeat(39)}${emoji}`,
+    );
+    expect(asAccountUsage(edge).success).toBe(true);
+  });
+
+  it("kills the process tree when the child emits an error", async () => {
+    const killTree = vi.fn(async () => {});
+    const r = await readClaudeUsage({
+      exe: { command: join(tmpdir(), "ce-no-such-claude"), argsPrefix: [] },
+      env: process.env,
+      killTree,
+      reapGroup: vi.fn(),
+    } as unknown as Parameters<typeof readClaudeUsage>[0]);
+    expect(r.unavailable?.reason).toBe("probe-failed");
+    expect(killTree).toHaveBeenCalledTimes(1);
   });
 
   it("reads signed-out, unsupported and unreadable bodies", () => {
