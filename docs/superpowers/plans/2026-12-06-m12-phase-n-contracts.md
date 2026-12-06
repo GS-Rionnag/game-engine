@@ -473,3 +473,11 @@ finding the user may waive after one fix attempt.
   `game.json`; `template` → create-only outside `ENGINE_OWNED`, never over a live file; `world`/`lore`/`credits` → their
   engine-owned roots); engine writes bump versions and emit `file.written { by: "engine" }`. B1b also wires the
   `budget.raise` reducer case using B9's pure `applyRaise` (host origin only).
+- **B1a review (accept with notes) → B1b (B1b may edit `files.ts` for the first item):** `stage()` doesn't apply the
+  200-write cap to deletes (200 puts + 1 delete stages 201; `checkCommit` refuses only at commit) — cap at stage time;
+  `checkCommit` takes no role, so the `outside-role` check (ROLE_WRITE_ROOTS) must be added in B1b; keep `files.engine`
+  off paths a live order has leased; pre-parse read-set globs (worst case `staleReads` ~0.77 s at 2000 tree reads ×
+  2000 files, paid again on replay). **→ B2:** `project.import` stamps versions ≥ 1 (a live file at version 0 would make a
+  later delete invisible to readers). **→ Phase W:** `readFile`/`listTree` don't validate paths — the fs tools must;
+  `fs_edit` reads through `readFile` so the read is recorded; check `staleReads` early so an order can stop before
+  stale work. Customer uploads (`by: "customer"`) have no write path yet (Phase P).
