@@ -36,6 +36,7 @@ Skills (mirrored for both agents, pinned in `skills-lock.json`):
 | `review-animations`, `find-animation-opportunities`, `animation-performance` | Reviewing motion, finding where motion helps, fixing jank |
 | `motion` | Motion (`motion/react`) API — routes to Motion's hosted skills via the `motion` MCP server |
 | `pixijs` | PixiJS v8 for the animated workspace canvas |
+| `threejs-geometry`, `threejs-shaders`, `threejs-performance`, `threejs-postprocessing` | three.js (r187) for the Dots particle swarms (`burrow/dots/`): point clouds, GLSL, frame cost, glow |
 | `shadcn` | shadcn/ui components via the shadcn CLI |
 | `playwright-cli` | Driving and screenshotting the running app |
 

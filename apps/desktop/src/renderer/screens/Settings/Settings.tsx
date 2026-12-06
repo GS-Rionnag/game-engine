@@ -1,6 +1,7 @@
 import type { StatusResponse } from "@ce/contracts";
 import { motion } from "motion/react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { DotDetailToggle } from "../../burrow/dots/DotDetailToggle";
 import { Button } from "../../components/Button";
 import { CueLight } from "../../components/CueLight";
 import { type ClaudeStatus, describeClaudeStatus } from "../../lib/status";
@@ -243,6 +244,9 @@ function General() {
         </Row>
         <Row title="Motion">
           <MotionToggle />
+        </Row>
+        <Row title="Dots" hint="How fine the particles that make up each Dot are.">
+          <DotDetailToggle />
         </Row>
       </Rows>
     </div>
