@@ -1,6 +1,7 @@
 import {
   AccountId,
   AccountStatus,
+  AccountUsage,
   BotId,
   EngineEvent,
   EnvVarName,
@@ -45,6 +46,27 @@ const ResolvedAccount = z.strictObject({
     }),
 });
 
+/**
+ * What a usage probe knows (the contract's `AccountUsage` minus identity: main adds provider, account id
+ * and label). Strict, so nothing but numbers and fixed codes can leave the host. The cross-field rules of
+ * `AccountUsage` (unique window ids; no live windows when unavailable) are checked by that schema itself.
+ */
+export const UsageProbeResult = z
+  .strictObject({
+    checkedAt: AccountUsage.shape.checkedAt,
+    windows: AccountUsage.shape.windows,
+    plan: AccountUsage.shape.plan,
+    unavailable: AccountUsage.shape.unavailable,
+    resetCredits: AccountUsage.shape.resetCredits,
+  })
+  .refine(
+    (result) =>
+      AccountUsage.safeParse({ provider: "claude", accountId: "probe", label: "probe", ...result })
+        .success,
+    { message: "Not a valid usage result" },
+  );
+export type UsageProbeResult = z.infer<typeof UsageProbeResult>;
+
 /** main -> engine host */
 export const HostCommand = z.discriminatedUnion("kind", [
   z.object({
@@ -78,6 +100,20 @@ export const HostCommand = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("signInCancel"), accountId: AccountId }),
   z.strictObject({ kind: z.literal("signOut"), requestId: RequestId, account: ResolvedAccount }),
+  /** One account's usage: Claude per resolved account, Codex from the default home (no account). */
+  z.discriminatedUnion("provider", [
+    z.strictObject({
+      kind: z.literal("usage"),
+      requestId: RequestId,
+      provider: z.literal("claude"),
+      account: ResolvedAccount,
+    }),
+    z.strictObject({
+      kind: z.literal("usage"),
+      requestId: RequestId,
+      provider: z.literal("codex"),
+    }),
+  ]),
 ]);
 export type HostCommand = z.infer<typeof HostCommand>;
 
@@ -100,6 +136,11 @@ export const HostMessage = z.discriminatedUnion("kind", [
     requestId: RequestId,
     ok: z.boolean(),
     error: z.string().max(500).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("usageResult"),
+    requestId: RequestId,
+    result: UsageProbeResult,
   }),
 ]);
 export type HostMessage = z.infer<typeof HostMessage>;

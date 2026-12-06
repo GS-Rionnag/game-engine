@@ -62,6 +62,25 @@ describe("HostCommand", () => {
     expect(HostCommand.safeParse({ ...msg, extra: 1 }).success).toBe(false);
   });
 
+  it("parses a Claude usage command (with its account) and a Codex one (without)", () => {
+    const claude = { kind: "usage", requestId: "u1", provider: "claude", account };
+    const codex = { kind: "usage", requestId: "u2", provider: "codex" };
+    expect(HostCommand.parse(claude)).toEqual(claude);
+    expect(HostCommand.parse(codex)).toEqual(codex);
+  });
+
+  it("rejects malformed usage commands", () => {
+    const usage = { kind: "usage", requestId: "u1" };
+    const bad = [
+      { ...usage, provider: "claude" }, // no account
+      { ...usage, provider: "codex", account }, // codex takes none
+      { ...usage, provider: "gemini" },
+      { ...usage, provider: "codex", extra: 1 },
+      { kind: "usage", provider: "codex" }, // no requestId
+    ];
+    for (const cmd of bad) expect(HostCommand.safeParse(cmd).success).toBe(false);
+  });
+
   it("rejects signIn with an unknown method", () => {
     const r = HostCommand.safeParse({
       kind: "signIn",
@@ -86,6 +105,49 @@ describe("HostMessage", () => {
       { kind: "signOutResult", requestId: "r3", ok: true },
     ];
     for (const msg of msgs) expect(HostMessage.parse(msg)).toEqual(msg);
+  });
+
+  describe("usageResult", () => {
+    const window = {
+      id: "five_hour",
+      kind: "session",
+      label: "Session",
+      usedPercent: 42,
+      resetsAt: 1_800_000_000_000,
+      windowMins: 300,
+    };
+    const full = { checkedAt: 5, windows: [window], plan: "max", resetCredits: 2 };
+    const msg = (result: unknown) => ({ kind: "usageResult", requestId: "u1", result });
+
+    it("round-trips numbers-only results, including an unavailable one", () => {
+      const results = [
+        full,
+        { checkedAt: 5, windows: [] },
+        { checkedAt: 5, windows: [], unavailable: { reason: "signed-out", message: "Sign in." } },
+      ];
+      for (const result of results) expect(HostMessage.parse(msg(result))).toEqual(msg(result));
+    });
+
+    it("rejects anything that is not a probe result field", () => {
+      const extras = [
+        { ...full, accountId: "work" },
+        { ...full, env: { SECRET: "x" } },
+        { ...full, stale: true },
+        { ...full, windows: [{ ...window, env: "x" }] },
+      ];
+      for (const result of extras) expect(HostMessage.safeParse(msg(result)).success).toBe(false);
+      expect(HostMessage.safeParse({ ...msg(full), env: {} }).success).toBe(false);
+    });
+
+    it("holds the contract's rules: valid windows, unique ids, no live windows when unavailable", () => {
+      const bad = [
+        { checkedAt: 5, windows: [{ ...window, usedPercent: 101 }] },
+        { checkedAt: 5, windows: [window, window] },
+        { checkedAt: 5, windows: [window], unavailable: { reason: "probe-failed" } },
+        { checkedAt: 5, windows: [], unavailable: { reason: "bogus" } },
+      ];
+      for (const result of bad) expect(HostMessage.safeParse(msg(result)).success).toBe(false);
+    });
   });
 
   it("rejects extra keys such as env", () => {

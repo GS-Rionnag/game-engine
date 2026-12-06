@@ -1,5 +1,5 @@
 // Entry of the Electron utilityProcess that runs the engine (built as its own bundle).
-import { ClaudeProvider } from "@ce/engine";
+import { ClaudeProvider, readCodexUsage } from "@ce/engine";
 import { createDatasetLoader, createHostController } from "./engine-host-core";
 import { providerOptionsFor } from "./host-provider";
 
@@ -20,6 +20,7 @@ const host = createHostController({
   // Builds read `<worldsDir>/<worldId>/data/`; a world without it fails the build with a message.
   loadDataset: createDatasetLoader(worldsDir),
   providerFor: (account) => new ClaudeProvider(providerOptionsFor(account)),
+  readCodexUsage: () => readCodexUsage(),
   post: (message) => port.postMessage(message),
   exit: (code) => process.exit(code),
 });

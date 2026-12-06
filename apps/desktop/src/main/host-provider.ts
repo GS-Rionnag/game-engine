@@ -1,5 +1,5 @@
 import type { AccountStatus, ProviderStatus, SignInMethod, SignInProgress } from "@ce/contracts";
-import type { HostCommand } from "./host-protocol";
+import type { HostCommand, UsageProbeResult } from "./host-protocol";
 
 /** An account as main resolved it for one command (secrets included; never echo it back). */
 export type ResolvedAccount = Extract<HostCommand, { kind: "accountStatus" }>["account"];
@@ -45,4 +45,6 @@ export interface HostProvider {
     signal?: AbortSignal,
   ): Promise<void>;
   signOut(): Promise<{ ok: boolean; error?: string }>;
+  /** This account's usage windows; never rejects in the engine, but the host guards anyway. */
+  usage(): Promise<UsageProbeResult>;
 }

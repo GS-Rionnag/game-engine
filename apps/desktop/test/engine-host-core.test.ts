@@ -9,7 +9,7 @@ import {
   type HostBuild,
   type HostRun,
 } from "../src/main/engine-host-core";
-import { HostMessage } from "../src/main/host-protocol";
+import { HostMessage, type UsageProbeResult } from "../src/main/host-protocol";
 import type { HostProvider, ResolvedAccount } from "../src/main/host-provider";
 
 const at = "2026-12-05T00:00:00.000Z";
@@ -55,6 +55,14 @@ const account = (accountId = "acct-1"): ResolvedAccount => ({
   env: { ANTHROPIC_API_KEY: SENTINEL, CLAUDE_CONFIG_DIR: CONFIG_DIR },
 });
 
+const usageOk: UsageProbeResult = {
+  checkedAt: 7,
+  plan: "max",
+  windows: [
+    { id: "five_hour", kind: "session", label: "Session", usedPercent: 10, windowMins: 300 },
+  ],
+};
+
 /** A provider whose methods can be overridden per test. */
 function fakeProvider(over: Partial<HostProvider> = {}): HostProvider {
   return {
@@ -62,6 +70,7 @@ function fakeProvider(over: Partial<HostProvider> = {}): HostProvider {
     authStatus: async () => ({ installed: true, loggedIn: true, checkedAt: 1 }),
     signIn: async () => {},
     signOut: async () => ({ ok: true }),
+    usage: async () => usageOk,
     ...over,
   };
 }
@@ -72,6 +81,7 @@ function setup(
     loadDataset?: (id: string) => Promise<DatasetWorld>;
     providerFor?: (account: ResolvedAccount | undefined) => HostProvider;
     onPost?: (message: HostMessage) => void;
+    readCodexUsage?: () => Promise<UsageProbeResult>;
   } = {},
 ) {
   const posted: HostMessage[] = [];
@@ -86,6 +96,7 @@ function setup(
         return fakeDataset;
       }),
     providerFor: extra.providerFor ?? (() => fakeProvider()),
+    readCodexUsage: extra.readCodexUsage ?? (async () => usageOk),
     post: (m) => {
       extra.onPost?.(m);
       posted.push(m);
@@ -293,6 +304,7 @@ describe("engine host controller", () => {
             throw new Error("x");
           },
         }),
+      readCodexUsage: async () => usageOk,
       post: (m) => posted.push(m),
       exit: () => {},
     });
@@ -540,6 +552,228 @@ describe("engine host controller", () => {
     });
   });
 
+  describe("usage", () => {
+    const parsesAll = (posted: HostMessage[]) => {
+      for (const m of posted) expect(HostMessage.safeParse(m).success).toBe(true);
+    };
+    const claudeUsage = (requestId: string, acct = account()) => ({
+      kind: "usage",
+      requestId,
+      provider: "claude",
+      account: acct,
+    });
+    const codexUsage = (requestId: string) => ({ kind: "usage", requestId, provider: "codex" });
+    /** A probe that stays pending until `resolve` is called. */
+    function deferred() {
+      let resolve: (value: UsageProbeResult) => void = () => {};
+      const promise = new Promise<UsageProbeResult>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    }
+
+    it("claude usage probes the command's account and echoes the requestId", async () => {
+      const accounts: Array<ResolvedAccount | undefined> = [];
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: (a) => {
+          accounts.push(a);
+          return fakeProvider();
+        },
+      });
+      const acct = account();
+      host.handle(claudeUsage("u1", acct));
+      await tick();
+      expect(accounts).toEqual([acct]);
+      expect(posted).toEqual([{ kind: "usageResult", requestId: "u1", result: usageOk }]);
+      parsesAll(posted);
+    });
+
+    it("codex usage uses the injected reader and never a Claude provider", async () => {
+      let providers = 0;
+      let reads = 0;
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () => {
+          providers++;
+          return fakeProvider();
+        },
+        readCodexUsage: async () => {
+          reads++;
+          return { checkedAt: 9, windows: [] };
+        },
+      });
+      host.handle(codexUsage("u1"));
+      await tick();
+      expect(providers).toBe(0);
+      expect(reads).toBe(1);
+      expect(posted).toEqual([
+        { kind: "usageResult", requestId: "u1", result: { checkedAt: 9, windows: [] } },
+      ]);
+    });
+
+    it("a duplicate request while a probe runs reuses its result; both requestIds get it", async () => {
+      const gate = deferred();
+      let probes = 0;
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () =>
+          fakeProvider({
+            usage: () => {
+              probes++;
+              return gate.promise;
+            },
+          }),
+      });
+      host.handle(claudeUsage("u1"));
+      host.handle(claudeUsage("u2"));
+      await tick();
+      expect(probes).toBe(1);
+      expect(posted).toEqual([]);
+      gate.resolve(usageOk);
+      await tick();
+      expect(posted).toEqual([
+        { kind: "usageResult", requestId: "u1", result: usageOk },
+        { kind: "usageResult", requestId: "u2", result: usageOk },
+      ]);
+    });
+
+    it("probes different accounts, and claude vs codex, independently; probes again once settled", async () => {
+      let claudeProbes = 0;
+      let codexProbes = 0;
+      const { host } = setup(() => hanging(), {
+        providerFor: () =>
+          fakeProvider({
+            usage: async () => {
+              claudeProbes++;
+              return usageOk;
+            },
+          }),
+        readCodexUsage: async () => {
+          codexProbes++;
+          return usageOk;
+        },
+      });
+      host.handle(claudeUsage("u1", account("a1")));
+      host.handle(claudeUsage("u2", account("a2")));
+      host.handle(codexUsage("u3"));
+      await tick();
+      expect([claudeProbes, codexProbes]).toEqual([2, 1]);
+      host.handle(claudeUsage("u4", account("a1")));
+      host.handle(codexUsage("u5"));
+      await tick();
+      expect([claudeProbes, codexProbes]).toEqual([3, 2]);
+    });
+
+    it("a thrown probe replies probe-failed with no windows and none of the error text", async () => {
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () =>
+          fakeProvider({
+            usage: async () => {
+              throw new Error(`boom ${SENTINEL} ${CONFIG_DIR}`);
+            },
+          }),
+        readCodexUsage: async () => {
+          throw new Error(`boom ${SENTINEL}`);
+        },
+      });
+      host.handle(claudeUsage("u1"));
+      host.handle(codexUsage("u2"));
+      await tick();
+      expect(posted).toHaveLength(2);
+      for (const [i, id] of ["u1", "u2"].entries()) {
+        expect(posted[i]).toMatchObject({
+          kind: "usageResult",
+          requestId: id,
+          result: { windows: [], unavailable: { reason: "probe-failed" } },
+        });
+      }
+      const text = JSON.stringify(posted);
+      expect(text).not.toContain(SENTINEL);
+      expect(text).not.toContain("boom");
+      parsesAll(posted);
+    });
+
+    it("a result that fails the schema becomes probe-failed", async () => {
+      const bad = {
+        checkedAt: 1,
+        windows: [],
+        env: { ANTHROPIC_API_KEY: SENTINEL },
+      } as unknown as UsageProbeResult;
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () => fakeProvider({ usage: async () => bad }),
+        readCodexUsage: async () => ({
+          checkedAt: 1,
+          windows: [{ id: "x", kind: "session", label: "S", usedPercent: 5 }], // no windowMins
+        }),
+      });
+      host.handle(claudeUsage("u1"));
+      host.handle(codexUsage("u2"));
+      await tick();
+      expect(posted).toHaveLength(2);
+      for (const m of posted) {
+        expect(m).toMatchObject({
+          kind: "usageResult",
+          result: { windows: [], unavailable: { reason: "probe-failed" } },
+        });
+      }
+      expect(JSON.stringify(posted)).not.toContain(SENTINEL);
+      parsesAll(posted);
+    });
+
+    it("posts nothing for a probe that settles after shutdown, and starts none after it", async () => {
+      const gate = deferred();
+      let probes = 0;
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () =>
+          fakeProvider({
+            usage: () => {
+              probes++;
+              return gate.promise;
+            },
+          }),
+      });
+      host.handle(claudeUsage("u1"));
+      await tick();
+      host.handle({ kind: "shutdown" });
+      gate.resolve(usageOk);
+      await tick(5);
+      host.handle(claudeUsage("u2", account("a2")));
+      await tick();
+      expect(probes).toBe(1);
+      expect(posted).toEqual([]);
+    });
+
+    it("a post that throws is not an unhandled rejection", async () => {
+      const unhandled: unknown[] = [];
+      const spy = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", spy);
+      try {
+        const { host } = setup(() => hanging(), {
+          onPost: () => {
+            throw new Error("post failed");
+          },
+        });
+        host.handle(claudeUsage("u1"));
+        await tick(10);
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", spy);
+      }
+    });
+
+    it("never posts an env or account value", async () => {
+      const { host, posted } = setup(() => hanging(), {
+        providerFor: () => fakeProvider({ usage: async () => ({ ...usageOk, plan: "pro" }) }),
+      });
+      host.handle(claudeUsage("u1", account("acct-secret-1")));
+      host.handle(codexUsage("u2"));
+      await tick();
+      expect(posted).toHaveLength(2);
+      const text = JSON.stringify(posted);
+      expect(text).not.toContain(SENTINEL);
+      expect(text).not.toContain("acct-secret-1");
+      parsesAll(posted);
+    });
+  });
+
   it("ignores malformed commands, including unsafe world ids", () => {
     const { host, posted, loaded } = setup(() => hanging());
     expect(() =>
@@ -752,6 +986,7 @@ describe("engine host controller", () => {
           return baseLoader(id);
         },
         providerFor: () => fakeProvider(),
+        readCodexUsage: async () => usageOk,
         post: (m) => posted.push(m),
         exit: () => {},
       });

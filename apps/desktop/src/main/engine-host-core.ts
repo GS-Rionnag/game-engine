@@ -10,7 +10,7 @@ import type {
   SubmitAnswersRequest,
 } from "@ce/contracts";
 import { type DatasetIssue, loadDataset } from "@ce/world";
-import { HostCommand, type HostMessage } from "./host-protocol";
+import { HostCommand, HostMessage, type UsageProbeResult } from "./host-protocol";
 import type { HostProvider, ResolvedAccount } from "./host-provider";
 import { isTerminalEvent } from "./ipc-routing";
 
@@ -43,6 +43,8 @@ export interface HostControllerOptions {
   loadDataset: (worldId: string) => Promise<DatasetWorld>;
   /** A Claude provider for the account (or the plain one when none); built per command. */
   providerFor: (account: ResolvedAccount | undefined) => HostProvider;
+  /** Reads Codex usage from the default home (the engine's `readCodexUsage`; never throws there). */
+  readCodexUsage: () => Promise<UsageProbeResult>;
   post: (message: HostMessage) => void;
   /** Ends the host process. */
   exit: (code: number) => void;
@@ -83,10 +85,22 @@ function describeIssue(issue: DatasetIssue): string {
     : `dangling ${issue.type} ${issue.fromSlug} -> ${issue.toSlug} (missing ${issue.missing.join(", ")})`;
 }
 
+/** The reply for one usage request; a probe result that is missing or invalid becomes `probe-failed`. */
+function usageMessage(requestId: string, result: unknown): HostMessage {
+  const message = HostMessage.safeParse({ kind: "usageResult", requestId, result });
+  if (message.success) return message.data;
+  return {
+    kind: "usageResult",
+    requestId,
+    result: { checkedAt: Date.now(), windows: [], unavailable: { reason: "probe-failed" } },
+  };
+}
+
 export function createHostController({
   run,
   loadDataset: loadDatasetWorld,
   providerFor,
+  readCodexUsage,
   post,
   exit,
   shutdownGraceMs = 1_500,
@@ -99,6 +113,8 @@ export function createHostController({
   const signIns = new Map<string, AbortController>();
   /** Every in-flight sign-in run (including superseded ones), so shutdown can wait for them. */
   const signInRuns = new Set<Promise<unknown>>();
+  /** In-flight usage probes by "provider:accountId": the requestIds waiting on each one's result. */
+  const usageProbes = new Map<string, string[]>();
   let shuttingDown = false;
 
   function dataset(worldId: string): Promise<DatasetWorld> {
@@ -238,6 +254,39 @@ export function createHostController({
       );
   }
 
+  /**
+   * One probe per key at a time: a request that arrives while one runs waits for its result instead of
+   * starting another. A throw (never its text) or a result that fails the schema is `probe-failed`.
+   */
+  function usage(requestId: string, key: string, probe: () => Promise<UsageProbeResult>): void {
+    if (shuttingDown) return;
+    const waiting = usageProbes.get(key);
+    if (waiting) {
+      waiting.push(requestId);
+      return;
+    }
+    usageProbes.set(key, [requestId]);
+    Promise.resolve()
+      .then(probe)
+      .then(
+        (result) => result,
+        (): unknown => undefined,
+      )
+      .then((result) => {
+        const requestIds = usageProbes.get(key) ?? [];
+        usageProbes.delete(key);
+        if (shuttingDown) return;
+        for (const id of requestIds) {
+          try {
+            post(usageMessage(id, result));
+          } catch {
+            // One failing post must not starve the other waiting requests.
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
   /** Aborts every build, waits (bounded) for them to settle, then ends the process. */
   function shutdown(): void {
     if (shuttingDown) return;
@@ -287,6 +336,14 @@ export function createHostController({
           break;
         case "signOut":
           signOut(cmd.requestId, cmd.account);
+          break;
+        case "usage":
+          if (cmd.provider === "claude") {
+            const { account } = cmd;
+            usage(cmd.requestId, `claude:${account.accountId}`, () => providerFor(account).usage());
+          } else {
+            usage(cmd.requestId, "codex", readCodexUsage);
+          }
           break;
         case "shutdown":
           shutdown();
