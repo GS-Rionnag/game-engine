@@ -4,7 +4,7 @@ import path from "node:path";
 import { MotionPreference, Settings } from "@ce/contracts";
 import { z } from "zod";
 
-const DEFAULTS: Settings = { theme: "system", motion: "system" };
+const DEFAULTS: Settings = { theme: "system", motion: "system", accounts: [] };
 
 const Update = z.object({
   theme: Settings.shape.theme.optional(),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AccountId, ClaudeAccount } from "./accounts";
 import { Blueprint } from "./blueprint";
 import { ProviderId, ProviderStatus } from "./provider";
 import { WorldPack } from "./world";
@@ -15,11 +16,24 @@ export const IpcChannels = {
   getPassage: "ce:get-passage",
   getSettings: "ce:get-settings",
   setSettings: "ce:set-settings",
+  accountsList: "ce:accounts:list",
+  accountsUpsert: "ce:accounts:upsert",
+  accountsRemove: "ce:accounts:remove",
+  accountsSetDefault: "ce:accounts:set-default",
+  accountsStatus: "ce:accounts:status",
+  accountsSignIn: "ce:accounts:sign-in",
+  accountsSignInProgress: "ce:accounts:sign-in-progress",
+  accountsSignInCancel: "ce:accounts:sign-in-cancel",
+  accountsSignOut: "ce:accounts:sign-out",
+  accountsPickDir: "ce:accounts:pick-dir",
+  accountsRescan: "ce:accounts:rescan",
 } as const;
 
 export const StartBuildRequest = z.object({
   prompt: z.string().min(1).max(2000),
   worldId: z.string().min(1),
+  /** Which Claude account runs the build; absent means the default account. */
+  accountId: AccountId.optional(),
 });
 export type StartBuildRequest = z.infer<typeof StartBuildRequest>;
 
@@ -97,5 +111,8 @@ export const Settings = z.object({
   theme: z.enum(["system", "light", "dark"]),
   /** Additive: files written before this setting existed read as "system". */
   motion: MotionPreference.default("system"),
+  /** Additive: older files have no accounts. */
+  accounts: z.array(ClaudeAccount).default([]),
+  defaultAccountId: AccountId.optional(),
 });
 export type Settings = z.infer<typeof Settings>;

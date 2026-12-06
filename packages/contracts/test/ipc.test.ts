@@ -85,6 +85,28 @@ describe("getWorld", () => {
   });
 });
 
+describe("accounts in ipc", () => {
+  it("old settings files still parse with no accounts", () => {
+    const s = Settings.parse({ theme: "dark", motion: "full" });
+    expect(s.accounts).toEqual([]);
+    expect(s.defaultAccountId).toBeUndefined();
+    expect(Settings.safeParse({ theme: "dark", defaultAccountId: "Bad" }).success).toBe(false);
+  });
+  it("StartBuildRequest accountId is optional but validated", () => {
+
+    expect(StartBuildRequest.safeParse(base).success).toBe(true);
+    expect(StartBuildRequest.safeParse({ ...base, accountId: "work" }).success).toBe(true);
+    expect(StartBuildRequest.safeParse({ ...base, accountId: "../x" }).success).toBe(false);
+  });
+  it("channel names are unique and the account ones exist", () => {
+    const values = Object.values(IpcChannels);
+    expect(new Set(values).size).toBe(values.length);
+    expect(IpcChannels.accountsList).toBe("ce:accounts:list");
+    expect(IpcChannels.accountsSignInProgress).toBe("ce:accounts:sign-in-progress");
+    expect(IpcChannels.accountsRescan).toBe("ce:accounts:rescan");
+  });
+});
+
 describe("getPassage and settings", () => {
 
   it("has channels", () => {
