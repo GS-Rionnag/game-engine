@@ -498,3 +498,13 @@ finding the user may waive after one fix attempt.
   `max(used, limit)` (an overshoot — limit $10, spent $16 — now re-pauses at once); `ledger.ts` ~L170 reads
   `budgetLimits` instead of the constants; a test that resumes an engine from a journal after a continue. Mystery builds
   lost the forced finish at turn 16 — they run until a stall or the turn-150 pause.
+- **B1b review (accept with notes) → B9b / B2 / B3a / B8 / B10 / Phase P:** B9b also narrows `ENGINE_WRITE_PATHS` in
+  `state.ts`: `world` → exactly `src/ce/world-data.ts`; `template` outside `ENGINE_OWNED` → create-only under `src/**`
+  only (never `design.md`/`assets/**`), and refused when `wb.importedFrom` is set; B9b wires `applyRaise` into a `wb`
+  limits field (a host raise is accepted but changes nothing until then) and replaces B9's message trick. Until B3a,
+  glob leases aren't acquired at admission — the commit check uses the order's own `writes` (fine meanwhile). A commit
+  both stale and with a bad path re-runs before failing (acceptable). **B10:** the live reduce (`engine.ts` ~L182)
+  passes no `origin` while replay (~L447) passes the record — pass it live too. **B2:** roles with no write roots can
+  complete with neither report nor noop — require one. **B8:** a stale run's `memoKey` stays on the re-run order.
+  **Phase P:** until A4, credits paths are bot-writable; an artist's `assets/**` lease makes a credits engine write throw —
+  the emitter waits and retries.
