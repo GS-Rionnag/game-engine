@@ -32,7 +32,7 @@ import {
   faceInk,
   geometry,
   type Ink,
-  LOOKS,
+  lookOf,
   MOOD,
   type Part,
   type Persona,
@@ -240,7 +240,7 @@ const BotArt = memo(function BotArt({
   uid,
   onDone,
 }: ArtProps) {
-  const look = LOOKS[type];
+  const look = lookOf(type);
   const v = variantOf(type, variant);
   const g = geometry(type);
   const { w } = g;
@@ -641,7 +641,7 @@ export const Bot = forwardRef<HTMLDivElement, BotProps>(function Bot(
             />
           </svg>
           <small>
-            {roleLabel?.trim() || LOOKS[type].role}
+            {roleLabel?.trim() || lookOf(type).role}
             {lead ? " · lead" : ""}
           </small>
         </span>

@@ -29,7 +29,7 @@ export const VIEW = { x: -50, y: -60, w: 100, h: 104, ground: 38, cy: 8, hh: 28 
 export const VIEWBOX = `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`;
 export const BOX = { x: -32, y: -24, w: 64, h: 66 } as const;
 /** px per bot unit. `size` is the bot itself (body + arms ≈ 56 units); the Director is drawn larger. */
-export const unitPx = (type: BotType, size: number) => (size * LOOKS[type].scale) / 56;
+export const unitPx = (type: BotType, size: number) => (size * lookOf(type).scale) / 56;
 
 type Shape = "bean" | "round" | "squircle" | "teardrop" | "pear" | "box" | "dome" | "capsule";
 export type Ink = "paper" | "wood" | "metal" | "ink" | "thread" | "glass" | "body";
@@ -177,7 +177,7 @@ const PROPS = {
   },
 } satisfies Record<string, Prop>;
 
-export const LOOKS: Record<BotType, BotLook> = {
+export const LOOKS: Partial<Record<BotType, BotLook>> = {
   director: {
     type: "director",
     role: "Director",
@@ -283,6 +283,36 @@ export const LOOKS: Record<BotType, BotLook> = {
   },
 };
 
+/** Base of the fallback look: a calm neutral round bot with the note prop, in the muted persona grey, so a role
+ *  that has no look yet still renders in the ink-and-wash style. */
+const FALLBACK_BASE = {
+  color: "#8c93a3",
+  shape: "round",
+  aspect: 1,
+  scale: 1,
+  prop: PROPS.note,
+  accessory: [],
+} as const satisfies Omit<BotLook, "type" | "role">;
+const titleCase = (id: string) =>
+  id
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+const FALLBACKS = new Map<string, BotLook>();
+/** The one way to read a look: the defined look, else a cached neutral fallback whose role is the type id title-cased
+ *  ("coder" → "Coder"). `LOOKS` is partial so a new `BotType` member never breaks the build or the render. */
+export function lookOf(type: BotType): BotLook {
+  const hit = LOOKS[type];
+  if (hit) return hit;
+  let fb = FALLBACKS.get(type);
+  if (!fb) {
+    fb = { ...FALLBACK_BASE, accessory: [...FALLBACK_BASE.accessory], type, role: titleCase(type) };
+    FALLBACKS.set(type, fb);
+  }
+  return fb;
+}
+
 /* ---------- silhouettes (computed once per type, cached) ---------- */
 type Pt = [number, number];
 const se = (c: number, s: number, n: number): Pt => [
@@ -379,7 +409,7 @@ const GEO = new Map<BotType, Geometry>();
 export function geometry(type: BotType): Geometry {
   const hit = GEO.get(type);
   if (hit) return hit;
-  const l = LOOKS[type];
+  const l = lookOf(type);
   const pts = outline(l, 30);
   const w = halfWidth(l);
   const low = l.shape === "teardrop" ? 7 : l.shape === "dome" ? 6 : 0;
@@ -428,7 +458,7 @@ const TONES: readonly (readonly [number, number])[] = [
 export function variantOf(type: BotType, index = 0): Variant {
   const n = Math.max(0, Math.floor(Number.isFinite(index) ? index : 0));
   const [dh, dl] = TONES[n % 4] ?? [0, 0];
-  const base = LOOKS[type].color;
+  const base = lookOf(type).color;
   const acc = (["none", "sprout", "bow", "tuft"] as const)[n % 4] ?? "none";
   return {
     index: n,
@@ -691,7 +721,7 @@ export function botLabel(o: {
   lead?: boolean;
   waitReason?: string;
 }): string {
-  const role = `${o.role?.trim() || LOOKS[o.type].role}${o.lead ? " lead" : ""}`;
+  const role = `${o.role?.trim() || lookOf(o.type).role}${o.lead ? " lead" : ""}`;
   const wait = o.state === "queued" && o.waitReason?.trim() ? `: ${o.waitReason.trim()}` : "";
   return `${o.name}, ${role}, ${STATE_LABEL[o.state]}${wait}`;
 }

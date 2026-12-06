@@ -9,6 +9,7 @@ import {
   faceInk,
   geometry,
   LOOKS,
+  lookOf,
   luminance,
   MOOD,
   PERSONAS,
@@ -17,32 +18,81 @@ import {
   REST_GAZE,
   SIGNAL,
   toHsl,
+  unitPx,
   variantOf,
   variantParts,
 } from "../src/renderer/burrow/bots/bot-look";
 
-const TYPES = BotType.options;
+/** Types that have a hand-drawn look. Roles added to the contract later fall back to `lookOf`'s neutral look. */
+const TYPES = BotType.options.filter((t) => LOOKS[t]);
 const hueGap = (a: number, b: number) => {
   const d = Math.abs(a - b) % 360;
   return d > 180 ? 360 - d : d;
 };
 
 describe("bot looks", () => {
-  it("covers every contract BotType, and only those", () => {
-    expect(Object.keys(LOOKS).sort()).toEqual([...TYPES].sort());
-    for (const t of TYPES) expect(LOOKS[t].type).toBe(t);
+  it("keys looks only by contract BotTypes, each look carrying its own type", () => {
+    for (const k of Object.keys(LOOKS)) expect(BotType.options).toContain(k);
+    for (const t of TYPES) expect(lookOf(t)).toBe(LOOKS[t]);
+    for (const t of TYPES) expect(lookOf(t).type).toBe(t);
+  });
+
+  it("keeps every existing look unchanged (role, colour, shape, scale, aspect, prop)", () => {
+    const snap = Object.fromEntries(
+      TYPES.map((t) => {
+        const l = lookOf(t);
+        return [t, [l.role, l.color, l.shape, l.scale, l.aspect, l.prop.id, l.accessory.length]];
+      }),
+    );
+    expect(snap).toEqual({
+      director: ["Director", "#efe4cc", "bean", 1.25, 0.86, "note", 3],
+      archivist: ["Archivist", "#2f8f88", "round", 1, 1, "card", 2],
+      planner: ["Planner", "#e2a93f", "squircle", 1, 0.96, "pencil", 0],
+      scribe: ["Scribe", "#e0798a", "teardrop", 1, 0.92, "quill", 0],
+      artist: ["Artist", "#8a64c8", "pear", 1, 0.98, "palette", 2],
+      tinker: ["Tinker", "#3d76c4", "box", 1, 1.12, "wrench", 1],
+      tuner: ["Tuner", "#e2733a", "dome", 1, 1.06, "dial", 2],
+      inspector: ["Inspector", "#3e9a5c", "round", 1, 1, "magnifier", 0],
+      critic: ["Critic", "#3b404e", "capsule", 1, 0.82, "clipboard", 0],
+    });
+    expect(unitPx("director", 56)).toBeCloseTo(1.25);
+    expect(unitPx("scribe", 112)).toBeCloseTo(2);
+  });
+
+  it("falls back to one neutral look for a type with no entry", () => {
+    const unknown = "coder" as BotType;
+    expect(LOOKS[unknown]).toBeUndefined();
+    const l = lookOf(unknown);
+    expect(l).toMatchObject({ type: "coder", role: "Coder", shape: "round", scale: 1 });
+    expect(lookOf(unknown)).toBe(l);
+    expect(lookOf("sound-check" as BotType).role).toBe("Sound Check");
+    expect(l.scale).toBeLessThan(lookOf("director").scale);
+    expect(faceInk(l.color)).toBeUndefined();
+    expect(unitPx(unknown, 56)).toBe(1);
+    expect(unitPx(unknown, 112)).toBe(2);
+  });
+
+  it("renders an unknown type everywhere a look is read", () => {
+    const unknown = "coder" as BotType;
+    const g = geometry(unknown);
+    expect(geometry(unknown)).toBe(g);
+    expect(new Set(g.lines).size).toBe(3);
+    expect(variantOf(unknown, 0).color).toBe(lookOf(unknown).color);
+    expect(variantParts(unknown, variantOf(unknown, 1))).toBeDefined();
+    expect(botLabel({ type: unknown, name: "Pip", state: "idle" })).toBe("Pip, Coder, idle");
+    expect(personaOf(unknown)).toBeUndefined();
   });
 
   it("gives each type its own colour and prop", () => {
-    const colors = new Set(TYPES.map((t) => LOOKS[t].color));
-    const props = new Set(TYPES.map((t) => LOOKS[t].prop.id));
+    const colors = new Set(TYPES.map((t) => lookOf(t).color));
+    const props = new Set(TYPES.map((t) => lookOf(t).prop.id));
     expect(colors.size).toBe(TYPES.length);
     expect(props.size).toBe(TYPES.length);
   });
 
   it("draws the Director larger than everyone else", () => {
     for (const t of TYPES)
-      if (t !== "director") expect(LOOKS[t].scale).toBeLessThan(LOOKS.director.scale);
+      if (t !== "director") expect(lookOf(t).scale).toBeLessThan(lookOf("director").scale);
   });
 
   it("caches geometry: three distinct boil takes and one hatching path", () => {
@@ -59,7 +109,7 @@ describe("same-type variants", () => {
   it("copy 0 is the base look", () => {
     for (const t of TYPES) {
       const v = variantOf(t, 0);
-      expect(v).toMatchObject({ color: LOOKS[t].color, accessory: "none", pattern: "none" });
+      expect(v).toMatchObject({ color: lookOf(t).color, accessory: "none", pattern: "none" });
     }
   });
 
@@ -85,7 +135,7 @@ describe("same-type variants", () => {
 
   it("stays the same type at a glance: hue moves at most 14° (±hex rounding)", () => {
     for (const t of TYPES) {
-      const [h0, s0] = toHsl(LOOKS[t].color);
+      const [h0, s0] = toHsl(lookOf(t).color);
       for (let i = 1; i < 4; i++) {
         const [h] = toHsl(variantOf(t, i).color);
         if (s0 > 0.1) expect(hueGap(h, h0)).toBeLessThanOrEqual(15); // 14° plus hex rounding
@@ -155,7 +205,7 @@ describe("face ink", () => {
   };
   it("turns ivory on every critic copy and keeps ink on every other base look", () => {
     for (let i = 0; i < 4; i++) expect(faceInk(variantOf("critic", i).color)?.face).toBe("#efe9dc");
-    for (const t of TYPES) if (t !== "critic") expect(faceInk(LOOKS[t].color)).toBeUndefined();
+    for (const t of TYPES) if (t !== "critic") expect(faceInk(lookOf(t).color)).toBeUndefined();
   });
 
   it("keeps the eyes at ≥ 2.5:1 against the body on every copy", () => {

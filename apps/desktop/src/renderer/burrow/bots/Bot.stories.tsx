@@ -4,7 +4,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { expect, fn, waitFor } from "storybook/test";
 import { useMotionReduced } from "../../theme/use-motion-reduced";
 import { Bot, type BotProps } from "./Bot";
-import { BOT_STATES, type BotState, LOOKS, PERSONAS } from "./bot-look";
+import { BOT_STATES, type BotState, LOOKS, lookOf, PERSONAS } from "./bot-look";
 
 const meta = {
   component: Bot,
@@ -29,7 +29,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const TYPES = Object.keys(LOOKS) as BotType[];
-const NAMES: Record<BotType, string> = {
+const NAMES: Partial<Record<BotType, string>> = {
   director: "Marlo Threadwell",
   archivist: "Dot Inkwhistle",
 
@@ -40,7 +40,7 @@ const NAMES: Record<BotType, string> = {
   inspector: "Sage Lookwell",
   critic: "Grit Harrumph",
 };
-const WORK: Record<BotType, string> = {
+const WORK: Partial<Record<BotType, string>> = {
 
 
 
@@ -51,6 +51,9 @@ const WORK: Record<BotType, string> = {
 
   critic: "Won in 41 seconds. That is not a mystery.",
 };
+/** Fallback rule: a role with no entry is named after its look's role label and gets a neutral line of work. */
+const nameOf = (t: BotType) => NAMES[t] ?? lookOf(t).role;
+const workOf = (t: BotType) => WORK[t] ?? `${lookOf(t).role} is on it.`;
 
 const page: CSSProperties = {
   padding: 16,
@@ -76,10 +79,10 @@ function sheetBot(type: BotType, state: BotState, extra?: Partial<BotProps>) {
       type={type}
       variant={0}
       state={state}
-      name={NAMES[type]}
+      name={nameOf(type)}
       roleLabel={type === "critic" ? "Speedrunner" : undefined}
       waitReason={state === "queued" ? "quota" : undefined}
-      bubble={state === "working" ? WORK[type] : undefined}
+      bubble={state === "working" ? workOf(type) : undefined}
       {...extra}
     />
   );
@@ -118,7 +121,7 @@ function Sheet() {
 function Row({ type, replay }: { type: BotType; replay: number }) {
   return (
     <>
-      <span style={label}>{LOOKS[type].role}</span>
+      <span style={label}>{lookOf(type).role}</span>
       {BOT_STATES.map((s) => (
         <div key={s + (s === "hatching" || s === "retiring" ? replay : "")} style={cell}>
           {sheetBot(type, s)}
@@ -181,10 +184,10 @@ function Variants() {
 function VariantRow({ type }: { type: BotType }) {
   return (
     <>
-      <span style={label}>{LOOKS[type].role}</span>
+      <span style={label}>{lookOf(type).role}</span>
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <div key={i} style={{ ...cell, height: 120, paddingBottom: 12 }}>
-          <Bot type={type} variant={i} state="idle" name={`${NAMES[type]} ${i + 1}`} />
+          <Bot type={type} variant={i} state="idle" name={`${nameOf(type)} ${i + 1}`} />
         </div>
       ))}
     </>
@@ -586,7 +589,7 @@ function Follow() {
       onPointerLeave={() => setGaze(null)}
     >
       {TYPES.map((t) => (
-        <Bot key={t} type={t} variant={0} state="idle" name={NAMES[t]} gaze={gaze} />
+        <Bot key={t} type={t} variant={0} state="idle" name={nameOf(t)} gaze={gaze} />
       ))}
     </div>
   );
