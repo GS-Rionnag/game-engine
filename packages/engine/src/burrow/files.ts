@@ -475,11 +475,15 @@ function pathRefusal(
   return { code: r.code, message: r.message, path };
 }
 
-function sizeLimit(path: string): number {
+/** The file is stored as binary (limit `binaryBytes`), by its folded extension; every other file is text. */
+export function isBinaryPath(path: string): boolean {
   const base = foldKey(path).slice(path.lastIndexOf("/") + 1);
   const dot = base.lastIndexOf(".");
-  const ext = dot > 0 ? base.slice(dot) : "";
-  return BINARY_EXTENSIONS.has(ext) ? FILE_LIMITS.binaryBytes : FILE_LIMITS.textBytes;
+  return BINARY_EXTENSIONS.has(dot > 0 ? base.slice(dot) : "");
+}
+
+function sizeLimit(path: string): number {
+  return isBinaryPath(path) ? FILE_LIMITS.binaryBytes : FILE_LIMITS.textBytes;
 }
 
 /** Path rules against the live table, then the limits, then the new table. Writes were shape-checked. */
