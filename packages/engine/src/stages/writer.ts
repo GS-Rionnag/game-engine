@@ -1,17 +1,14 @@
 /// <reference path="./md-raw.d.ts" />
 import {
   type AgentProvider,
-  type Character,
   type DatasetEntity,
   type DatasetWorld,
   type DesignerOutput,
-  FactId,
   type LorekeeperOutput,
   ProviderError,
-  type WorldPack,
   WriterOutput,
 } from "@ce/contracts";
-import { indexWorld, type RelatedEntry, related } from "@ce/world";
+import { type RelatedEntry, related } from "@ce/world";
 import { runStage, type StageRunContext } from "./run-stage";
 import type { StageSpec } from "./spec";
 import { createWorldView, type WorldView } from "./world-view";
@@ -30,22 +27,18 @@ export interface WriterInput {
   answers: { questionId: string; answer: string }[];
   selection: LorekeeperOutput;
   design: DesignerOutput;
-  /** Legacy path: the world pack. Ignored when `dataset` is set. */
-  world?: WorldPack;
-  /** Dataset path: when set, the stage uses only this and ignores `world`. */
-  dataset?: DatasetWorld;
+  /** The dataset world (slugs) the dialogue is written in. */
+  dataset: DatasetWorld;
 }
 
 const MAX_NODES = 8;
 const MIN_NODES = 3;
 /** The instructions ask for 25 words; the check allows a little slack so a 26th word is not a retry. */
 const MAX_LINE_WORDS = 30;
-const MAX_EVENTS = 14;
-const MAX_RULES = 10;
-/** Dataset path: relationship lines and participates_in events shown (and citable) per character. */
+/** Relationship lines and participates_in events shown (and citable) per character. */
 const MAX_REL_LINES = 8;
 const MAX_EVENT_CITES = 4;
-/** Dataset path: cap on each piece of voice material, in characters. */
+/** Cap on each piece of voice material, in characters. */
 const MAX_VOICE_CHARS = 320;
 const MAX_LORE_ENTRIES = 3;
 
@@ -57,57 +50,6 @@ function speakers(design: DesignerOutput): string[] {
     .filter((c) => c.role !== "player" && c.characterId !== design.playerCharacter)
     .map((c) => c.characterId);
   return [...new Set(ids)];
-}
-
-/** Ids the Writer may cite: the cast, the rooms, the placed objects, the Lorekeeper's picks, and relevant events and rules. */
-function citableIds(input: WriterInput, world: WorldPack): Set<string> {
-  const { design, selection } = input;
-  const cast = new Set(design.cast.map((c) => c.characterId));
-  const places = new Set(design.rooms.map((r) => r.placeId));
-  const objects = new Set(design.objects.map((o) => o.objectId));
-  const ids = new Set<string>([...cast, ...places, ...objects]);
-  for (const pick of [
-    ...selection.characters,
-    ...selection.places,
-    ...selection.objects,
-    ...selection.rules,
-  ]) {
-    ids.add(pick.id);
-  }
-
-  const castCount = (participants: string[]) => participants.filter((p) => cast.has(p)).length;
-  const events = world.events
-    .filter((e) => castCount(e.participants) >= 2 || (e.place !== null && places.has(e.place)))
-    .filter((e) => castCount(e.participants) >= 1)
-    .sort((a, b) => castCount(b.participants) - castCount(a.participants) || a.order - b.order)
-    .slice(0, MAX_EVENTS);
-  for (const e of events) ids.add(e.id);
-
-  const touches = (appliesTo: string[]) =>
-    appliesTo.some((a) => cast.has(a) || places.has(a) || objects.has(a));
-  for (const r of world.rules.filter((r) => touches(r.appliesTo)).slice(0, MAX_RULES)) {
-    ids.add(r.id);
-  }
-  return ids;
-}
-
-function describeCharacter(c: Character, cast: Set<string>): string {
-  const rel = c.relationships
-    .filter((r) => cast.has(r.to))
-    .map((r) => `${r.kind} ${r.to}`)
-    .join("; ");
-  return [
-    `## ${c.id} — ${c.name}${c.aliases.length > 0 ? ` (also: ${c.aliases.join(", ")})` : ""}`,
-    `Description: ${c.description}`,
-    `Personality: ${c.personality.join(", ")}`,
-    `Diction: ${c.speech.diction}`,
-    `Catchphrases: ${c.speech.catchphrases.length > 0 ? c.speech.catchphrases.join(" | ") : "(none)"}`,
-    `Sample lines (style references, do not repeat): ${
-      c.speech.sampleLines.length > 0 ? c.speech.sampleLines.join(" | ") : "(none)"
-    }`,
-    `Abilities: ${c.abilities.length > 0 ? c.abilities.join("; ") : "(none)"}`,
-    `Relationships within this game: ${rel || "(none)"}`,
-  ].join("\n");
 }
 
 const clip = (text: string, max: number): string => {
@@ -213,7 +155,7 @@ function datasetContext(
   return { record: lines.join("\n"), allowed };
 }
 
-/** Per-speaker citable sets for the dataset path (also drives validation). */
+/** Per-speaker citable sets (also drive validation). */
 function datasetCitables(input: WriterInput, dataset: DatasetWorld) {
   const view = createWorldView(dataset);
   const cast = new Set(input.design.cast.map((c) => c.characterId));
@@ -224,23 +166,12 @@ function datasetCitables(input: WriterInput, dataset: DatasetWorld) {
   return { view, byCharacter };
 }
 
-function legacyWorld(input: WriterInput): WorldPack {
-  if (!input.world) throw new Error("writer: input needs a dataset or a world");
-  return input.world;
-}
-
 /** The user message for the Writer: only the world records this game needs. */
 export function buildWriterPrompt(input: WriterInput): string {
   const { design } = input;
-  const dataset = input.dataset ? datasetCitables(input, input.dataset) : undefined;
-  const world = dataset ? undefined : legacyWorld(input);
-  const index = world ? indexWorld(world) : undefined;
-  const cast = new Set(design.cast.map((c) => c.characterId));
+  const dataset = datasetCitables(input, input.dataset);
   const castOrder = speakers(design);
-  const name = (id: string) =>
-    dataset
-      ? (dataset.view.nameOf(id) ?? id)
-      : ((index?.byId(id) as { name?: string } | undefined)?.name ?? id);
+  const name = (id: string) => dataset.view.nameOf(id) ?? id;
   const out: string[] = [];
 
   out.push(`# Game request\n\n${input.prompt}`);
@@ -274,38 +205,11 @@ export function buildWriterPrompt(input: WriterInput): string {
   );
 
   out.push(`# Write one graph for each of these characters\n\n${castOrder.join("\n")}`);
-  if (dataset) {
-    out.push(
-      `# Character records (use their voice)\n\n${castOrder
-        .map((id) => dataset.byCharacter.get(id)?.record)
-        .filter((r): r is string => r !== undefined)
-        .join("\n\n")}`,
-    );
-    return out.join("\n\n");
-  }
-  if (!world || !index) throw new Error("writer: no world");
-  const records = world.characters.filter((c) => cast.has(c.id) && c.id !== design.playerCharacter);
   out.push(
-    `# Character records (use their voice)\n\n${records.map((c) => describeCharacter(c, cast)).join("\n\n")}`,
-  );
-
-  const ids = citableIds(input, world);
-  const factLine = (id: string): string | undefined => {
-    const f = index.byId(id);
-    if (!f) return undefined;
-    if ("name" in f) {
-      const brief = "description" in f ? f.description.split(/(?<=\.)\s/)[0] : "";
-      return `${f.id} — ${f.name}${brief ? `: ${brief}` : ""}`;
-    }
-    if ("summary" in f) return `${f.id} — ${f.summary}`;
-    return `${f.id} — ${f.statement}`;
-  };
-  out.push(
-    `# Citable facts (cite only these ids)\n\n${[...ids]
-      .sort()
-      .map(factLine)
-      .filter((l): l is string => l !== undefined)
-      .join("\n")}`,
+    `# Character records (use their voice)\n\n${castOrder
+      .map((id) => dataset.byCharacter.get(id)?.record)
+      .filter((r): r is string => r !== undefined)
+      .join("\n\n")}`,
   );
   return out.join("\n\n");
 }
@@ -313,19 +217,12 @@ export function buildWriterPrompt(input: WriterInput): string {
 /** Everything the schema cannot say: ids, graph shape, clue wiring, line length. Empty means valid. */
 export function validateWriting(output: WriterOutput, input: WriterInput): string[] {
   const { design } = input;
-  const dataset = input.dataset ? datasetCitables(input, input.dataset) : undefined;
-  const index = dataset ? undefined : indexWorld(legacyWorld(input));
+  const dataset = datasetCitables(input, input.dataset);
   /** Why a cite is not allowed in `who`'s graph, or undefined when it is fine. */
   const citeProblem = (who: string, id: string): string | undefined => {
-    if (dataset) {
-      if (dataset.byCharacter.get(who)?.allowed.has(id)) return undefined;
-      if (FactId.safeParse(id).success) {
-        return `cites "${id}", a legacy id; cite dataset slugs from the character's citable facts`;
-      }
-      if (!dataset.view.slugs.has(id)) return `cites "${id}", which does not exist in the world`;
-      return `cites "${id}", which is not among ${who}'s citable facts`;
-    }
-    return index?.byId(id) ? undefined : `cites "${id}", which does not exist in the world`;
+    if (dataset.byCharacter.get(who)?.allowed.has(id)) return undefined;
+    if (!dataset.view.slugs.has(id)) return `cites "${id}", which does not exist in the world`;
+    return `cites "${id}", which is not among ${who}'s citable facts`;
   };
   const problems: string[] = [];
   const wanted = speakers(design);

@@ -1,6 +1,5 @@
-import type { AgentProvider, DatasetWorld, WorldPack } from "@ce/contracts";
+import type { AgentProvider, DatasetWorld } from "@ce/contracts";
 import { DirectorOutput, ProviderError } from "@ce/contracts";
-import { indexWorld, worldSummary } from "@ce/world";
 import { stageSpec } from "./registry";
 import { runStage, type StageRunContext } from "./run-stage";
 import { createWorldView, type WorldView } from "./world-view";
@@ -16,27 +15,13 @@ export const directorInstructions: string = stageSpec("director").instructions;
  */
 export const DIRECTOR_SUMMARY_MAX_CHARS = 8000;
 
-export type DirectorInput = { prompt: string } & (
-  | { world: WorldPack; dataset?: undefined }
-  /** When `dataset` is set the stage uses only the dataset (slugs) and ignores `world`. */
-  | { dataset: DatasetWorld; world?: WorldPack }
-);
-
-/** Problems with the Director's `featured` ids, as readable lines; empty when valid. */
-function validateDirector(out: DirectorOutput, world: WorldPack): string[] {
-  const index = indexWorld(world);
-  const problems: string[] = [];
-  for (const id of out.featured ?? []) {
-    const kind = index.kindOf(id);
-    if (kind === undefined) problems.push(`featured: "${id}" does not exist in the world`);
-    else if (kind === "event" || kind === "rule")
-      problems.push(`featured: "${id}" is a ${kind}; feature only characters, places or objects`);
-  }
-  return problems;
+export interface DirectorInput {
+  prompt: string;
+  dataset: DatasetWorld;
 }
 
-/** Same check on the dataset: unknown (or legacy) ids and non character/place/object kinds. */
-function validateDirectorDataset(out: DirectorOutput, view: WorldView): string[] {
+/** Problems with the Director's `featured` slugs: unknown ids and non character/place/object kinds; empty when valid. */
+function validateDirector(out: DirectorOutput, view: WorldView): string[] {
   const problems: string[] = [];
   for (const id of out.featured ?? []) {
     const kind = view.kindOf(id);
@@ -53,17 +38,9 @@ export async function runDirector(
   ctx: StageRunContext = {},
 ): Promise<DirectorOutput> {
   const spec = stageSpec("director");
-  let summary: string;
-  let validate: (out: DirectorOutput) => string[];
-  if (input.dataset) {
-    const view = createWorldView(input.dataset);
-    summary = view.summary(DIRECTOR_SUMMARY_MAX_CHARS);
-    validate = (out) => validateDirectorDataset(out, view);
-  } else {
-    const world = input.world;
-    summary = worldSummary(world);
-    validate = (out) => validateDirector(out, world);
-  }
+  const view = createWorldView(input.dataset);
+  const summary = view.summary(DIRECTOR_SUMMARY_MAX_CHARS);
+  const validate = (out: DirectorOutput) => validateDirector(out, view);
   const prompt = `# World summary\n\n${summary}\n\n# Game request\n\n${input.prompt}`;
   const first = await runStage(provider, spec, prompt, ctx);
   const problems = validate(first);

@@ -38,7 +38,7 @@ place or object, and never rename one. If the roster has no good fit, offer a ge
    `text`, 2 to 4 short `options`, and a `default` that is exactly one of the options.
 4. Optionally list `featured`: world entity ids of the characters, places or objects the
    request implies. Copy each id exactly as written in the world summary and use only ids that
-   appear there; skip it when unsure. Never put event, faction or rule ids here.
+   appear there; skip it when unsure. Never put event or faction ids here.
 
 # Output
 

@@ -2,11 +2,8 @@ import type {
   AgentProvider,
   AgentRunRequest,
   AgentRunResult,
-  DesignerOutput,
   EngineEvent,
-  WriterOutput,
 } from "@ce/contracts";
-
 
 export type Behavior = (req: AgentRunRequest<unknown>) => Promise<unknown>;
 
@@ -30,39 +27,6 @@ export class FakeProvider implements AgentProvider {
   promptsFor(stage: string): string[] {
     return this.requests.filter((r) => r.stage === stage).map((r) => r.prompt);
   }
-}
-
-export interface Canned {
-  director?: typeof director;
-  designs?: DesignerOutput[];
-  writings?: WriterOutput[];
-}
-
-/**
-
- * the answer to each successive call of that stage (the last one repeats).
- */
-export function canned(over: Canned = {}): Behavior {
-  const calls: Record<string, number> = {};
-  const nth = <T>(stage: string, answers: T[]): T => {
-    const i = calls[stage] ?? 0;
-    calls[stage] = i + 1;
-    return answers[Math.min(i, answers.length - 1)] as T;
-  };
-  return async (req) => {
-    switch (req.stage) {
-      case "director":
-        return over.director ?? director;
-      case "lorekeeper":
-        return selection;
-      case "designer":
-        return nth("designer", over.designs ?? [design()]);
-      case "writer":
-        return nth("writer", over.writings ?? [writing()]);
-      default:
-        throw new Error(`unexpected stage ${req.stage}`);
-    }
-  };
 }
 
 export const types = (events: EngineEvent[]) => events.map((e) => e.type);

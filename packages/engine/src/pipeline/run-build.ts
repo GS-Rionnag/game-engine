@@ -9,13 +9,11 @@ import {
   ProviderError,
   type ProviderEvent,
   type StageId,
-  type WorldPack,
 } from "@ce/contracts";
 import { createActor, toPromise } from "xstate";
 import { blueprintPatches, buildBlueprint, elementKey } from "../build";
 import {
   type CanonIssue,
-  checkCanon,
   checkCanonV2,
   indexDataset,
   testBlueprint,
@@ -53,14 +51,13 @@ type StageImpl = (data: BuildData, ctx: StageContext) => Promise<unknown>;
 
 export interface RunBuildOptions {
   prompt: string;
-  /** Legacy world pack. Not needed (and ignored) when `dataset` is given. */
-  world?: WorldPack;
-  /** Dataset world (slugs, canon v2). When set, every stage and check runs on it instead of `world`. */
-  dataset?: DatasetWorld;
   /**
-   * The id the blueprint and the saved game carry. Defaults to the world pack's id, or the
-   * dataset's world slug.
+   * The dataset world (slugs, canon v2) every stage and check runs on. Required: `runBuild` throws
+   * without it. Typed optional only until the host's `CE_DATASET_PIPELINE=0` hatch (which can still
+   * hand over no dataset) is removed; then this becomes `dataset: DatasetWorld`.
    */
+  dataset?: DatasetWorld;
+  /** The id the blueprint and the saved game carry. Defaults to the dataset's world slug. */
   worldId?: string;
   provider: AgentProvider;
   onEvent: (e: EngineEvent) => void;
@@ -202,12 +199,10 @@ type FinishedData = Required<
  */
 export function runBuild(opts: RunBuildOptions): BuildHandle {
   const buildId = opts.buildId ?? randomUUID();
-  const { world, dataset, prompt } = opts;
-  if (!world && !dataset) throw new Error("runBuild needs a dataset or a world pack");
-  const view = dataset ? createWorldView(dataset) : undefined;
-  const worldId = opts.worldId ?? dataset?.world.slug ?? world?.meta.id ?? "";
-  /** What the stages read the world from: the dataset wins, the world pack is the legacy path. */
-  const source = dataset ? { dataset } : { world: world as WorldPack };
+  const { dataset, prompt } = opts;
+  if (!dataset) throw new Error("runBuild needs a dataset");
+  const view = createWorldView(dataset);
+  const worldId = opts.worldId ?? dataset.world.slug;
   const startedAt = Date.now();
   let seq = 0;
   let closed = false;
@@ -241,21 +236,11 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
     closed = true;
   };
 
-  const names = new Map<string, string>();
-  const sources = new Map<string, { chapter: number; start: number; end: number }>();
-  // The dataset has no book, so only the world pack knows where a fact is told.
-  for (const f of world && !dataset
-    ? [...world.characters, ...world.places, ...world.objects, ...world.events, ...world.rules]
-    : []) {
-    if ("name" in f) names.set(f.id, f.name);
-    const first = f.sources[0];
-    if (first) sources.set(f.id, { chapter: first.chapter, start: first.start, end: first.end });
-  }
-  const nameOf = (id: string): string | undefined => (view ? view.nameOf(id) : names.get(id));
+  const nameOf = view.nameOf;
   /** Elements a Builder pass has announced, so a rebuild after repair updates instead of adding. */
   let announced = new Set<string>();
 
-  const canonIndex = dataset ? indexDataset(dataset) : undefined;
+  const canonIndex = indexDataset(dataset);
   /** The part of the stage context every stage run takes. */
   const stageCtx = (ctx: StageContext) => ({
     signal: ctx.signal,
@@ -264,7 +249,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
   });
 
   const defaults: Record<StageKey, StageImpl> = {
-    director: (_data, ctx) => runDirector(provider, { prompt, ...source }, stageCtx(ctx)),
+    director: (_data, ctx) => runDirector(provider, { prompt, dataset }, stageCtx(ctx)),
     lorekeeper: (data, ctx) =>
       runLorekeeper(
         provider,
@@ -272,7 +257,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
           prompt,
           director: required(data.director, "director"),
           answers: required(data.answers, "answers"),
-          ...source,
+          dataset,
         },
         stageCtx(ctx),
       ),
@@ -284,7 +269,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
           director: required(data.director, "director"),
           answers: required(data.answers, "answers"),
           selection: required(data.lorekeeper, "lorekeeper"),
-          ...source,
+          dataset,
         },
         stageCtx(ctx),
       ),
@@ -296,7 +281,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
           answers: required(data.answers, "answers"),
           selection: required(data.lorekeeper, "lorekeeper"),
           design: required(data.designer, "designer"),
-          ...source,
+          dataset,
         },
         stageCtx(ctx),
       ),
@@ -309,7 +294,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
         selection: required(data.lorekeeper, "lorekeeper"),
         design: required(data.designer, "designer"),
         writing: required(data.writer, "writer"),
-        ...(dataset ? { nameOf } : { world }),
+        nameOf,
       });
       if (!built.blueprint) {
         throw new ProviderError(
@@ -351,9 +336,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
       const { blueprint } = required(data.builder, "builder");
       return {
         test: { ...testBlueprint(blueprint), checks: testChecks(blueprint) },
-        issues: canonIndex
-          ? toCanonIssues(checkCanonV2(canonIndex, { blueprint }), blueprint)
-          : checkCanon(blueprint, world as WorldPack),
+        issues: toCanonIssues(checkCanonV2(canonIndex, { blueprint }), blueprint),
       };
     },
   };
@@ -390,7 +373,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
             focus: f,
           });
         },
-        ...(view && { kindOf: view.kindOf }),
+        kindOf: view.kindOf,
       });
       return impl(data, {
         signal,
@@ -418,7 +401,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
   emit({ type: "build.started", prompt });
 
   const actor = createActor(buildMachine, {
-    input: { emit, runners, sourceOf: (id) => sources.get(id) },
+    input: { emit, runners },
   });
   const cancel = (): void => {
     if (!closed) actor.send({ type: "CANCEL" });

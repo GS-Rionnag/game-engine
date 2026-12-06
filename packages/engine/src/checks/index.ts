@@ -1,4 +1,4 @@
-export { type CanonIssue, checkCanon } from "./canon";
+export type { CanonIssue } from "./canon";
 export { toCanonIssues } from "./canon-issues";
 export {
   type CanonV2Issue,
