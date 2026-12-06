@@ -311,6 +311,26 @@ function canonResult(d: Draft, a: Extract<BurrowAction, { t: "canon.result" }>):
   });
 }
 
+/**
+ * Engine-only lock toggle. Locking keeps the version (decision 3: no content changed). Unlocking a
+ * locked slot is a content change (spec §4.7): the version moves on, the slot is stamped with it and
+ * `by: "engine"`, and live orders that read the slot become stale. A no-op when the state is unchanged.
+ */
+function slotLock(d: Draft, a: Extract<BurrowAction, { t: "slot.lock" }>): void {
+  const cur = d.wb.slots[a.slot];
+  if (!cur) throw new IllegalAction(a.t, `there is no slot ${a.slot}`);
+  if ((cur.locked === true) === a.locked) return;
+  if (a.locked) {
+    d.wb.slots = { ...d.wb.slots, [a.slot]: { ...cur, locked: true } };
+    return;
+  }
+  const { locked: _l, ...rest } = cur;
+  d.wb.version += 1;
+  d.wb.slots = { ...d.wb.slots, [a.slot]: { ...rest, version: d.wb.version, by: "engine" } };
+  d.events.push({ type: "workbench.versioned", version: d.wb.version, slot: a.slot });
+  for (const id of staleDependents(d.wb, a.slot)) markStale(d, id);
+}
+
 function buildEnd(d: Draft, a: Extract<BurrowAction, { t: "build.finish" | "build.fail" }>): void {
   if (d.wb.status !== "running") {
     throw new IllegalAction(a.t, `the build has already ${d.wb.status}`);
@@ -437,6 +457,9 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
       return;
     case "canon.result":
       canonResult(d, a);
+      return;
+    case "slot.lock":
+      slotLock(d, a);
       return;
     case "message":
       d.wb.messages = [...d.wb.messages, { ...a.msg, seq: d.wb.seq }];

@@ -305,6 +305,7 @@ describe("BurrowAction", () => {
     "order.requeue": true,
     "gate.result": true,
     "canon.result": true,
+    "slot.lock": true,
     message: true,
     "crew.pause": true,
     "crew.resume": true,
@@ -332,6 +333,7 @@ describe("BurrowAction", () => {
       case "order.requeue":
       case "gate.result":
       case "canon.result":
+      case "slot.lock":
       case "message":
       case "crew.pause":
       case "crew.resume":
@@ -346,7 +348,7 @@ describe("BurrowAction", () => {
   }
 
   it("covers every action the split doc lists", () => {
-    expect(Object.keys(TAGS)).toHaveLength(22);
+    expect(Object.keys(TAGS)).toHaveLength(23);
     expect(describeAction({ t: "crew.resume" })).toBe("crew.resume");
     expect(describeAction({ t: "order.admit", orderId: "o-1" })).toBe("order.admit");
     expect(

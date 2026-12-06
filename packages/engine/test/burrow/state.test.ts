@@ -696,6 +696,103 @@ describe("reduce: gates, canon, messages, crew, build end", () => {
   });
 });
 
+describe("reduce: slot.lock (engine-only)", () => {
+  const caseEntry = (locked?: boolean) => ({
+    value: { culprit: "pip" },
+    version: 3,
+    fieldVersions: { culprit: 3 },
+    by: "o-plan",
+    ...(locked ? { locked: true } : {}),
+  });
+
+  it("locking doesn't bump the version or emit workbench.versioned", () => {
+    const wb = makeWb({ version: 3, slots: { case: caseEntry() } });
+    const r = run(wb, { t: "slot.lock", slot: "case", locked: true, reason: "validated" });
+    expect(r.wb.version).toBe(3);
+    expect(r.wb.slots.case).toEqual(caseEntry(true));
+    expect(r.events).toEqual([]);
+  });
+
+  it("unlocking bumps the version, stamps the slot and marks readers stale", () => {
+    const reader = makeOrder({
+      id: "o-scribe",
+      botId: "scribe-1",
+      botType: "scribe",
+      slot: "dialogue/pip",
+      reads: ["lore", "case", "board"],
+      state: "running",
+      attempt: 1,
+      readVersions: { case: 3, "dialogue/pip": 0 },
+    });
+    const queued = makeOrder({ id: "o-q", botType: "scribe", slot: "dialogue/owl" });
+    const wb = makeWb({
+      version: 3,
+      slots: { case: caseEntry(true) },
+      orders: { "o-scribe": reader, "o-q": { ...queued, reads: ["case"] } },
+      leases: { writers: { "dialogue/pip": "o-scribe" } },
+    });
+    const r = run(wb, { t: "slot.lock", slot: "case", locked: false, reason: "customer change" });
+    expect(r.wb.version).toBe(4);
+    expect(r.wb.slots.case).toEqual({ ...caseEntry(), version: 4, by: "engine" });
+    expect(r.wb.slots.case?.locked).toBeUndefined();
+    expect(r.wb.orders["o-scribe"]?.stale).toBe(true);
+    expect(r.wb.orders["o-q"]?.stale).toBeUndefined(); // queued: it read nothing yet
+    expect(r.events).toEqual([
+      { type: "workbench.versioned", version: 4, slot: "case" },
+      { type: "order.stale", orderId: "o-scribe", version: 4 },
+    ]);
+  });
+
+  it("setting the state a slot already has is a no-op (no bump, no events)", () => {
+    const locked = makeWb({ version: 3, slots: { case: caseEntry(true) } });
+    const a = run(locked, { t: "slot.lock", slot: "case", locked: true });
+    expect(a.wb.slots).toEqual(locked.slots);
+    expect(a.events).toEqual([]);
+    const open = makeWb({ version: 3, slots: { case: caseEntry() } });
+    const b = run(open, { t: "slot.lock", slot: "case", locked: false });
+    expect(b.wb.version).toBe(3);
+    expect(b.wb.slots).toEqual(open.slots);
+    expect(b.events).toEqual([]);
+  });
+
+  it("throws for a slot that doesn't exist", () => {
+    expect(() => reduce(makeWb(), { t: "slot.lock", slot: "case", locked: true })).toThrow(
+      IllegalAction,
+    );
+  });
+
+  it("a slot locked by slot.lock refuses a bot's patch", () => {
+    const o = makeOrder({
+      id: "o-plan2",
+      botId: "planner-1",
+      botType: "planner",
+      slot: "case",
+      state: "running",
+      attempt: 1,
+      readVersions: { case: 3 },
+    });
+    const wb = makeWb({
+      version: 3,
+      slots: { case: caseEntry() },
+      orders: { "o-plan2": o },
+      leases: { writers: { case: "o-plan2" } },
+    });
+    const { wb: after } = run(
+      wb,
+      { t: "slot.lock", slot: "case", locked: true },
+      {
+        t: "order.complete",
+        orderId: "o-plan2",
+        costUsd: 0,
+        patch: { slot: "case", ops: [{ op: "set", field: "motive", value: "greed" }] },
+      },
+    );
+    expect(after.orders["o-plan2"]?.state).toBe("failed");
+    expect(after.orders["o-plan2"]?.reason).toContain("locked");
+    expect(after.slots.case?.value).toEqual({ culprit: "pip" });
+  });
+});
+
 describe("fold", () => {
   /** A scripted mini-build: two bots, a question card, lore then case, a retry, checks, a cancel. */
   const script: BurrowAction[] = [

@@ -277,6 +277,12 @@ export type BurrowAction =
   | { t: "order.requeue"; orderId: OrderId }
   | { t: "gate.result"; gate: GateId; atVersion: number; passed: boolean; detail?: unknown }
   | { t: "canon.result"; atVersion: number; report: CanonV2Report }
+  /**
+   * Engine-only (never from a bot or the Director): lock or unlock an existing slot. Locking doesn't
+   * bump the version. Unlocking a locked slot bumps the version, stamps the slot with it and marks the
+   * live orders that read the slot stale (spec §4.7). Setting the state a slot already has is a no-op.
+   */
+  | { t: "slot.lock"; slot: Slot; locked: boolean; reason?: string }
   | { t: "message"; msg: Omit<LogMessage, "seq"> }
   | { t: "crew.pause"; reason: "quota" | "auth" | "customer"; resumesAt?: number }
   | { t: "crew.resume" }
