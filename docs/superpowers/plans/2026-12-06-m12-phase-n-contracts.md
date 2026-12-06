@@ -481,3 +481,13 @@ finding the user may waive after one fix attempt.
   later delete invisible to readers). **→ Phase W:** `readFile`/`listTree` don't validate paths — the fs tools must;
   `fs_edit` reads through `readFile` so the read is recorded; check `staleReads` early so an order can stop before
   stale work. Customer uploads (`by: "customer"`) have no write path yet (Phase P).
+- **B5 review (accept with notes) → B10 / B7a / Phase P / D1a:** `to-records` lets any asset with `source: "uploads"`
+  through without a write — require uploads assets under `assets/uploads/**` / `sounds/uploads/**` (B10 or Phase P);
+  call `toRecords` inside the executor's try so `invalid` retries (a `ToRecordsCallerError` in `settle` would leave the
+  order `running`; type `RoleRun.role` as `ReportRole`); the noop branch drops `memoKey` (mystery keeps it — align);
+  `design.set` can be refused after `order.complete` was accepted (design.md written, no meta) — check physics before
+  commit; studio catalogue variants make `promptPins` skip the mystery archivist/scribe/artist/inspector until their
+  `*-studio.md` prompts exist (memo key falls back to ""). **B7a:** an Inspector noop has no verdict — never a pass.
+  **Phase P:** engine-fetched media (Codex images, AI audio, CC0 sounds) must be staged into the order's overlay or
+  recorded by the engine itself — `to-records` rejects assets the run didn't write; `SoundSource` lacks `internet` (S6
+  addendum). **D1a:** move the `LoreCard` import before `schemas.ts` is deleted.
