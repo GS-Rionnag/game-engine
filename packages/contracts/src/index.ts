@@ -5,5 +5,6 @@ export * from "./errors";
 export * from "./events";
 export * from "./ipc";
 export * from "./orchestrator";
+export * from "./paths";
 export * from "./provider";
 export * from "./stages";
