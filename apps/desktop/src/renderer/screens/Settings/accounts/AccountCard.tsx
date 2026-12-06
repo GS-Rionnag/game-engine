@@ -1,65 +1,122 @@
+import type { SignInMethod } from "@ce/contracts";
 import { AnimatePresence, motion } from "motion/react";
-import { type KeyboardEvent, useCallback, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../../components/Button";
 import { CueLight } from "../../../components/CueLight";
 import { useMotionReduced } from "../../../theme/use-motion-reduced";
-import { type AccountCardView, removeCopy } from "./accounts-model";
+import { type AccountCardView, removeCopy, SIGN_IN_METHODS, signOutCopy } from "./accounts-model";
+import { SignInPanel } from "./SignInPanel";
 
 const EASE_OUT_STRONG = [0.23, 1, 0.32, 1] as const;
 
 /** Which of the card's actions is waiting on main. */
-export type AccountBusy = "default" | "toggle" | "remove";
+export type AccountBusy = "default" | "toggle" | "remove" | "sign-out";
+
+type Confirm = "remove" | "sign-out";
+/** Where DOM focus goes once the next action area mounts (`data-autofocus` on the target). */
+type FocusTarget = "cancel" | "remove" | "primary";
+const FALLBACKS: Record<FocusTarget, string[]> = {
+  cancel: ["cancel"],
+  remove: ["remove"],
+  // Sign in / Sign out; while the card re-checks neither exists, so Refresh, then Remove (always there).
+  primary: ["primary", "refresh", "remove"],
+};
 
 export interface AccountCardProps {
   view: AccountCardView;
   busy?: AccountBusy;
   /** The last action's failure, in plain words. */
   error?: string;
+  /** The card just signed in: its status flips in once the check lands (instant with reduced motion). */
+  flip?: boolean;
   onSetDefault: () => void;
   onToggle: (enabled: boolean) => void;
   onRefresh: () => void;
   onRemove: (deleteFolder: boolean) => void;
+  onSignIn: (method: SignInMethod) => void;
+  onSignInCancel: () => void;
+  onSignOut: () => void;
   /** Stories: open with the remove confirm showing. */
   defaultConfirmOpen?: boolean;
+  /** Stories: open with the sign-out confirm showing. */
+  defaultSignOutOpen?: boolean;
+  /** Stories: open with "Other ways" expanded. */
+  defaultOtherWaysOpen?: boolean;
 }
 
 const FOLDER_KIND = { managed: "Made by the app", external: "Your folder", inherited: "" } as const;
 
 /**
  * One Claude account (M10 WO10.4): name, cue light + state, plan / org / masked email, CLI and folder, and its
- * simple actions. The email unmasks only while the pointer is over the card or focus is inside it.
+ * actions. Sign in (Claude subscription; Console and SSO under "Other ways"), its progress while it runs, and Sign
+ * out behind an inline confirm (WO10.4c). The email unmasks only while the pointer is over the card or focus is
+ * inside it.
  */
 export function AccountCard({
   view,
   busy,
   error,
+  flip = false,
   onSetDefault,
   onToggle,
   onRefresh,
   onRemove,
+  onSignIn,
+  onSignInCancel,
+  onSignOut,
   defaultConfirmOpen = false,
+  defaultSignOutOpen = false,
+  defaultOtherWaysOpen = false,
 }: AccountCardProps) {
   const reduced = useMotionReduced();
   const uid = useId();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [confirming, setConfirming] = useState(defaultConfirmOpen);
+  const [confirming, setConfirming] = useState<Confirm | null>(
+    defaultConfirmOpen ? "remove" : defaultSignOutOpen ? "sign-out" : null,
+  );
   const [deleteFolder, setDeleteFolder] = useState(false);
-  // DOM focus only: into the confirm once it has mounted (it waits for the actions to leave), back to Remove after.
-  // Ref callbacks, because with `mode="wait"` neither button exists yet when `confirming` changes.
-  const focusOnMount = useRef<"cancel" | "remove" | null>(null);
-  const cancelRef = useCallback((el: HTMLButtonElement | null) => {
-    if (el && focusOnMount.current === "cancel") {
-      focusOnMount.current = null;
-      el.focus({ preventScroll: true });
+  const [otherWays, setOtherWays] = useState(defaultOtherWaysOpen);
+  const cardRef = useRef<HTMLElement>(null);
+  // DOM focus only: into whichever action area mounts next. With `mode="wait"` the next area mounts only after the
+  // current one has left, so each area's ref callback picks the target up.
+  const focusOnMount = useRef<FocusTarget | null>(null);
+  const takeFocus = useCallback((el: HTMLElement | null) => {
+    const want = focusOnMount.current;
+    if (!el || !want) return;
+    for (const key of FALLBACKS[want]) {
+      const target = el.querySelector<HTMLElement>(`[data-autofocus="${key}"]`);
+      if (target) {
+        focusOnMount.current = null;
+        target.focus({ preventScroll: true });
+        return;
+      }
     }
   }, []);
-  const removeRef = useCallback((el: HTMLButtonElement | null) => {
-    if (el && focusOnMount.current === "remove") {
-      focusOnMount.current = null;
-      el.focus({ preventScroll: true });
+
+  const progress = view.auth.progress;
+  const action = view.auth.action;
+
+  /** Focus is in this card, or was on a control that just left the DOM. */
+  const focusIsOurs = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || !!cardRef.current?.contains(active);
+  };
+
+  // A sign-in that ends (signed in, canceled or failed) takes its panel with it: keep focus on the card.
+  const hadProgress = useRef(progress !== undefined);
+  useLayoutEffect(() => {
+    if (hadProgress.current && !progress && focusIsOurs()) focusOnMount.current = "primary";
+    hadProgress.current = progress !== undefined;
+  });
+
+  // The sign-out confirm closes by itself once the account is no longer signed in (sign-out done, re-checking).
+  useLayoutEffect(() => {
+    if (confirming === "sign-out" && action !== "sign-out" && busy !== "sign-out") {
+      if (focusIsOurs()) focusOnMount.current = "primary";
+      setConfirming(null);
     }
-  }, []);
+  });
 
   const reveal = hovered || focused;
   const copy = removeCopy(view, deleteFolder);
@@ -70,14 +127,14 @@ export function AccountCard({
         transition: { duration: 0.18, ease: EASE_OUT_STRONG },
       };
 
-  function openConfirm() {
+  function openConfirm(kind: Confirm) {
     focusOnMount.current = "cancel";
-    setConfirming(true);
+    setConfirming(kind);
   }
 
   function closeConfirm() {
-    focusOnMount.current = "remove";
-    setConfirming(false);
+    focusOnMount.current = confirming === "sign-out" ? "primary" : "remove";
+    setConfirming(null);
     setDeleteFolder(false);
   }
 
@@ -88,10 +145,31 @@ export function AccountCard({
     closeConfirm();
   }
 
+  function signIn(method: SignInMethod) {
+    focusOnMount.current = "cancel";
+    setOtherWays(false);
+    onSignIn(method);
+  }
+
+  function cancelSignIn() {
+    onSignInCancel();
+  }
+
   const meta = [view.plan, view.org].filter(Boolean).join(" · ");
+  const shownError = error ?? view.auth.error;
+  const area = progress ? "sign-in" : (confirming ?? "actions");
+  const areaMotion = {
+    initial: fade.initial,
+    animate: { opacity: 1, y: 0 },
+    exit: reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0 },
+    transition: reduced ? fade.transition : { duration: 0.15, ease: EASE_OUT_STRONG },
+  };
+  const signOut = signOutCopy(view.name);
+  const showFlip = flip && view.status.cue === "go";
 
   return (
     <article
+      ref={cardRef}
       aria-labelledby={`${uid}-name`}
       data-testid={`account-card-${view.id}`}
       data-default={view.isDefault || undefined}
@@ -106,6 +184,22 @@ export function AccountCard({
         view.enabled ? "bg-surface shadow-1" : "bg-transparent shadow-none"
       } ${view.isDefault ? "border-line" : "border-line-soft"}`}
     >
+      {/* Just signed in: one soft ring in the go colour that fades out (opacity only; none with reduced motion). */}
+      <AnimatePresence>
+        {showFlip && !reduced && (
+          <motion.span
+            key="flip"
+            aria-hidden
+            data-testid="account-flip"
+            initial={{ opacity: 0.85 }}
+            animate={{ opacity: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.6, ease: EASE_OUT_STRONG }}
+            className="pointer-events-none absolute -inset-px rounded-lg border-2 border-cue-go"
+          />
+        )}
+      </AnimatePresence>
+
       <div className="flex items-start gap-3">
         <CueLight state={view.status.cue} decorative className="mt-[5px]" />
         <div className="min-w-0 flex-1">
@@ -126,8 +220,14 @@ export function AccountCard({
             )}
           </div>
           <p className="m-0 mt-1 flex flex-wrap items-baseline gap-x-1.5 text-ui-sm text-muted">
-            <span
+            {/* A new label after a sign-in turns in like a flip-board tile; every other change just swaps. */}
+            <motion.span
+              key={view.status.label}
               data-testid="account-status"
+              initial={showFlip && !reduced ? { opacity: 0, rotateX: -70 } : false}
+              animate={{ opacity: 1, rotateX: 0 }}
+              transition={{ duration: 0.3, ease: EASE_OUT_STRONG }}
+              style={{ transformPerspective: 240, display: "inline-block" }}
               className={
                 view.status.cue === "error"
                   ? "font-medium text-danger"
@@ -137,7 +237,7 @@ export function AccountCard({
               }
             >
               {view.status.label}
-            </span>
+            </motion.span>
             {meta && (
               <>
                 <span aria-hidden>·</span>
@@ -177,6 +277,8 @@ export function AccountCard({
           name={view.name}
           checked={view.enabled}
           busy={busy === "toggle"}
+          blocked={view.toggleBlocked}
+          reasonId={`${uid}-toggle-blocked`}
           onChange={onToggle}
         />
       </div>
@@ -208,29 +310,34 @@ export function AccountCard({
         </dd>
       </dl>
 
-      {error && (
+      {shownError && (
         <p
           role="alert"
+          id={`${uid}-error`}
           data-testid="account-error"
           className="m-0 mt-3 pl-[21px] text-ui-sm text-danger"
         >
-          {error}
+          {shownError}
         </p>
       )}
 
       <div className="mt-3 border-line-soft border-t pt-3">
         <AnimatePresence mode="wait" initial={false}>
-          {confirming ? (
+          {area === "sign-in" && progress && (
+            <motion.div key="sign-in" ref={takeFocus} {...areaMotion}>
+              <SignInPanel name={view.name} progress={progress} onCancel={cancelSignIn} />
+            </motion.div>
+          )}
+
+          {area === "remove" && (
             <motion.div
-              key="confirm"
+              key="remove"
+              ref={takeFocus}
               role="group"
               aria-labelledby={`${uid}-confirm`}
               data-testid="account-remove-confirm"
               onKeyDown={onConfirmKey}
-              initial={fade.initial}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0 }}
-              transition={reduced ? fade.transition : { duration: 0.15, ease: EASE_OUT_STRONG }}
+              {...areaMotion}
               className="rounded-md border border-line-soft bg-board px-4 py-3"
             >
               <p id={`${uid}-confirm`} className="m-0 text-ui font-medium text-text">
@@ -251,7 +358,7 @@ export function AccountCard({
                 </label>
               )}
               <div className="mt-3 flex flex-wrap justify-end gap-2">
-                <Button ref={cancelRef} size="sm" variant="ghost" onClick={closeConfirm}>
+                <Button size="sm" variant="ghost" data-autofocus="cancel" onClick={closeConfirm}>
                   Cancel
                 </Button>
                 <Button
@@ -265,54 +372,124 @@ export function AccountCard({
                 </Button>
               </div>
             </motion.div>
-          ) : (
+          )}
+
+          {area === "sign-out" && (
+            <motion.div
+              key="sign-out"
+              ref={takeFocus}
+              role="group"
+              aria-labelledby={`${uid}-sign-out`}
+              aria-describedby={`${uid}-sign-out-copy`}
+              data-testid="account-sign-out-confirm"
+              onKeyDown={onConfirmKey}
+              {...areaMotion}
+              className="rounded-md border border-line-soft bg-board px-4 py-3"
+            >
+              <p id={`${uid}-sign-out`} className="m-0 text-ui font-medium text-text">
+                {signOut.title}
+              </p>
+              <p id={`${uid}-sign-out-copy`} className="m-0 mt-1 text-ui-sm text-muted">
+                {signOut.body}
+              </p>
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <Button size="sm" variant="ghost" data-autofocus="cancel" onClick={closeConfirm}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  loading={busy === "sign-out"}
+                  loadingLabel="Signing out…"
+                  onClick={onSignOut}
+                >
+                  Sign out
+                </Button>
+              </div>
+            </motion.div>
+          )}
+
+          {area === "actions" && (
             <motion.div
               key="actions"
+              ref={takeFocus}
               initial={reduced ? false : { opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: reduced ? 0 : 0.15 } }}
               transition={{ duration: reduced ? 0 : 0.18, ease: EASE_OUT_STRONG }}
-              className="flex flex-wrap items-center justify-between gap-2"
             >
-              {/* Sign in / Sign out and Edit land here (next work orders). */}
-              <div data-slot="account-primary" className="flex min-h-7 items-center gap-2" />
-              <div className="flex flex-wrap items-center justify-end gap-1">
-                {view.canSetDefault && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div data-slot="account-primary" className="flex min-h-7 items-center gap-2">
+                  <PrimaryAction
+                    uid={uid}
+                    view={view}
+                    otherWays={otherWays}
+                    onOtherWays={() => setOtherWays((open) => !open)}
+                    onSignIn={signIn}
+                    onSignOut={() => openConfirm("sign-out")}
+                    saving={busy === "toggle"}
+                    describedBy={shownError ? `${uid}-error` : undefined}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-1">
+                  {view.canSetDefault && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      loading={busy === "default"}
+                      loadingLabel="Saving…"
+                      onClick={onSetDefault}
+                    >
+                      Set as default
+                    </Button>
+                  )}
+                  {view.enabled && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-autofocus="refresh"
+                      aria-label={`Refresh ${view.name}`}
+                      loading={view.checking}
+                      loadingLabel="Checking…"
+                      onClick={onRefresh}
+                      leadingIcon={<RefreshIcon />}
+                    >
+                      Refresh
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="ghost"
-                    loading={busy === "default"}
-                    loadingLabel="Saving…"
-                    onClick={onSetDefault}
+                    data-autofocus="remove"
+                    aria-label={`Remove ${view.name}`}
+                    disabled={busy !== undefined}
+                    onClick={() => openConfirm("remove")}
+                    className="hover:bg-danger/10 hover:text-danger"
                   >
-                    Set as default
+                    Remove
                   </Button>
-                )}
-                {view.enabled && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Refresh ${view.name}`}
-                    loading={view.checking}
-                    loadingLabel="Checking…"
-                    onClick={onRefresh}
-                    leadingIcon={<RefreshIcon />}
-                  >
-                    Refresh
-                  </Button>
-                )}
-                <Button
-                  ref={removeRef}
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`Remove ${view.name}`}
-                  disabled={busy !== undefined}
-                  onClick={openConfirm}
-                  className="hover:bg-danger/10 hover:text-danger"
-                >
-                  Remove
-                </Button>
+                </div>
               </div>
+              {otherWays && canSignIn(view) && busy !== "toggle" && (
+                <motion.div
+                  id={`${uid}-other-ways`}
+                  role="group"
+                  aria-label="Other ways to sign in"
+                  data-testid="account-other-ways"
+                  initial={reduced ? false : { opacity: 0, y: -3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: reduced ? 0 : 0.18, ease: EASE_OUT_STRONG }}
+                  className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5"
+                >
+                  <span className="text-ui-sm text-muted">Or sign in with</span>
+                  <Button size="sm" variant="secondary" onClick={() => signIn("console")}>
+                    {SIGN_IN_METHODS.console}
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => signIn("sso")}>
+                    {SIGN_IN_METHODS.sso}
+                  </Button>
+                </motion.div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -321,45 +498,171 @@ export function AccountCard({
   );
 }
 
-/** On/off switch. The thumb moves on transform only (quick); reduced motion snaps it. */
+function canSignIn(view: AccountCardView): boolean {
+  const { action, blocked } = view.auth;
+  return (action === "sign-in" || action === "retry") && !blocked;
+}
+
+/** The card's main sign-in control: Sign in (+ Other ways), Try again, Sign out, or a blocked Sign in with why. */
+function PrimaryAction({
+  uid,
+  view,
+  otherWays,
+  onOtherWays,
+  onSignIn,
+  onSignOut,
+  saving,
+  describedBy,
+}: {
+  uid: string;
+  view: AccountCardView;
+  otherWays: boolean;
+  onOtherWays: () => void;
+  onSignIn: (method: SignInMethod) => void;
+  onSignOut: () => void;
+  /** The on/off switch is saving: no sign-in may start until it lands. */
+  saving: boolean;
+  describedBy: string | undefined;
+}) {
+  const { action, blocked, method } = view.auth;
+  if (action === "sign-out") {
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        data-autofocus="primary"
+        aria-label={`Sign out of ${view.name}`}
+        onClick={onSignOut}
+      >
+        Sign out
+      </Button>
+    );
+  }
+  if (action === undefined) return null;
+  if (blocked) {
+    return (
+      <>
+        <Button size="sm" variant="secondary" disabled aria-describedby={`${uid}-blocked`}>
+          Sign in
+        </Button>
+        <span
+          id={`${uid}-blocked`}
+          data-testid="account-sign-in-blocked"
+          className="text-ui-sm text-muted"
+        >
+          {blocked}
+        </span>
+      </>
+    );
+  }
+  const retry = action === "retry";
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="primary"
+        data-autofocus="primary"
+        aria-label={retry ? undefined : `Sign in to ${view.name}`}
+        aria-describedby={retry ? describedBy : undefined}
+        disabled={saving}
+        onClick={() => onSignIn(retry ? (method ?? "claudeai") : "claudeai")}
+      >
+        {retry ? "Try again" : "Sign in"}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-expanded={otherWays}
+        aria-controls={otherWays ? `${uid}-other-ways` : undefined}
+        disabled={saving}
+        onClick={onOtherWays}
+        trailingIcon={<ChevronIcon open={otherWays} />}
+      >
+        Other ways
+      </Button>
+    </>
+  );
+}
+
+/**
+ * On/off switch. The thumb moves on transform only (quick); reduced motion snaps it. `blocked` disables it and says
+ * why under it (a running sign-in: turning the account off would leave the CLI waiting with no Cancel).
+ */
 function EnableSwitch({
   name,
   checked,
   busy,
+  blocked,
+  reasonId,
   onChange,
 }: {
   name: string;
   checked: boolean;
   busy: boolean;
+  blocked: string | undefined;
+  reasonId: string;
   onChange: (next: boolean) => void;
 }) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-2 text-ui-sm text-muted">
-      <span aria-hidden className="w-[1.75em] text-right">
-        {checked ? "On" : "Off"}
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={`Use ${name}`}
-        aria-busy={busy || undefined}
-        data-testid="account-enable"
-        onClick={() => {
-          if (!busy) onChange(!checked);
-        }}
-        className={`relative inline-flex h-[18px] w-[30px] items-center rounded-full border transition-[background-color,border-color] duration-180 ease-out-strong active:scale-[.97] aria-busy:cursor-progress ${
-          checked ? "border-accent-fill bg-accent-fill" : "border-line bg-board-well"
-        }`}
-      >
-        <span
-          aria-hidden
-          className={`absolute left-[2px] size-3 rounded-full shadow-1 transition-transform duration-180 ease-out-strong motion-reduce:transition-none [html[data-reduced-motion=true]_&]:transition-none ${
-            checked ? "translate-x-3 bg-on-accent" : "translate-x-0 bg-surface-raised"
+    <span className="inline-flex shrink-0 flex-col items-end gap-1">
+      <span className="inline-flex items-center gap-2 text-ui-sm text-muted">
+        <span aria-hidden className="w-[1.75em] text-right">
+          {checked ? "On" : "Off"}
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          aria-label={`Use ${name}`}
+          aria-busy={busy || undefined}
+          aria-describedby={blocked ? reasonId : undefined}
+          // aria-disabled, not disabled: it stays in the Tab order so keyboard users hear why (the click is guarded).
+          aria-disabled={blocked !== undefined || undefined}
+          data-testid="account-enable"
+          onClick={() => {
+            if (!busy && !blocked) onChange(!checked);
+          }}
+          className={`relative inline-flex h-[18px] w-[30px] items-center rounded-full border transition-[background-color,border-color,opacity] duration-180 ease-out-strong active:scale-[.97] aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-busy:cursor-progress ${
+            checked ? "border-accent-fill bg-accent-fill" : "border-line bg-board-well"
           }`}
-        />
-      </button>
+        >
+          <span
+            aria-hidden
+            className={`absolute left-[2px] size-3 rounded-full shadow-1 transition-transform duration-180 ease-out-strong motion-reduce:transition-none [html[data-reduced-motion=true]_&]:transition-none ${
+              checked ? "translate-x-3 bg-on-accent" : "translate-x-0 bg-surface-raised"
+            }`}
+          />
+        </button>
+      </span>
+      {blocked && (
+        <span
+          id={reasonId}
+          data-testid="account-enable-blocked"
+          className="max-w-[14rem] text-right text-micro text-muted"
+        >
+          {blocked}
+        </span>
+      )}
     </span>
+  );
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 16 16"
+      fill="none"
+      className={`size-3 transition-transform duration-180 ease-out-strong motion-reduce:transition-none [html[data-reduced-motion=true]_&]:transition-none ${open ? "rotate-180" : ""}`}
+    >
+      <path
+        d="m4 6 4 4 4-4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 

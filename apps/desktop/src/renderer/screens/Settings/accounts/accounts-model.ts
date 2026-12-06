@@ -1,4 +1,10 @@
-import type { AccountStatus, ClaudeAccount, ClaudeAccountInput } from "@ce/contracts";
+import type {
+  AccountStatus,
+  ClaudeAccount,
+  ClaudeAccountInput,
+  SignInMethod,
+  SignInProgress,
+} from "@ce/contracts";
 
 /** The cue light's states (CueLight's `CueState`; kept here so this module stays free of .tsx for Node tests). */
 type CueState = "off" | "standby" | "go" | "clear" | "error";
@@ -32,6 +38,134 @@ export interface AccountCardView {
   cliLabel: string;
   cliPath?: string;
   folder: { kind: FolderKind; label: string };
+  auth: AccountAuthView;
+  /** Why the on/off switch can't be used: a sign-in is running (turning off would strand the waiting CLI). */
+  toggleBlocked?: string;
+}
+
+/** The card's sign-in area: one action (maybe blocked, with why), or the progress of a running sign-in. */
+export interface AccountAuthView {
+  action?: "sign-in" | "retry" | "sign-out";
+  /** Why Sign in can't be used right now (shown next to the disabled button). */
+  blocked?: string;
+  /** The method of the failed attempt that Try again repeats. */
+  method?: SignInMethod;
+  /** The failed attempt, in plain words. */
+  error?: string;
+  progress?: { phase: SignInPendingPhase; url?: string };
+}
+
+/* ---------------------------------------------------------------- sign-in state machine (M10 WO10.4c) */
+
+type SignInPendingPhase = "starting" | "waiting" | "canceling";
+
+/**
+ * One account's sign-in as this screen knows it. Pending phases show the progress panel; `failed` keeps the error
+ * for Try again. Signed in and canceled leave no state. The URL lives only in `waiting` (it can carry sign-in
+ * secrets): every other phase drops it.
+ */
+export interface SignInState {
+  phase: SignInPendingPhase | "failed";
+  method?: SignInMethod;
+  url?: string;
+  error?: string;
+}
+
+const SIGN_IN_HOSTS = new Set(["claude.ai", "claude.com", "platform.claude.com"]);
+
+/** The CLI's manual sign-in link, only when it is https on a Claude or Anthropic host; anything else is dropped. */
+export function safeSignInUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) return undefined;
+  const host = parsed.hostname.toLowerCase();
+  return SIGN_IN_HOSTS.has(host) || host.endsWith(".anthropic.com") ? url : undefined;
+}
+
+export function isSignInPending(state: SignInState | undefined): boolean {
+  return state !== undefined && state.phase !== "failed";
+}
+
+/** The state for a new sign-in, or `undefined` when one is already running (one per account at a time). */
+export function beginSignIn(
+  current: SignInState | undefined,
+  method: SignInMethod,
+): SignInState | undefined {
+  return isSignInPending(current) ? undefined : { phase: "starting", method };
+}
+
+/** Cancel asked: wait for main's "canceled", without the link. Nothing pending → unchanged. */
+export function beginSignInCancel(current: SignInState | undefined): SignInState | undefined {
+  if (!current || !isSignInPending(current)) return current;
+  return { phase: "canceling", ...(current.method ? { method: current.method } : {}) };
+}
+
+export interface SignInStep {
+  next: SignInState | undefined;
+  /** Ask main for the account's status now. */
+  recheck: boolean;
+  /** The sign-in just finished: the card plays its flip once the check lands. */
+  signedIn: boolean;
+}
+
+/** Applies one progress message from main to an account's sign-in state. */
+export function applySignInProgress(
+  current: SignInState | undefined,
+  progress: SignInProgress,
+): SignInStep {
+  const method = current?.method ? { method: current.method } : {};
+  const step = (next: SignInState | undefined, recheck = false, signedIn = false) => ({
+    next,
+    recheck,
+    signedIn,
+  });
+  if (progress.state === "signed-in") return step(undefined, true, true);
+  if (progress.state === "canceled") return step(undefined);
+  if (current?.phase === "canceling") {
+    // The killed CLI exits 1, which may arrive as a failure: the user asked to stop, so it ends quietly.
+    return step(progress.state === "failed" ? undefined : current);
+  }
+  if (progress.state === "failed") {
+    return step({ phase: "failed", ...method, error: progress.error?.trim() || SIGN_IN_FAILED });
+  }
+  if (progress.state === "starting") return step({ phase: "starting", ...method });
+  const url = safeSignInUrl(progress.url);
+  return step({ phase: "waiting", ...method, ...(url ? { url } : {}) });
+}
+
+const SIGN_IN_FAILED = "Sign-in didn't finish.";
+
+export function signInCopy(
+  phase: SignInPendingPhase,
+  hasUrl: boolean,
+): { title: string; body?: string } {
+  if (phase === "starting")
+    return { title: "Starting…", body: "Opening Claude's sign-in page in your browser." };
+  if (phase === "canceling") return { title: "Canceling…" };
+  return {
+    title: "Waiting for your browser…",
+    body: hasUrl
+      ? "Finish signing in there. If no browser window opened, copy this link into one."
+      : "Finish signing in in the browser window that opened.",
+  };
+}
+
+export const SIGN_IN_METHODS: Record<SignInMethod, string> = {
+  claudeai: "Claude subscription",
+  console: "Anthropic Console",
+  sso: "Single sign-on (SSO)",
+};
+
+export function signOutCopy(name: string): { title: string; body: string } {
+  return {
+    title: `Sign out of ${name}?`,
+    body: "You'll need to sign in again to use this account.",
+  };
 }
 
 const MASK = "•••";
@@ -115,16 +249,42 @@ function cliOf(
   return { cliLabel, ...at(check.path ?? own) };
 }
 
+/** Which sign-in control the card shows, and the progress panel while a sign-in runs. */
+function authOf(
+  enabled: boolean,
+  answer: AccountStatus | undefined,
+  signIn: SignInState | undefined,
+): AccountAuthView {
+  // A running sign-in comes first, even on a turned-off account: its panel holds the only Cancel.
+  if (signIn && signIn.phase !== "failed") {
+    return { progress: { phase: signIn.phase, ...(signIn.url ? { url: signIn.url } : {}) } };
+  }
+  if (!enabled) return { action: "sign-in", blocked: "Turn this account on to sign in." };
+  // No answer yet, the CLI missing or a failed check: Refresh (and the detail line) cover those.
+  if (!answer?.installed || answer.error) return {};
+  if (answer.loggedIn) return { action: "sign-out" };
+  if (signIn?.phase === "failed") {
+    return {
+      action: "retry",
+      ...(signIn.method ? { method: signIn.method } : {}),
+      ...(signIn.error ? { error: signIn.error } : {}),
+    };
+  }
+  return { action: "sign-in" };
+}
+
 export function accountCardView(
   account: ClaudeAccount,
   check: AccountCheck,
   isDefault: boolean,
+  signIn?: SignInState,
 ): AccountCardView {
   const checking = account.enabled && (check === undefined || check === "checking");
   const answer = account.enabled && typeof check === "object" ? check : undefined;
   // Sign-in details only describe a signed-in account; a signed-out check may carry stale fields.
   const signedIn = answer?.installed && !answer.error && answer.loggedIn ? answer : undefined;
   const plan = planLabel(signedIn?.plan);
+  const auth = authOf(account.enabled, answer, signIn);
   return {
     id: account.id,
     name: account.displayName,
@@ -132,7 +292,11 @@ export function accountCardView(
     enabled: account.enabled,
     checking,
     canSetDefault: account.enabled && !isDefault,
-    status: describeAccountStatus(account.enabled, check),
+    status: auth.progress
+      ? { cue: "standby", label: "Signing in…" }
+      : describeAccountStatus(account.enabled, check),
+    auth,
+    ...(auth.progress ? { toggleBlocked: "Finish or cancel signing in first." } : {}),
     ...(plan !== undefined ? { plan } : {}),
     ...(signedIn?.orgName ? { org: signedIn.orgName } : {}),
     ...(signedIn?.email ? { email: signedIn.email, emailMasked: maskEmail(signedIn.email) } : {}),

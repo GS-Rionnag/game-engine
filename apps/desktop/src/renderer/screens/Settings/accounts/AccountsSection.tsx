@@ -1,4 +1,10 @@
-import type { AccountStatus, AccountsListResponse, ClaudeAccount } from "@ce/contracts";
+import type {
+  AccountStatus,
+  AccountsListResponse,
+  ClaudeAccount,
+  SignInMethod,
+  SignInProgress,
+} from "@ce/contracts";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/Button";
@@ -9,7 +15,12 @@ import {
   type AccountCheck,
   accountCardView,
   accountsSummary,
+  applySignInProgress,
+  beginSignIn,
+  beginSignInCancel,
+  isSignInPending,
   plainError,
+  type SignInState,
   withEnabled,
 } from "./accounts-model";
 
@@ -17,11 +28,23 @@ const EASE_OUT_STRONG = [0.23, 1, 0.32, 1] as const;
 
 type AccountsApi = Pick<
   Window["ce"]["accounts"],
-  "list" | "status" | "setDefault" | "upsert" | "remove"
+  | "list"
+  | "status"
+  | "setDefault"
+  | "upsert"
+  | "remove"
+  | "signIn"
+  | "signInCancel"
+  | "signOut"
+  | "onSignInProgress"
 >;
 
 /** A first `list` slower than this shows "Looking for Claude accounts…" (main is still seeding on first run). */
 const SLOW_LIST_MS = 300;
+/** Cancel waits for main's "canceled"; if none comes (the engine host is gone), the card lets go after this. */
+const CANCEL_GIVE_UP_MS = 5000;
+/** How long a card counts as "just signed in" after its check lands (the flip plays once, inside this). */
+const FLIP_MS = 1200;
 
 type Phase = "loading" | "slow" | "ready" | "failed";
 
@@ -45,15 +68,38 @@ export function AccountsSection({ api: given, headingId }: AccountsSectionProps)
   const [checks, setChecks] = useState<Record<string, AccountCheck>>({});
   const [busy, setBusy] = useState<Record<string, AccountBusy | undefined>>({});
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+  // Sign-ins run in main; this is what the screen knows of each. The ref mirrors the state so a second click in the
+  // same frame is refused before React re-renders (one sign-in per account at a time).
+  const [signIns, setSignIns] = useState<Record<string, SignInState | undefined>>({});
+  const signInsRef = useRef<Record<string, SignInState | undefined>>({});
+  const [flips, setFlips] = useState<Record<string, boolean | undefined>>({});
+  const flipPending = useRef(new Set<string>());
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const alive = useRef(true);
   const generation = useRef(new Map<string, number>());
   const refreshAllButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     alive.current = true;
+    const pending = timers.current;
     return () => {
       alive.current = false;
+      for (const t of pending) clearTimeout(t);
+      pending.clear();
     };
+  }, []);
+
+  const later = useCallback((ms: number, run: () => void) => {
+    const t = setTimeout(() => {
+      timers.current.delete(t);
+      if (alive.current) run();
+    }, ms);
+    timers.current.add(t);
+  }, []);
+
+  const setSignIn = useCallback((id: string, next: SignInState | undefined) => {
+    signInsRef.current = { ...signInsRef.current, [id]: next };
+    setSignIns(signInsRef.current);
   }, []);
 
   const check = useCallback(
@@ -65,6 +111,10 @@ export function AccountsSection({ api: given, headingId }: AccountsSectionProps)
         // Only the newest check of a card lands; an older answer that arrives late is dropped.
         if (!alive.current || generation.current.get(id) !== gen) return;
         setChecks((c) => ({ ...c, [id]: answer }));
+        if (flipPending.current.delete(id) && answer.loggedIn) {
+          setFlips((f) => ({ ...f, [id]: true }));
+          later(FLIP_MS, () => setFlips((f) => ({ ...f, [id]: undefined })));
+        }
       };
       api
         .status(id)
@@ -72,7 +122,23 @@ export function AccountsSection({ api: given, headingId }: AccountsSectionProps)
           settle({ installed: true, checkedAt: Date.now(), error: plainError(error) }),
         );
     },
-    [api],
+    [api, later],
+  );
+
+  // Sign-in progress from main, routed by account id. One subscription while the section is mounted. A sign-in
+  // started before Settings was last closed keeps running in main; its next message shows here again. Until that
+  // message comes, a reopened Settings knows nothing of it and the card offers "Sign in" from its re-check: that is
+  // safe, because a new sign-in for the same account supersedes (aborts) the old run in main.
+  useEffect(
+    () =>
+      api.onSignInProgress((progress: SignInProgress) => {
+        if (!alive.current) return;
+        const step = applySignInProgress(signInsRef.current[progress.id], progress);
+        setSignIn(progress.id, step.next);
+        if (step.signedIn) flipPending.current.add(progress.id);
+        if (step.recheck) check(progress.id);
+      }),
+    [api, check, setSignIn],
   );
 
   const checkAll = useCallback(
@@ -141,6 +207,8 @@ export function AccountsSection({ api: given, headingId }: AccountsSectionProps)
   }
 
   async function toggle(account: ClaudeAccount, enabled: boolean) {
+    // The card disables its switch while a sign-in runs; never turn an account off under a waiting CLI.
+    if (!enabled && isSignInPending(signInsRef.current[account.id])) return;
     const ok = await act(account.id, "toggle", async () => {
       await api.upsert(withEnabled(account, enabled));
     });
@@ -149,9 +217,50 @@ export function AccountsSection({ api: given, headingId }: AccountsSectionProps)
     if (!alive.current) return;
     if (enabled) check(account.id);
     else {
+      // Nothing of a past sign-in (an error, never a link) outlives turning the account off. Main may still run one
+      // this screen doesn't know of (Settings reopened mid-sign-in): cancel it too; with none running it's a no-op.
+      setSignIn(account.id, undefined);
+      api.signInCancel(account.id).catch(() => {});
       generation.current.set(account.id, (generation.current.get(account.id) ?? 0) + 1);
       setChecks((c) => ({ ...c, [account.id]: undefined }));
     }
+  }
+
+  function signIn(id: string, method: SignInMethod) {
+    // The card disables Sign in while the on/off switch is saving; a sign-in must not start under a turn-off.
+    if (busy[id] === "toggle") return;
+    const next = beginSignIn(signInsRef.current[id], method);
+    if (!next) return; // already running: a double click starts nothing
+    setSignIn(id, next);
+    setErrors((e) => ({ ...e, [id]: undefined }));
+    api.signIn(id, method).catch((error: unknown) => {
+      if (!alive.current) return;
+      setSignIn(id, { phase: "failed", method, error: plainError(error) });
+    });
+  }
+
+  function cancelSignIn(id: string) {
+    const current = signInsRef.current[id];
+    const next = beginSignInCancel(current);
+    if (next === current || next?.phase !== "canceling") return;
+    setSignIn(id, next);
+    const quiet = () => {
+      if (signInsRef.current[id]?.phase === "canceling") setSignIn(id, undefined);
+    };
+    api.signInCancel(id).then(
+      () => later(CANCEL_GIVE_UP_MS, quiet),
+      () => {
+        if (alive.current) quiet();
+      },
+    );
+  }
+
+  async function signOut(id: string) {
+    const ok = await act(id, "sign-out", async () => {
+      const result = await api.signOut(id);
+      if (!result.ok) throw new Error(result.error ?? "Couldn't sign out. Try again.");
+    });
+    if (ok && alive.current) check(id);
   }
 
   async function remove(id: string, deleteFolder: boolean) {
@@ -276,13 +385,18 @@ export function AccountsSection({ api: given, headingId }: AccountsSectionProps)
                         account,
                         checks[account.id],
                         account.id === list.defaultAccountId,
+                        signIns[account.id],
                       )}
                       busy={busy[account.id]}
                       error={errors[account.id]}
+                      flip={flips[account.id] === true}
                       onSetDefault={() => void setDefault(account.id)}
                       onToggle={(next) => void toggle(account, next)}
                       onRefresh={() => check(account.id)}
                       onRemove={(deleteFolder) => void remove(account.id, deleteFolder)}
+                      onSignIn={(method) => signIn(account.id, method)}
+                      onSignInCancel={() => cancelSignIn(account.id)}
+                      onSignOut={() => void signOut(account.id)}
                     />
                   </motion.li>
                 ))}
