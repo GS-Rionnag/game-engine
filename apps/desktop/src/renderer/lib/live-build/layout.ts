@@ -193,3 +193,168 @@ export function boardLabel(name: string, kind: "cast" | "object"): string {
   if (kind === "cast") s = s.replace(/\s+of\s+[A-Z][\w-]*$/, "");
   return s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 1).trimEnd()}…` : s;
 }
+
+interface Box {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+export interface LabelItem {
+  key: string;
+  /** Piece centre, in the label's own units (the board pane draws labels at a screen-constant size). */
+  x: number;
+  y: number;
+  /** Half the piece's size (a token's radius, half a furniture square). */
+  half: number;
+  text: string;
+  /** The room it stands in: labels stay inside. */
+  room?: Rect;
+  /** Other marks around the piece a label should not cover (dialogue bubble, knots), relative to its centre. */
+  marks?: Box[];
+}
+
+type LabelSide = "below" | "right" | "left" | "above";
+
+export interface PlacedLabel {
+  side: LabelSide;
+  /** Text position relative to the piece centre, and its anchor. */
+  x: number;
+  y: number;
+  anchor: "middle" | "start" | "end";
+  text: string;
+  /** The full name (a tooltip when the label had to be shortened). */
+  full: string;
+  /** Where the label sits, in absolute units. */
+  box: Box;
+}
+
+const LABEL_H = 12;
+/** A placement this clear counts as free (a graze of a mark). */
+const GOOD_ENOUGH = 12;
+const SIDES: LabelSide[] = ["below", "right", "left", "above"];
+
+function candidate(side: LabelSide, half: number, w: number) {
+  switch (side) {
+    case "below":
+      return {
+        x: 0,
+        y: half + 13,
+        anchor: "middle" as const,
+        box: { x0: -w / 2, x1: w / 2, y0: half + 3, y1: half + 3 + LABEL_H },
+      };
+    case "above":
+      return {
+        x: 0,
+        y: -(half + 6),
+        anchor: "middle" as const,
+        box: { x0: -w / 2, x1: w / 2, y0: -(half + 4 + LABEL_H), y1: -(half + 4) },
+      };
+    case "right":
+      return {
+        x: half + 5,
+        y: 3.5,
+        anchor: "start" as const,
+        box: { x0: half + 4, x1: half + 5 + w, y0: -LABEL_H / 2, y1: LABEL_H / 2 },
+      };
+    case "left":
+      return {
+        x: -(half + 5),
+        y: 3.5,
+        anchor: "end" as const,
+        box: { x0: -(half + 5 + w), x1: -(half + 4), y0: -LABEL_H / 2, y1: LABEL_H / 2 },
+      };
+  }
+}
+
+const area = (a: Box, b: Box) =>
+  Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) *
+  Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+
+/** A shorter label: the first word, marked as cut. */
+function shorten(text: string): string | null {
+  const first = text.split(/\s+/)[0] ?? text;
+  if (first !== text) return `${first.replace(/[,;:]$/, "")}…`;
+  return text.length > 8 ? `${text.slice(0, 6)}…` : null;
+}
+
+/**
+ * Board label placement: each piece's name goes below it, or to the right, left or above when that collides with a
+ * label already placed, another piece, a mark beside a piece, or its room's walls. When no side is free the name is
+ * shortened (the full name stays as its tooltip) and goes where it collides least. Greedy, in the order given.
+ */
+export function placeLabels(
+  items: readonly LabelItem[],
+  {
+    measure,
+    obstacles = [],
+  }: {
+    measure: (text: string) => number;
+    /** Other things on the plan to keep clear of (room names), in the same units. */
+    obstacles?: readonly Box[];
+  },
+): Map<string, PlacedLabel> {
+  const pieces: Box[] = items.map((p) => ({
+    x0: p.x - p.half,
+    x1: p.x + p.half,
+    y0: p.y - p.half,
+    y1: p.y + p.half,
+  }));
+  const marks: Box[] = items.flatMap((p) =>
+    (p.marks ?? []).map((m) => ({
+      x0: p.x + m.x0,
+      x1: p.x + m.x1,
+      y0: p.y + m.y0,
+      y1: p.y + m.y1,
+    })),
+  );
+  const placed: Box[] = [...obstacles];
+  const out = new Map<string, PlacedLabel>();
+  items.forEach((p, i) => {
+    const cost = (box: Box) => {
+      let c = 0;
+      for (const b of placed) c += area(box, b) * 4;
+      pieces.forEach((b, j) => {
+        if (j !== i) c += area(box, b) * 2;
+      });
+      // Marks (knots, badges, bubbles) are small and approximate: grazing one is fine.
+      for (const b of marks) c += area(box, b) * 0.25;
+      if (p.room) {
+        const inner = {
+          x0: p.room.x + 3,
+          x1: p.room.x + p.room.w - 3,
+          y0: p.room.y + 3,
+          y1: p.room.y + p.room.h - 3,
+        };
+        c += (box.x1 - box.x0) * (box.y1 - box.y0) - area(box, inner);
+      }
+      return c;
+    };
+    const texts = [p.text, shorten(p.text)].filter((t): t is string => t !== null);
+    let best: (PlacedLabel & { cost: number }) | null = null;
+    for (const text of texts) {
+      const w = measure(text);
+      for (const side of SIDES) {
+        const c = candidate(side, p.half, w);
+        const box = {
+          x0: p.x + c.box.x0,
+          x1: p.x + c.box.x1,
+          y0: p.y + c.box.y0,
+          y1: p.y + c.box.y1,
+        };
+        const k = cost(box);
+        // A shorter text must do strictly better to be chosen over the full name.
+        if (!best || k < best.cost - (text === p.text ? 0 : 0.5))
+          best = { side, x: c.x, y: c.y, anchor: c.anchor, text, full: p.text, box, cost: k };
+        if (k <= GOOD_ENOUGH) break;
+      }
+      if (best && best.cost <= GOOD_ENOUGH) break;
+    }
+    if (!best) return;
+    const { cost: _, ...label } = best;
+    placed.push(label.box);
+    out.set(p.key, label);
+  });
+  return out;
+}

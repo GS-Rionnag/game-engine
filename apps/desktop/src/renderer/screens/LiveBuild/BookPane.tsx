@@ -181,22 +181,29 @@ export const BookPane = memo(function BookPane({
   useEffect(() => {
     const root = scrollRef.current;
     if (!root || !newestTied) return;
-    const now = performance.now();
-    if (now - userScrolledAt.current < USER_SCROLL_QUIET_MS) return;
-    if (now - lastAuto.current < AUTO_SCROLL_EVERY_MS) return;
-    const el = root.querySelector<HTMLElement>(
-      `[data-quote-span="${CSS.escape(newestTied)}"][data-last="true"]`,
-    );
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const box = root.getBoundingClientRect();
-    if (r.top >= box.top + 24 && r.bottom <= box.bottom - 56) return;
-    lastAuto.current = now;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    root.scrollTo({
-      top: root.scrollTop + (r.top - box.top) - box.height / 3,
-      behavior: reduced ? "auto" : "smooth",
-    });
+    const go = () => {
+      const now = performance.now();
+      if (now - userScrolledAt.current < USER_SCROLL_QUIET_MS) return;
+      const el = root.querySelector<HTMLElement>(
+        `[data-quote-span="${CSS.escape(newestTied)}"][data-last="true"]`,
+      );
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const box = root.getBoundingClientRect();
+      if (r.top >= box.top + 24 && r.bottom <= box.bottom - 56) return;
+      lastAuto.current = now;
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      root.scrollTo({
+        top: root.scrollTop + (r.top - box.top) - box.height / 3,
+        behavior: reduced ? "auto" : "smooth",
+      });
+    };
+    // Paced steps come faster than a smooth scroll settles: the newest quote waits its turn (trailing), so a burst
+    // still ends with the last quote in view.
+    const wait = lastAuto.current + AUTO_SCROLL_EVERY_MS - performance.now();
+    if (wait <= 0) return go();
+    const t = setTimeout(go, wait);
+    return () => clearTimeout(t);
   }, [newestTied]);
 
   useEffect(() => {

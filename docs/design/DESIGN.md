@@ -270,9 +270,13 @@ the Notebook button (520 ms, ease-in-out-strong). The count ticks (180 ms). A to
 
 
 ### 4.2 Event pacing
-Events can burst (a whole stage's patches at completion). A **presentation queue** plays visual steps at least
-120 ms apart. With more than 6 queued, the spacing drops to 50 ms. With more than 20 queued, the remaining steps apply
-instantly under a single 200 ms cross-fade. State (reducer) is always current; only presentation is paced.
+Events can burst (the Builder's ~20 patches arrive within ~30 ms). A **presentation queue**
+(`lib/live-build/pacing.ts`) reveals fact picks and board pieces one at a time, ~200 ms apart (rooms → objects →
+cast → clues), each thread's draw-on overlapping the next placement. A burst is spread evenly over at most 5 s; gaps
+shrink smoothly as more events arrive. Failures and cancel are never delayed; reduced motion shows everything at once.
+After the build completes, Play auto-reveals ~1.2 s after the queue drains. State (reducer) is always current; only
+presentation is paced. Threads at rest: only drawing, the 3 most recent and hovered/focused threads show a path;
+settled ones rest as quiet knots behind a "Show all threads" toggle.
 
 ### 4.3 Reduced motion (`prefers-reduced-motion: reduce`)
 - Cards turn instantly (no rotate). Lifts and the hand cursor are not rendered. The working card shows its state

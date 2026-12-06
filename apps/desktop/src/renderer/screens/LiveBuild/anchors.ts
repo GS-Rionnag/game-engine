@@ -28,8 +28,10 @@ export interface ThreadAnchors {
   subscribe(listener: () => void): () => void;
   /** The quote or board element the user points at or focuses (its threads light up, the rest drop back). */
   hover(): ThreadHover;
-  /** Fires when the hover changes (no geometry moves). Returns unsubscribe. */
+  /** Fires when the hover or "show all threads" changes (no geometry moves). Returns unsubscribe. */
   subscribeHover(listener: () => void): () => void;
+  /** Every thread keeps its path (the "Show all threads" toggle), not only the newest and the pointed-at. */
+  showAll(): boolean;
 }
 
 /** The mutable side the panes write to. */
@@ -43,6 +45,7 @@ export class AnchorRegistry implements ThreadAnchors {
   private queued = false;
   private hovered: ThreadHover = null;
   private hoverListeners = new Set<() => void>();
+  private all = false;
 
   threads = () => this.threadList;
   quoteRect = (factId: string) => this.quotes.get(factId)?.getAnchorRect(factId) ?? null;
@@ -66,6 +69,13 @@ export class AnchorRegistry implements ThreadAnchors {
   setHover(next: ThreadHover) {
     if (JSON.stringify(next) === JSON.stringify(this.hovered)) return;
     this.hovered = next;
+    for (const l of this.hoverListeners) l();
+  }
+
+  showAll = () => this.all;
+  setShowAll(on: boolean) {
+    if (on === this.all) return;
+    this.all = on;
     for (const l of this.hoverListeners) l();
   }
 

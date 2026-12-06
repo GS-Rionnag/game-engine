@@ -18,8 +18,10 @@ export interface Box {
 }
 
 export const THREAD = {
-  /** Paths drawn at once at most; older threads collapse to their knots (DESIGN.md 4.4). */
+  /** With "Show all threads": paths drawn at once at most; older threads collapse to their knots (DESIGN.md 4.4). */
   cap: 40,
+  /** At rest only the newest few fresh threads keep a path (plus any still drawing and the pointed-at ones). */
+  maxFresh: 3,
   /** Threads drawing at the same time at most; the rest fade in. */
   maxDrawing: 3,
   /** A patch citing several facts draws one thread per fact, this far apart. */
@@ -123,7 +125,7 @@ export type ThreadHover = { factId: string } | { elementKey: string } | null;
 export interface ThreadLook {
   /** Draw the path (else only the knot shows). */
   path: boolean;
-  /** Full opacity for a while after landing. */
+  /** Full opacity (and its numeral) for a while after landing, while among the newest few. */
   fresh: boolean;
   /** The one path with a glow (dark mode): the newest fresh thread. */
   glow: boolean;
@@ -132,24 +134,43 @@ export interface ThreadLook {
 }
 
 /**
- * How each thread shows (DESIGN.md 4.4): the newest `cap` by tie order keep a path and older ones collapse to knots;
- * one glow at most; hovering a quote or an element lights its threads only (and brings collapsed ones back).
+ * How each thread shows (DESIGN.md 4.4, 5 "Thread overlay"). The board stays calm: a thread keeps its path while it
+ * draws, while it is one of the newest `maxFresh` fresh threads, or while the user points at its quote or element;
+ * every other thread settles to its knot. "Show all threads" brings back the newest `cap` paths at the settled
+ * opacity. One glow at most, on the newest fresh thread.
  */
 export function threadLooks(
   threads: readonly ThreadSpec[],
-  { hover, fresh }: { hover: ThreadHover; fresh: ReadonlySet<string> },
+  {
+    hover,
+    fresh,
+    drawing,
+    showAll,
+  }: {
+    hover: ThreadHover;
+    fresh: ReadonlySet<string>;
+    drawing: ReadonlySet<string>;
+    showAll: boolean;
+  },
 ): Map<string, ThreadLook> {
   const byAge = threads.map((t, i) => ({ t, i })).sort((a, b) => b.t.seq - a.t.seq || b.i - a.i);
-  const newest = new Set(byAge.slice(0, THREAD.cap).map(({ t }) => t.id));
+  const newest = new Set(showAll ? byAge.slice(0, THREAD.cap).map(({ t }) => t.id) : []);
+  const recent = new Set(
+    byAge
+      .filter(({ t }) => fresh.has(t.id))
+      .slice(0, THREAD.maxFresh)
+      .map(({ t }) => t.id),
+  );
   const glow = byAge.find(({ t }) => fresh.has(t.id))?.t.id;
   const out = new Map<string, ThreadLook>();
   for (const t of threads) {
     const hot =
       hover !== null &&
       ("factId" in hover ? t.factId === hover.factId : t.elementKey === hover.elementKey);
+    const lit = recent.has(t.id) || (drawing.has(t.id) && fresh.has(t.id));
     out.set(t.id, {
-      path: newest.has(t.id) || hot,
-      fresh: fresh.has(t.id),
+      path: lit || drawing.has(t.id) || hot || newest.has(t.id),
+      fresh: lit,
       glow: t.id === glow,
       hot,
     });
@@ -159,7 +180,7 @@ export function threadLooks(
 
 /**
  * Which new threads draw on and which fade in: at most `maxDrawing` draw at once (counting ones still drawing),
- * overlapped `stagger` ms apart; `delay: null` means fade in. `instant` (reduced motion, a burst applied at once)
+ * overlapped `stagger` ms apart; `delay: null` means fade in, settled (knot only). `instant` (reduced motion, a burst applied at once)
  * fades all of them; a burst larger than `maxDrawing` lands settled except its newest thread, so it doesn't flare.
  * Returns the updated end times of draws in flight.
  */
@@ -183,7 +204,8 @@ export function planDraws(
   }
   let drawn = 0;
   const plans = items.map(({ id, duration }) => {
-    if (ends.length >= THREAD.maxDrawing) return { id, delay: null, fresh: true };
+    // Past the draws at once it lands settled (its knot fades in): the board shows a few strong threads, not many.
+    if (ends.length >= THREAD.maxDrawing) return { id, delay: null, fresh: false };
     const delay = drawn * THREAD.stagger;
     drawn++;
     ends.push(now + delay + duration);

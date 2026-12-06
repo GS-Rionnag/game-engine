@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMotionReduced } from "../../components/Toast/use-motion-reduced";
 import type { BuildState } from "../../lib/build-state";
 import type { BookSource } from "./book-source";
@@ -113,6 +113,18 @@ export function BuildReveal({ build, book, playRef, onDone }: BuildRevealProps) 
     onDone();
   }, [onDone, reduced, playRef]);
 
+  // The Live Build fits the window like the building screen did: the play view preloading underneath is taller, and
+  // must not give the page a scrollbar (or let the threads run off the bottom) while the board settles.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const prev = root.style.overflow;
+    root.style.overflow = "hidden";
+    window.scrollTo(0, 0);
+    return () => {
+      root.style.overflow = prev;
+    };
+  }, []);
+
   useEffect(() => {
     if (!settled) return;
     const t = setTimeout(() => void reveal(), AUTO_PLAY_MS);
@@ -120,7 +132,7 @@ export function BuildReveal({ build, book, playRef, onDone }: BuildRevealProps) 
   }, [settled, reveal]);
 
   return (
-    <div className="absolute inset-0 z-20">
+    <div className="absolute inset-x-0 top-0 z-20 h-[calc(100vh-52px)]">
       <LiveBuild
         build={build}
         book={book}

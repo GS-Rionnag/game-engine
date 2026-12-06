@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TAMSIN_CREW } from "../../components/CrewCard";
 import { useMotionReduced } from "../../components/Toast/use-motion-reduced";
 import {
@@ -7,8 +7,11 @@ import {
   boardLabel,
   castInitials,
   fitViewBox,
+  type LabelItem,
   layoutBoard,
+  type PlacedLabel,
   type Point,
+  placeLabels,
 } from "../../lib/live-build/layout";
 import type { FocusNote } from "../../lib/live-build/model";
 import type { ElementView, LiveView } from "../../lib/live-build/view";
@@ -28,6 +31,41 @@ interface BoardPaneProps {
   activated: { key: string; at: number } | null;
   /** In place of the board (failure surface). */
   replacement?: ReactNode;
+  /** A burst is landing at once: pieces that appear now cross-fade instead of popping (DESIGN.md 4.2). */
+  flushing?: boolean;
+  /** "Show all threads": every thread keeps its path, not only the newest and the pointed-at. */
+  showAllThreads?: boolean;
+  onShowAllThreads?: (on: boolean) => void;
+}
+
+/**
+ * How a piece enters, decided once when it first renders and never changed after: changing an element's animation
+ * restarts it. `still`: it was on the board when the screen mounted (the reveal remounts the screen at completion).
+ * `xfade`: it landed in a burst applied at once. `play`: its own entrance.
+ */
+type Motion = "still" | "xfade" | "play";
+
+/** Board labels are 9.5 px Schibsted Grotesk 500; measured once per string. */
+function useLabelMeasure(): (text: string) => number {
+  return useMemo(() => {
+    const cache = new Map<string, number>();
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = document.createElement("canvas").getContext("2d");
+      const family = getComputedStyle(document.documentElement).getPropertyValue("--font-ui");
+      if (ctx) ctx.font = `500 9.5px ${family.trim() || "sans-serif"}`;
+    } catch {
+      ctx = null;
+    }
+    return (text: string) => {
+      let w = cache.get(text);
+      if (w === undefined) {
+        w = ctx ? ctx.measureText(text).width : text.length * 5.3;
+        cache.set(text, w);
+      }
+      return w;
+    };
+  }, []);
 }
 
 const label = (e: ElementView, names: WorldNames) => e.name ?? nameOf(names, e.id);
@@ -53,12 +91,14 @@ function Room({
   layout,
   names,
   k,
+  motion,
 }: {
   e: ElementView;
   layout: BoardLayout;
   names: WorldNames;
   /** Screen-constant size factor (1 / plan scale, clamped). */
   k: number;
+  motion: Motion;
 }) {
   const r = layout.rooms.get(e.key);
   if (!r) return null;
@@ -70,6 +110,7 @@ function Room({
     "data-anchor-x": anchor ? anchor.x * T : undefined,
     "data-anchor-y": anchor ? anchor.y * T : undefined,
     "data-kind": "room",
+    "data-motion": motion,
   };
   if (e.phase === "draft")
     return (
@@ -115,10 +156,10 @@ function Room({
   );
 }
 
-function IssueMarks({ e }: { e: ElementView }) {
+function IssueMarks({ e, motion }: { e: ElementView; motion: (id: string) => Motion }) {
   if (e.issue)
     return (
-      <g data-issue={e.issue.id}>
+      <g data-issue={e.issue.id} data-motion={motion(`issue:${e.key}:${e.issue.id}`)}>
         <circle r={20} className="lb-issue-ring lb-fade" />
         <g transform="translate(13 -13)" className="lb-pop">
           <circle r={6.5} fill="var(--ce-warning)" />
@@ -133,32 +174,53 @@ function IssueMarks({ e }: { e: ElementView }) {
     );
   if (e.resolved)
     return (
-      <g transform="translate(13 -13)" className="lb-pop" data-resolved>
-        <circle r={6.5} fill="var(--ce-success)" />
-        <path
-          d="M-2.6 0.2 -0.8 2 2.8 -1.8"
-          fill="none"
-          stroke="var(--ce-surface)"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-        />
+      <g data-motion={motion(`resolved:${e.key}`)}>
+        <g transform="translate(13 -13)" className="lb-pop" data-resolved>
+          <circle r={6.5} fill="var(--ce-success)" />
+          <path
+            d="M-2.6 0.2 -0.8 2 2.8 -1.8"
+            fill="none"
+            stroke="var(--ce-surface)"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+          />
+        </g>
       </g>
     );
   return null;
 }
 
+/** A piece's name, where label placement put it; the full name is its tooltip when it had to be shortened. */
+function PieceLabel({ l, className }: { l: PlacedLabel | undefined; className: string }) {
+  if (!l) return null;
+  return (
+    <text
+      x={l.x}
+      y={l.y}
+      className={className}
+      data-label-side={l.side}
+      style={{ textAnchor: l.anchor }}
+    >
+      {l.text !== l.full ? <title>{l.full}</title> : null}
+      {l.text}
+    </text>
+  );
+}
+
 function Piece({
   e,
   p,
-  names,
   initials,
   k,
+  labelAt,
+  motion,
 }: {
   e: ElementView;
   p: Point;
-  names: WorldNames;
   initials: string;
   k: number;
+  labelAt: PlacedLabel | undefined;
+  motion: (id: string) => Motion;
 }) {
   const common = {
     "data-board-anchor": e.key,
@@ -166,10 +228,10 @@ function Piece({
     "data-anchor-y": p.y * T,
     "data-kind": e.kind,
     "data-phase": e.phase,
+    "data-motion": motion(`${e.key}:${e.phase}`),
     transform: `translate(${p.x * T} ${p.y * T}) scale(${k})`,
   };
   const draft = e.phase === "draft";
-  const name = boardLabel(label(e, names), e.kind === "cast" ? "cast" : "object");
   switch (e.kind) {
     case "object":
       return (
@@ -177,9 +239,7 @@ function Piece({
           {draft ? (
             <g className="lb-fade">
               <rect x={-10} y={-10} width={20} height={20} rx={5} className="lb-pencil" />
-              <text y={23} className="lb-pencil-label">
-                {name}
-              </text>
+              <PieceLabel l={labelAt} className="lb-pencil-label" />
             </g>
           ) : (
             <g className="lb-pop">
@@ -193,12 +253,10 @@ function Piece({
                 filter="url(#lb-shadow)"
               />
               <path d="M0 -4.5 L3.4 0 L0 4.5 L-3.4 0Z" className="lb-furn-mark" />
-              <text y={23} className="lb-label">
-                {name}
-              </text>
+              <PieceLabel l={labelAt} className="lb-label" />
             </g>
           )}
-          <IssueMarks e={e} />
+          <IssueMarks e={e} motion={motion} />
         </g>
       );
     case "cast":
@@ -214,9 +272,7 @@ function Piece({
               >
                 {initials}
               </text>
-              <text y={28} className="lb-pencil-label">
-                {name}
-              </text>
+              <PieceLabel l={labelAt} className="lb-pencil-label" />
             </g>
           ) : (
             <g className="lb-pop">
@@ -229,12 +285,10 @@ function Piece({
               <text y={5} className="lb-initials" data-player={e.role === "player"}>
                 {initials}
               </text>
-              <text y={28} className="lb-label">
-                {name}
-              </text>
+              <PieceLabel l={labelAt} className="lb-label" />
             </g>
           )}
-          <IssueMarks e={e} />
+          <IssueMarks e={e} motion={motion} />
         </g>
       );
     case "clue":
@@ -376,14 +430,81 @@ function Hand({ stage, at }: { stage: "designer" | "writer" | "builder"; at: Poi
   );
 }
 
+/** Each piece's label, placed clear of its neighbours (cast first: names matter most), in label units. */
+function boardLabels(
+  elements: readonly ElementView[],
+  layout: BoardLayout,
+  names: WorldNames,
+  k: number,
+  measure: (text: string) => number,
+): Map<string, PlacedLabel> {
+  const u = T / k;
+  const roomOf = new Map(
+    elements.filter((e) => e.kind === "room").map((e) => [e.placeId ?? e.id, e.key]),
+  );
+  const talkers = new Set(elements.filter((e) => e.kind === "dialogue").map((e) => e.hostKey));
+  const obstacles = elements.flatMap((e) => {
+    const r = e.kind === "room" ? layout.rooms.get(e.key) : undefined;
+    if (!r) return [];
+    // The room's name, top-left inside its wall.
+    const x0 = r.x * u + 10;
+    const y0 = r.y * u + 8;
+    return [{ x0, x1: x0 + measure(label(e, names)) * 1.12, y0, y1: y0 + 13 }];
+  });
+  const items: LabelItem[] = [];
+  for (const kind of ["cast", "object"] as const)
+    for (const e of elements) {
+      if (e.kind !== kind) continue;
+      const p = layout.points.get(e.key);
+      if (!p) continue;
+      const roomKey = e.placeId ? roomOf.get(e.placeId) : undefined;
+      const r = roomKey ? layout.rooms.get(roomKey) : undefined;
+      items.push({
+        key: e.key,
+        x: p.x * u,
+        y: p.y * u,
+        half: kind === "cast" ? 14 : 10,
+        text: boardLabel(label(e, names), kind),
+        room: r && { x: r.x * u, y: r.y * u, w: r.w * u, h: r.h * u },
+        marks: [
+          // Knots sit up-left of a piece, the issue badge up-right, a speaker's bubble above-left.
+          { x0: -20, x1: -4, y0: -20, y1: -4 },
+          { x0: 6, x1: 20, y0: -20, y1: -6 },
+          ...(talkers.has(e.key) ? [{ x0: -24, x1: -7, y0: -26, y1: -11 }] : []),
+        ],
+      });
+    }
+  return placeLabels(items, { measure, obstacles });
+}
+
 export const BoardPane = memo(function BoardPane({
   view,
   names,
   handStage,
   activated,
   replacement,
+  flushing = false,
+  showAllThreads = false,
+  onShowAllThreads,
 }: BoardPaneProps) {
   const reduced = useMotionReduced();
+  const measure = useLabelMeasure();
+  const motions = useRef(new Map<string, Motion>());
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+  }, []);
+  const motionOf = (id: string): Motion => {
+    let m = motions.current.get(id);
+    if (!m) {
+      m = !mounted.current ? "still" : flushing ? "xfade" : "play";
+      motions.current.set(id, m);
+    }
+    return m;
+  };
+  // Decide every visible thing's entrance now, even before the plan can draw (the pane may not be measured yet).
+  for (const e of view.elements) motionOf(`${e.key}:${e.phase}`);
+  for (const c of view.checks) motionOf(`check:${c.seq}`);
   const registry = useAnchorRegistry();
   const paneRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -446,6 +567,7 @@ export const BoardPane = memo(function BoardPane({
     castInitials(cast.map((e) => label(e, names))).map((ini, i) => [cast[i]?.key ?? "", ini]),
   );
   const visible = new Set(view.elements.map((e) => e.key));
+  const labels = boardLabels(view.elements, layout, names, k, measure);
   const order = { room: 0, object: 1, clue: 2, cast: 3, dialogue: 4 } as const;
   const pieces = view.elements
     .filter((e) => e.kind !== "room")
@@ -497,17 +619,28 @@ export const BoardPane = memo(function BoardPane({
             >
               <Lattice />
               <g transform={`translate(${fit.ox} ${fit.oy}) scale(${fit.scale})`}>
-                {layout.corridors.map(([a, b]) => (
-                  <path
-                    key={`${a.x},${a.y}-${b.x},${b.y}`}
-                    className="lb-corridor lb-fade"
-                    d={`M${a.x * T} ${a.y * T} L${b.x * T} ${b.y * T}`}
-                  />
-                ))}
+                {layout.corridors.map(([a, b]) => {
+                  const id = `${a.x},${a.y}-${b.x},${b.y}`;
+                  return (
+                    <path
+                      key={id}
+                      data-motion={motionOf(`corridor:${id}`)}
+                      className="lb-corridor lb-fade"
+                      d={`M${a.x * T} ${a.y * T} L${b.x * T} ${b.y * T}`}
+                    />
+                  );
+                })}
                 {view.elements
                   .filter((e) => e.kind === "room")
                   .map((e) => (
-                    <Room key={`${e.key}:${e.phase}`} e={e} layout={layout} names={names} k={k} />
+                    <Room
+                      key={`${e.key}:${e.phase}`}
+                      e={e}
+                      layout={layout}
+                      names={names}
+                      k={k}
+                      motion={motionOf(`${e.key}:${e.phase}`)}
+                    />
                   ))}
                 {pieces.map((e) => {
                   const p = layout.points.get(e.key);
@@ -516,9 +649,10 @@ export const BoardPane = memo(function BoardPane({
                       key={`${e.key}:${e.phase}`}
                       e={e}
                       p={p}
-                      names={names}
                       initials={initials.get(e.key) ?? (e.kind === "cast" ? "?" : "")}
                       k={k}
+                      labelAt={labels.get(e.key)}
+                      motion={motionOf}
                     />
                   ) : null;
                 })}
@@ -603,6 +737,7 @@ export const BoardPane = memo(function BoardPane({
                 <li
                   key={c.seq}
                   title={c.details}
+                  data-motion={motionOf(`check:${c.seq}`)}
                   className="lb-pop flex items-center gap-1.5 text-ui-sm font-medium text-text"
                 >
                   <span
@@ -626,6 +761,29 @@ export const BoardPane = memo(function BoardPane({
                 </li>
               ))}
             </ul>
+          ) : null}
+
+          {view.elements.some((e) => e.phase === "placed" && e.restsOn.length > 0) &&
+          onShowAllThreads ? (
+            <button
+              type="button"
+              data-testid="show-all-threads"
+              aria-pressed={showAllThreads}
+              onClick={() => onShowAllThreads(!showAllThreads)}
+              className="lb-glass absolute top-3 right-3.5 z-[5] flex items-center gap-2 rounded-[8px] border border-line-soft bg-(--ce-glass) px-2.5 py-[6px] text-ui-sm font-medium text-muted backdrop-blur-[8px] transition-[color,transform] duration-180 ease-(--ease-out-strong) hover:text-text active:scale-[.97] aria-pressed:text-text"
+            >
+              <svg aria-hidden viewBox="0 0 16 10" className="h-2.5 w-4 overflow-visible">
+                <path
+                  d="M1 8C5 8 7 2 15 2"
+                  fill="none"
+                  strokeWidth={1.3}
+                  strokeLinecap="round"
+                  className={`stroke-thread transition-opacity duration-180 ${showAllThreads ? "" : "opacity-45"}`}
+                />
+                <circle cx={15} cy={2} r={2} className="fill-thread" />
+              </svg>
+              Show all threads
+            </button>
           ) : null}
 
           {anyPlaced || view.elements.length > 0 ? (

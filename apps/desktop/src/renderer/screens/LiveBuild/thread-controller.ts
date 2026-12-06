@@ -19,6 +19,8 @@ import type { AnchorRegistry } from "./anchors";
 
 /** The knot lands over the stroke's last 120 ms and runs 450 ms: the draw is busy this long after the stroke. */
 const KNOT_TAIL_MS = 330;
+/** Cause, then effect: the piece starts its pop, then its thread sets off from the book (DESIGN.md 4.1). */
+const LEAD_MS = 70;
 /** A new thread whose quote has not rendered yet shows its knot alone after this long. */
 const QUOTE_WAIT_MS = 900;
 
@@ -26,8 +28,12 @@ interface Known {
   /** pending: waiting for both ends to exist · shown: drawn (or fading) in · settled: was there from the start. */
   phase: "pending" | "shown" | "settled";
   since: number;
-  /** End of its draw (or fade) animation; motion attributes come off after it. */
+  /** End of its draw (or fade) animation, knot included; motion attributes come off after it. */
   motionEnd: number;
+  /** End of the stroke itself: past it the thread no longer counts as drawing (the knot may still be landing). */
+  strokeEnd: number;
+  /** It draws on (rather than fading in): its path shows until the knot has landed. */
+  draws: boolean;
   freshUntil: number;
 }
 
@@ -54,6 +60,8 @@ export class ThreadController {
   private parts = new Map<string, Parts>();
   private known = new Map<string, Known>();
   private activeEnds: number[] = [];
+  /** Threads whose quote is scrolled out of view: the edge they attach to (from the last measure). */
+  private edgeOf = new Map<string, { edge: "top" | "bottom"; x: number; y: number }>();
   private mounted = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** New threads fade in instead of drawing (reduced motion, or a burst landing at once). */
@@ -86,6 +94,8 @@ export class ThreadController {
         phase: this.mounted ? "pending" : "settled",
         since: now,
         motionEnd: 0,
+        strokeEnd: 0,
+        draws: false,
         freshUntil: 0,
       });
     }
@@ -146,8 +156,9 @@ export class ThreadController {
       else if (now - k.since > QUOTE_WAIT_MS)
         arriving.push({ id: t.id, duration: 0, knotOnly: true });
     }
-    // A thread whose quote never rendered shows its knot alone: it fades in, it can't draw.
-    const motions = arriving.map((a) => ({ id: a.id, duration: a.duration + KNOT_TAIL_MS }));
+    // A thread whose quote never rendered shows its knot alone: it fades in, it can't draw. Only strokes count
+    // towards the draws at once; a knot still landing does not.
+    const motions = arriving.map((a) => ({ id: a.id, duration: LEAD_MS + a.duration }));
     const { plans, activeEnds } = planDraws(motions, now, this.activeEnds, {
       instant: this.instant || arriving.some((a) => a.knotOnly),
     });
@@ -155,7 +166,7 @@ export class ThreadController {
     const planOf = new Map(plans.map((p) => [p.id, p]));
 
     // Write.
-    const edges = { top: null as number | null, bottom: null as number | null, x: 0 };
+    this.edgeOf.clear();
     for (const t of this.threads) {
       const parts = this.parts.get(t.id);
       const geo = geometry.get(t.id);
@@ -169,17 +180,21 @@ export class ThreadController {
           continue;
         }
         const plan = planOf.get(t.id);
-        const delay = plan?.delay ?? null;
+        const delay = plan?.delay == null ? null : plan.delay + LEAD_MS;
         k.phase = "shown";
         if (delay === null) {
           g.style.setProperty("--delay", "0ms");
           g.setAttribute("data-appear", "");
           k.motionEnd = now + 200;
+          k.strokeEnd = 0;
+          k.draws = false;
         } else {
           g.style.setProperty("--d", `${arrival.duration}ms`);
           g.style.setProperty("--delay", `${delay}ms`);
           g.setAttribute("data-draw", "");
-          k.motionEnd = now + delay + arrival.duration + KNOT_TAIL_MS;
+          k.strokeEnd = now + delay + arrival.duration;
+          k.motionEnd = k.strokeEnd + KNOT_TAIL_MS;
+          k.draws = true;
         }
         k.freshUntil = plan?.fresh ? now + (delay ?? 0) + arrival.duration + THREAD.freshMs : 0;
       }
@@ -193,18 +208,20 @@ export class ThreadController {
         dot?.setAttribute("cy", String(Math.round(start.y * 10) / 10));
         if (start.edge) g.setAttribute("data-edge", start.edge);
         else g.removeAttribute("data-edge");
-        if (start.edge) {
-          edges[start.edge] = start.y;
-          edges.x = start.x;
-        }
+        if (start.edge) this.edgeOf.set(t.id, { edge: start.edge, x: start.x, y: start.y });
       }
     }
-    this.writeEdges(edges);
     this.applyLooks();
   }
 
-  /** The quotes scrolled out of view gather at a chevron on that edge. */
-  private writeEdges(edges: { top: number | null; bottom: number | null; x: number }) {
+  /** The quotes scrolled out of view gather at a chevron on that edge, while one of their threads shows a path. */
+  private writeEdges(shown: ReadonlySet<string>) {
+    const edges = { top: null as number | null, bottom: null as number | null, x: 0 };
+    for (const [id, e] of this.edgeOf) {
+      if (!shown.has(id)) continue;
+      edges[e.edge] = e.y;
+      edges.x = e.x;
+    }
     for (const side of ["top", "bottom"] as const) {
       const mark = this.svg.querySelector<SVGGElement>(`[data-edge-mark="${side}"]`);
       if (!mark) continue;
@@ -214,11 +231,12 @@ export class ThreadController {
     }
   }
 
-  /** Fresh, glow, hover and the cap: attribute flips only, no geometry. */
+  /** Fresh, glow, hover, "show all" and the cap: attribute flips only, no geometry. */
   applyLooks() {
     clearTimeout(this.timer);
     const now = performance.now();
     const fresh = new Set<string>();
+    const drawing = new Set<string>();
     let next = Number.POSITIVE_INFINITY;
     for (const [id, k] of this.known) {
       if (k.phase !== "shown") continue;
@@ -227,26 +245,44 @@ export class ThreadController {
         next = Math.min(next, k.freshUntil);
       }
       const parts = this.parts.get(id);
-      if (k.motionEnd > now) next = Math.min(next, k.motionEnd);
-      else if (parts && k.motionEnd > 0) {
+      // Past its stroke the thread hands over to the knot's landing (same animation, so nothing restarts).
+      if (k.strokeEnd > now) next = Math.min(next, k.strokeEnd);
+      else if (parts && k.strokeEnd > 0) {
         parts.g.removeAttribute("data-draw");
+        parts.g.setAttribute("data-land", "");
+        k.strokeEnd = 0;
+      }
+      if (k.motionEnd > now) {
+        if (k.draws) drawing.add(id);
+        next = Math.min(next, k.motionEnd);
+      } else if (parts && k.motionEnd > 0) {
+        parts.g.removeAttribute("data-draw");
+        parts.g.removeAttribute("data-land");
         parts.g.removeAttribute("data-appear");
         k.motionEnd = 0;
       }
     }
     const hover = this.registry.hover();
-    const looks = threadLooks(this.threads, { hover, fresh });
+    const looks = threadLooks(this.threads, {
+      hover,
+      fresh,
+      drawing,
+      showAll: this.registry.showAll(),
+    });
     let anyHot = false;
+    const shown = new Set<string>();
     for (const [id, look] of looks) {
       const g = this.parts.get(id)?.g;
       if (!g) continue;
       anyHot ||= look.hot;
+      if (look.path && this.known.get(id)?.phase === "shown") shown.add(id);
       setAttr(g, "data-fresh", look.fresh);
       setAttr(g, "data-glow", look.glow);
       setAttr(g, "data-hot", look.hot);
       setAttr(g, "data-collapsed", !look.path);
     }
     setAttr(this.svg, "data-isolate", anyHot);
+    this.writeEdges(shown);
     if (next !== Number.POSITIVE_INFINITY)
       this.timer = setTimeout(() => this.applyLooks(), Math.max(16, next - now + 4));
   }

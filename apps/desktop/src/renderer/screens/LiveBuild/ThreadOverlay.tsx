@@ -15,9 +15,9 @@ interface ThreadOverlayProps {
 }
 
 /**
- * The red threads (DESIGN.md 4.1, 4.4, 6): one SVG over the Live Build screen, from each quote span (the book pane's
- * edge, level with the line) to the knot beside the board element it became. React renders the threads; a
- * controller writes their geometry when an anchor moves (pane scroll, resize, new step, fonts, theme), batched per
+ * The red threads (DESIGN.md 4.1, 4.4, 6): one SVG over the two panes, clipped to them, from each quote span (the
+ * book pane's edge, level with the line) to the knot beside the board element it became. React renders the threads;
+ * a controller writes their geometry when an anchor moves (pane scroll, resize, new step, fonts, theme), batched per
  * frame. `aria-hidden`: the book pane is the accessible equivalent ("used for ...").
  */
 export const ThreadOverlay = memo(function ThreadOverlay({
@@ -87,7 +87,7 @@ export const ThreadOverlay = memo(function ThreadOverlay({
       aria-hidden
       data-thread-overlay
       data-testid="thread-overlay"
-      className="lb-threads pointer-events-none absolute inset-0 z-[5] size-full overflow-visible"
+      className="lb-threads pointer-events-none absolute inset-0 z-[5] size-full overflow-hidden"
       style={{ "--lb-thread-fade": `url(#${fadeId})` } as CSSProperties}
     >
       <defs>
