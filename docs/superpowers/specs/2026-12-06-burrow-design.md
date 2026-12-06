@@ -122,10 +122,36 @@ message arrives and no question is pending), the Director gets its next turn.
 1. `finish` is refused unless an Inspector order has passed against the *current* workbench. On refusal the
    engine itself spawns or reuses an Inspector, runs `check_lore`, and gives the report to the Director.
 2. `finish` also requires the Tinker's Blueprint to validate (`Blueprint` zod) and the tester to win the game.
-3. Budgets [C]: ≤ 16 Director turns, ≤ 30 orders, ≤ 8 live bots, per-order timeout as today. Hitting a budget gives
+3. Budgets [C]: ≤ 16 Director turns, ≤ 30 orders, crew caps per Crew size (see Scale), per-order timeout as today. Hitting a budget gives
    the Director one final turn whose only option is to finish or fail with a reason.
-4. Bots never talk to each other directly. All messages go through the Director, which matches "the Director
-   chooses which agent to send to". The UI still shows notes flying Director → bot → Director.
+4. Only the Director assigns work, spawns or retires bots, or finishes. Peers may talk (see Communication) but can't
+   order each other around; a peer message that tries to assign work is rejected by the engine.
+
+**Communication [D 2026-12-06].**
+- *Shared workbench:* every bot can read all of it, so most "talking" is just reading another bot's work.
+- *Open peer channels:* any bot may send a short `ask` or `heads-up` to any other bot, by name or by type
+  ("any Artist" → routed to the bot that owns the subject). The engine answers it with a cheap *consult* run of the
+  recipient (its own output as memory), with no Director turn.
+- *The Director oversees all of it:* every peer message is in its feed and its next-turn summary. It can `mute`
+  a bot or a pair, `close` a thread, or set a channel policy. The engine wakes the Director early (an extra turn)
+  when peer traffic passes a threshold or a thread is flagged (disagreement, scope conflict, a message that looks like
+  work assignment).
+- *Hard caps:* 2 back-and-forths per thread, a per-build consult budget, and no consults while a question card is
+  pending.
+
+**Scale [D 2026-12-06].**
+- *Alive vs running:* bots on screen with a task are separate from bots with a running `claude` process. The default
+  crew (Medium) is ≤ 12 alive and ≤ 4 running; Small is 6/2 and Large about 20/8, chosen in Settings (Crew size).
+  Queued bots wait visibly.
+- *Adaptive throttle:* `rate-limit` provider events lower the running cap; it recovers slowly.
+- *Cost meter:* live spend for the build so far.
+- *Ownership:* every order declares a write scope (room ids, character slugs, clue ids, art assets). Reads are free.
+  Orders with overlapping write scopes never run at the same time (the engine serialises them), and writes merge as
+  blueprint patches with conflict detection.
+- *Leads:* with ≥ 2 bots of one type, the Director names a lead, who writes a style note on the workbench (voice
+  rules, palette, grid) that the others follow. Same-type peers use channels to stay consistent.
+- *Many of one type:* any type except the Director can have several instances. Each gets a funny name and a
+  visual variant (accessory or hue shift) so instances can be told apart.
 
 **Director memory [C].** Each turn is a fresh CLI run with a compact, engine-built summary (not `--resume`). Reason:
 predictable cost, replayable logs, no hidden session state. Revisit if quality suffers.
@@ -170,6 +196,12 @@ blink, ~700 ms). A small prompt bubble sits beside it. On leave it hops into a h
 - Spawning: the Director "hatches" a bot (a pop with a little ring burst), then the name tag types in.
 - Retiring: the bot waves, shrinks, and falls through a small hole.
 - Done: bots gather around the finished board, then curl up asleep (slow breathing, z's).
+
+**Crowds.** Same-type bots huddle in a pod. Idle bots curl into a nap pile instead of wandering, and queued bots pace
+with a little clock. Performance target: 12 bots + notes in flight at 60 fps.
+
+**Peer messages.** Small paper planes fly straight from bot to bot along a dashed thread (Director orders stay folded
+notes). When the Director mutes a thread, a tiny "shh" puff appears and the plane drops.
 
 **Messages.** A task note folds out of the Director, flies a curved path (≤ 600 ms) to the bot, unfolds, and the task
 types into the bot's bubble. Results fly back. At most 3 notes fly at once; the rest queue. A compact **message strip**
