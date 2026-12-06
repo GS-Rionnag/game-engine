@@ -444,3 +444,20 @@ finding the user may waive after one fix attempt.
   a "someone new" description comes from a follow-up free question (topic `other`); the Director prompt says so. Free
   topics can repeat within a round — "latest answer" follows question order. The edit-and-approve UI strips line
   breaks from pasted text.
+- **A1a review → B2 / B4:** a free question id `card-<topic>` can collide with an engine-built card id and fail
+  `QuestionRound` uniqueness — B2 refuses free ids starting `card-`; a `studio` ask during a mystery build is accepted by
+  `validate.ts` without a card (the Director could wait forever) — B4 rejects it. The scribe running cap stays 3 until D3.
+- **Owner direction (2026-12-06) → §1.5, B9:** every bot runs on Claude — `BotProviders` / `Settings.bots` are void (A1c
+  omitted them), B0 added only `pins.cliVersions?` (no per-role `providers?`), B9 freezes CLI versions only.
+- **B0 (merged) → later orders:** the order's read set lives in `OrderRecord.readSet` (`reads` already holds slots; the
+  action keeps `reads`) — B1b and B8 store/read `readSet`; D1e decides whether to rename it to `reads` and updates §2.2.
+  B0 also added (beyond §2): `files.engine { files ≤200, reason: template|world|brief|lore|credits }` — the only action
+  that may write ENGINE_OWNED paths (B1b enforces; engine writes bump file versions like bot writes; `game.write` and
+  the brief render `game.json` / `brief.md` through it — see `plans/2026-12-06-m12-phase-wt.md` A1); `wb.importedFrom?:
+  ProjectRef` (B2/B4: a remix's parent brief counts as answered); `budget.raise { hardCapUsd?, maxOrders?,
+  maxDirectorTurns? }` — host-origin only, each value above the current one (B9 enforces; the needs-you card's
+  "raise"); `reads` on the run outcome; `key` on `gate.result` / `canon.result` (B1b stores it).
+- **B0 review → B5 / B6:** B5 ties the zod role schemas to `TesterReport` / `BotReport` with a type-level check
+  (`BotReport`'s `unknown` index signature admits non-JSON values); B6 stores a fuzz win as a `FindingRecord` (persona
+  `"fuzz"`, category `bug`) and keeps the last PASSED route somewhere — `wb.proof` holds only the latest, so a failed
+  recheck would lose it; a user waiver of a fuzz win needs a host action (Phase R).
