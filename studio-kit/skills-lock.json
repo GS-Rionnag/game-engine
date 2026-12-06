@@ -13,6 +13,9 @@
     },
     "licenses/pixijs-skills-MIT.txt": {
       "sha256": "961b0367f62e572fecc10d7738f40c3422f42a34d834dc60fffd0d2c99b7ac63"
+    },
+    "licenses/three-MIT.txt": {
+      "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"
     }
   },
   "lockfileVersion": 1,
@@ -1105,6 +1108,228 @@
         "commit": "93784384269b1d8677fb2ae166c81d750cba4281",
         "path": "skills/pixijs",
         "repo": "pixijs/pixijs-skills",
+        "type": "github"
+      }
+    },
+    "skills/three": {
+      "engine": {
+        "name": "three",
+        "version": "0.187.0"
+      },
+      "files": {
+        "SKILL.md": {
+          "edits": [
+            "authored for the studio kit (router table, studio preamble, pitfalls, r187 change list); not upstream text",
+            "fix: KTX2 reason corrected (transcoder files not packaged); Draco claim softened"
+          ],
+          "sha256": "72330b935a3437eab7d782a12aae3057f0c533a35ceedd04199e50e25cd44c49"
+        },
+        "references/class-index.md": {
+          "edits": [
+            "upstream list of 834 links to threejs.org doc pages reduced to names only (URLs removed, no network), one comma-separated line per category; heading prose rewritten accordingly",
+            "added studio notes: KTX2Loader/Basis unusable (transcoder files not packaged); AmmoPhysics/JoltPhysics/RapierPhysics addons load engines from a CDN at run time (verified in the r187 sources) so unusable"
+          ],
+          "sha256": "870c41c0479bed00d05380e6dfa50bf75f64dce3973a6b87f0ede522c3d766bb",
+          "source_lines": "7706-8596"
+        },
+        "references/getting-started.md": {
+          "edits": [
+            "section 1 rewritten: CDN script tag / jsDelivr import map / 'always use latest version' replaced by 'import from the bundled three module (pinned r187); addons from three/examples/jsm/...' (source lines 9-33)",
+            "the two full-HTML examples (source lines 87-243) reduced to their module JS: HTML wrapper, <style> and importmap removed; WebGPU example imports 'three/webgpu' instead of 'three' (the removed import map aliased it)",
+            "added studio note on WebGPURenderer (unverified in the game frame) before section 3",
+            "GLTF example: added note that 'model.glb' is an illustration, Draco works, KTX2/Basis unusable (PNG/WebP/JPEG)",
+            "added studio notes block; `three/addons/` specifiers rewritten to `three/examples/jsm/`",
+            "3 occurrence(s) of the specifier prefix `three/addons/` rewritten to `three/examples/jsm/` (the kit's allowed addon subpath form)",
+            "fix: Draco claim softened (works only if the template supplies decoder files); KTX2 reason corrected; WebGPU example gets the render-only/template-loop sentence"
+          ],
+          "sha256": "366ca682563fcd6e9769b25dd398b4ac2de1eaefe524c02d365a291f3c3b184f",
+          "source_lines": "1-268"
+        },
+        "references/tsl-accessors.md": {
+          "edits": [
+            "added studio notes block",
+            "1 occurrence(s) of the specifier prefix `three/addons/` rewritten to `three/examples/jsm/` (the kit's allowed addon subpath form)"
+          ],
+          "sha256": "5f76cf35564d338b56097921bbe6c9a17fc4a7869497864f98de79326370d7d6",
+          "source_lines": "3728-4204"
+        },
+        "references/tsl-context.md": {
+          "edits": [
+            "added studio notes block",
+            "2 in-document anchor link(s) `](#x)` re-pointed to the split file that now holds the heading (`](file.md#x)`)"
+          ],
+          "sha256": "f0ea903f81d4f32888c25dedf34fe26ff4b3de20c22c7a2c9f45f6611f60fe02",
+          "source_lines": "6651-7168"
+        },
+        "references/tsl-control-flow.md": {
+          "edits": [
+            "added studio notes block"
+          ],
+          "sha256": "766e7986247173f0c0d057ed50df875d49ee8d1e5bf56b80fd8aa0695a4f3271",
+          "source_lines": "2386-2639"
+        },
+        "references/tsl-display.md": {
+          "edits": [
+            "added studio notes block"
+          ],
+          "sha256": "5b57a87965f5c9ce5e5a1e8a8b64662188e55441641608e8423a3522b81911f6",
+          "source_lines": "6075-6264"
+        },
+        "references/tsl-events-and-atomic.md": {
+          "edits": [
+            "added studio notes block"
+          ],
+          "sha256": "c49fb1cf5d1aec3bd7d1118a6f4ae821d5e4c6125ba65510fa5f99f1be0d216e",
+          "source_lines": "3019-3150"
+        },
+        "references/tsl-extending-and-native.md": {
+          "edits": [
+            "added studio notes block",
+            "14 occurrence(s) of the specifier prefix `three/addons/` rewritten to `three/examples/jsm/` (the kit's allowed addon subpath form)"
+          ],
+          "sha256": "6d13fac289f25b3ef6ae3025d2245a2d192fced335ee77f4a7c9307e68a8b50d",
+          "source_lines": "7169-7705"
+        },
+        "references/tsl-functions.md": {
+          "edits": [
+            "added studio notes block",
+            "2 in-document anchor link(s) `](#x)` re-pointed to the split file that now holds the heading (`](file.md#x)`)"
+          ],
+          "sha256": "3010cfb13738aeb3c8b7582a7ef65c5d8c7b61e7d298cd9320d1dfbfc4f11643",
+          "source_lines": "1738-2148"
+        },
+        "references/tsl-inputs.md": {
+          "edits": [
+            "added studio notes block",
+            "4 in-document anchor link(s) `](#x)` re-pointed to the split file that now holds the heading (`](file.md#x)`)"
+          ],
+          "sha256": "a2c6f2b2e4f4440da4cbf6b3f3c365bba344c09cbf2fdc975c4a21a37deb9f04",
+          "source_lines": "3151-3727"
+        },
+        "references/tsl-introduction.md": {
+          "edits": [
+            "L287: removed 'Projects Using TSL' and 'User Testimonials' (YouTube/X links only)",
+            "L609: removed an external link (kept the text)",
+            "L752: removed link; marked tsl-textures as unavailable",
+            "L770: added a note that the third-party packages in TSL Extensions are unavailable",
+            "L773: removed external link",
+            "L811: removed external link",
+            "L837: removed external link",
+            "L870: removed external link",
+            "L872: removed an external link (kept the text)",
+            "L882: removed YouTube link",
+            "added studio notes block",
+            "8 in-document anchor link(s) `](#x)` re-pointed to the split file that now holds the heading (`](file.md#x)`)"
+          ],
+          "sha256": "b55edfb8e0c4df09f70389a1993d628d902eed23ca6cccdc61760c8bdc6ee287",
+          "source_lines": "269-883"
+        },
+        "references/tsl-lighting.md": {
+          "edits": [
+            "L4469: removed a Shadertoy URL from a code comment",
+            "after L4547: annotation for a code-comment edit",
+            "added studio notes block",
+            "4 in-document anchor link(s) `](#x)` re-pointed to the split file that now holds the heading (`](file.md#x)`)"
+          ],
+          "sha256": "71004912f11aaca430578a7e2b513eed503b4b79ca15e678992f2078aaa1ebe8",
+          "source_lines": "4205-4548"
+        },
+        "references/tsl-material-inputs.md": {
+          "edits": [
+            "added studio notes block"
+          ],
+          "sha256": "e757b7dbf6fad438c3d9e67cf8aca1a37827407d0bf86fd9d9d7d5800d652618",
+          "source_lines": "6265-6385"
+        },
+        "references/tsl-materialx.md": {
+          "edits": [
+            "added studio notes block"
+          ],
+          "sha256": "07fc405d152f6141901a50e235e8ce73180da75d4ca1ef4975635b92679d3079",
+          "source_lines": "6386-6650"
+        },
+        "references/tsl-math.md": {
+          "edits": [
+            "added studio notes block"
+          ],
+          "sha256": "cb7abd47089e478da943141bc140bcedf43b2d207f7726a56f0e5feb4e17270d",
+          "source_lines": "1443-1737"
+        },
+        "references/tsl-node-material.md": {
+          "edits": [
+            "added studio notes block",
+            "3 in-document anchor link(s) `](#x)` re-pointed to the split file that now holds the heading (`](file.md#x)`)"
+          ],
+          "sha256": "9b6ee1d8139c1e5f770611e1d4229b48df0bca8681d2f389999c1feb193fc20b",
+          "source_lines": "884-1104"
+        },
+        "references/tsl-properties-and-types.md": {
+          "edits": [
+            "added studio notes block",
+            "2 in-document anchor link(s) `](#x)` re-pointed to the split file that now holds the heading (`](file.md#x)`)"
+          ],
+          "sha256": "965965093e1f4eb45cc784e27d0f90a3b049568c0b6b9a6d604f48690812c8e6",
+          "source_lines": "2149-2385"
+        },
+        "references/tsl-random-remap-packing-debug.md": {
+          "edits": [
+            "added studio notes block",
+            "1 occurrence(s) of the specifier prefix `three/addons/` rewritten to `three/examples/jsm/` (the kit's allowed addon subpath form)"
+          ],
+          "sha256": "a70af4169da68b7710186cf8c29e9e6a76caa6c421800fb910b4312aa7ac8044",
+          "source_lines": "5552-6074"
+        },
+        "references/tsl-render-pipeline.md": {
+          "edits": [
+            "added studio notes block",
+            "13 occurrence(s) of the specifier prefix `three/addons/` rewritten to `three/examples/jsm/` (the kit's allowed addon subpath form)"
+          ],
+          "sha256": "4694ef4cfcd7c79721790bbd0045d38440c79e51be2f95568e8850c728416ea7",
+          "source_lines": "4754-5225"
+        },
+        "references/tsl-scene.md": {
+          "edits": [
+            "added studio notes block"
+          ],
+          "sha256": "39aa5089994073d398d4c568e532d4cda48f10d6164a3562c366a21a48e97899",
+          "source_lines": "4549-4753"
+        },
+        "references/tsl-shader-stages-and-compute.md": {
+          "edits": [
+            "added studio notes block",
+            "4 in-document anchor link(s) `](#x)` re-pointed to the split file that now holds the heading (`](file.md#x)`)"
+          ],
+          "sha256": "bc3a09ee07a7d004fe4d4585377f7496f698f5d326f15d5e75495c6e91ae6ff6",
+          "source_lines": "2640-3018"
+        },
+        "references/tsl-utilities.md": {
+          "edits": [
+            "added studio notes block",
+            "1 occurrence(s) of the specifier prefix `three/addons/` rewritten to `three/examples/jsm/` (the kit's allowed addon subpath form)"
+          ],
+          "sha256": "3680c6e28cb4489b98086cba820cc07081e008d124911d8cad71ae038e69b983",
+          "source_lines": "5226-5551"
+        },
+        "references/tsl-values-and-operators.md": {
+          "edits": [
+            "added studio notes block"
+          ],
+          "sha256": "16f0b2b6cea7159da683c98b8e955fac9b8edf3854867bb844d830bd4dc000d1",
+          "source_lines": "1105-1442"
+        }
+      },
+      "license": "licenses/three-MIT.txt",
+      "source": {
+        "blob": "262441bae507223cc6f8fa23d9ff0bffa54f02fd",
+        "commit": "7e89746a687bb88271253698fa108b1dd59825d0",
+        "llms_txt_sha256": "25e2af3670bf3adbb2b85f4d60c348cd637f1ef9458fb709888b313ec7dcaca5",
+        "note": "docs/llms-full.txt, 378970 bytes, 8596 lines, identical to the threejs.org copy (same sha256). tag_object is the annotated tag r187; commit is what it points to. llms.txt (7-line pointer file, not vendored) is recorded for provenance only. Split into references/ by a one-off script; source_lines are 1-based line ranges of the original file.",
+        "original_bytes": 378970,
+        "original_sha256": "7e06d23c852bc331c858ea2efdcee95894c85d48c61273cd2acfa50b7ee2e9c9",
+        "path": "docs/llms-full.txt",
+        "repo": "mrdoob/three.js",
+        "tag": "r187",
+        "tag_object": "456a78fd22f4ce11d929fd62c8579b83be06008a",
         "type": "github"
       }
     }
