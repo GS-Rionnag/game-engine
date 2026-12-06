@@ -23,6 +23,20 @@ describe("buildClaudeArgs", () => {
     expect(pair(args, "--append-system-prompt")).toBe("Be brief.");
   });
 
+  it("always passes --no-session-persistence exactly once", () => {
+    const combos = [
+      base,
+      { ...base, model: "x" },
+      { ...base, tools: [] },
+      { ...base, tools: ["Read", "Grep"] },
+      { ...base, model: "x", tools: ["Read"] },
+    ];
+    for (const opts of combos) {
+      const args = buildClaudeArgs(opts);
+      expect(args.filter((a) => a === "--no-session-persistence")).toHaveLength(1);
+    }
+  });
+
   it("never passes --bare", () => {
     expect(buildClaudeArgs({ ...base, model: "x", tools: ["Read"] })).not.toContain("--bare");
   });
