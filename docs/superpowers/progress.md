@@ -214,7 +214,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | WO10.4b Accounts cards (reject: 15 s empty-list poll → main list() waits for first run → accept) | done 1e7ac20 — check 1898; e2e 5/5 |
 | WO10.4c sign-in/out flow (Opus) | running |
 | K1 studio-kit: Phaser 4.2.1 (28 skills) + pixijs (two full-read vettings: no security issues; quality fixes applied) | in re-review |
-| Phase N design rev. 2 (re-review: ACCEPT WITH CHANGES — 13 doc edits, design unchanged) | rev. 3 with the designer |
+| Phase N design (rev. 1 → 4; three Opus reviews + one verification; design converged at rev. 2, rev. 3–4 fixed the split so every order stays green) | **frozen** — `plans/2026-12-06-m12-phase-n-contracts.md`, waves W1–W19 |
+| K1 studio-kit Phaser + PixiJS | done c37fa7c |
 | X-6 contracts (review: reject — lost default-in-options refine → fixed → accept) | done 6f4893a — check 1916; e2e 5/5 |
 | X-7 WorldPack retirement (review: reject — FactId regex lost its escaped dot → fixed → accept) | done (see git log) — check 1873; e2e 5/5. **Phase X complete** |
 | Phase N contracts design (Opus) | review: ACCEPT WITH CHANGES (Opus xhigh) → rev. 2 queued for a writer slot |
