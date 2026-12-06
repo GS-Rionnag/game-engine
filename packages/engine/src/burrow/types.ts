@@ -31,8 +31,8 @@ import type { CanonV2Report } from "../checks/canon-v2";
 export type TestResult = { ok: boolean; reasons: string[] };
 
 /**
- * An engine event before the emitter stamps `buildId`, `seq` and `at` onto it. Same shape as
- * `pipeline/machine.ts`'s `EventBody`, redefined here because the burrow never imports `../pipeline`.
+ * An engine event before the emitter stamps `buildId`, `seq` and `at` onto it: every `EngineEvent` variant
+ * with those three fields omitted.
  * @public
  */
 export type EventBody = EngineEvent extends infer E

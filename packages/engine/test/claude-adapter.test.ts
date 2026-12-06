@@ -12,17 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  type AgentProvider,
-  type AgentRunRequest,
-  type AgentRunResult,
-  ProviderError,
-  type ProviderEvent,
-} from "@ce/contracts";
+import { ProviderError, type ProviderEvent } from "@ce/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ClaudeProvider } from "../src/providers/claude/adapter";
-import { runStage, type StageUsage } from "../src/stages/run-stage";
 
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const Mystery = z.object({ title: z.string(), suspects: z.array(z.string()) });
@@ -1137,47 +1130,5 @@ describe("ClaudeProvider.detect", () => {
 
   it("has id claude", () => {
     expect(new ClaudeProvider().id).toBe("claude");
-  });
-});
-
-describe("runStage", () => {
-  const spec = {
-    id: "lorekeeper" as const,
-    instructions: "Be brief.",
-    output: Mystery,
-    model: "haiku",
-    timeoutMs: 1000,
-  };
-  const stubProvider = (seen: AgentRunRequest<unknown>[]): AgentProvider => ({
-    id: "claude",
-    detect: async () => ({ installed: true }),
-    run: async <T>(req: AgentRunRequest<T>): Promise<AgentRunResult<T>> => {
-      seen.push(req as AgentRunRequest<unknown>);
-      return {
-        output: { title: "t", suspects: [] } as T,
-        costUsd: 0.5,
-        usage: { cacheReadTokens: 4473, cacheCreationTokens: 0 },
-        durationMs: 7,
-      };
-    },
-  });
-
-  it("uses the stage id as the work key", async () => {
-    const seen: AgentRunRequest<unknown>[] = [];
-    await runStage(stubProvider(seen), spec, "go");
-    expect(seen[0]?.workKey).toBe("lorekeeper");
-  });
-
-  it("reports cache tokens, cost and duration for each call", async () => {
-    const reports: StageUsage[] = [];
-    await runStage(stubProvider([]), spec, "go", { onUsage: (u) => reports.push(u) });
-    expect(reports).toEqual([
-      {
-        stage: "lorekeeper",
-        costUsd: 0.5,
-        durationMs: 7,
-        usage: { cacheReadTokens: 4473, cacheCreationTokens: 0 },
-      },
-    ]);
   });
 });

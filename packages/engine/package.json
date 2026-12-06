@@ -2,21 +2,15 @@
   "name": "@ce/engine",
   "private": true,
   "type": "module",
-  "bin": {
-    "ce-engine": "./src/cli.ts"
-  },
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "engine": "tsx src/cli.ts"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@ce/contracts": "*",
-    "@ce/player": "*",
     "@ce/world": "*",
-    "xstate": "5.33.4",
     "zod": "4.6.7"
   },
   "devDependencies": {

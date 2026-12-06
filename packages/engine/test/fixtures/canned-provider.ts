@@ -2,7 +2,6 @@ import type {
   AgentProvider,
   AgentRunRequest,
   AgentRunResult,
-  EngineEvent,
 } from "@ce/contracts";
 
 export type Behavior = (req: AgentRunRequest<unknown>) => Promise<unknown>;
@@ -28,5 +27,3 @@ export class FakeProvider implements AgentProvider {
     return this.requests.filter((r) => r.stage === stage).map((r) => r.prompt);
   }
 }
-
-export const types = (events: EngineEvent[]) => events.map((e) => e.type);
