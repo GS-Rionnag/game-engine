@@ -209,3 +209,10 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   sign-ins so the `claude auth login` tree is killed before exit; guard the sign-in failure handler's `.finally`.
 - Load flakes seen: `kill9.test.ts` (90 s timeout in a full run while two spikes ran Electron; 11 s alone, green on rerun);
   e2e status line > 5 s while another agent ran Vitest. Run e2e only when no delegate is in its check step if possible.
+- S1 review (accept) carry-forward for Phase K: the Phaser 4.2.1 tarball has no `phaser4-core` router skill, but R3's
+  Coder (Phaser) loadout (R3 §1) names it — fix the loadout when vendoring.
+- S2 review: REJECT → S2-fix (Opus): symlink/junction-safe project reader in map mode with caps; esbuild binary sha256
+  pinned in the integrity-checked main bundle and verified before spawn (or a written risk acceptance); pre-bundles built
+  to S1's rules (pixi unsafe-eval, Three `import.meta.url` define, Rapier-compat) and the smoke test re-run under the S1
+  CSP in a sandboxed iframe on a standard+secure scheme; minimal env for the utility process + esbuild child.
+- 0b-2b review (accept) carry-forward for 0b-2c: main's `sendProgress` must never throw (check `isDestroyed()`, catch).
