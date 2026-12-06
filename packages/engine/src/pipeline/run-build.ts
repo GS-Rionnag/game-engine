@@ -4,6 +4,7 @@ import {
   type AgentRunRequest,
   type AgentRunResult,
   type Blueprint,
+  type DatasetWorld,
   type EngineEvent,
   ProviderError,
   type ProviderEvent,
@@ -12,11 +13,21 @@ import {
 } from "@ce/contracts";
 import { createActor, toPromise } from "xstate";
 import { blueprintPatches, buildBlueprint, elementKey } from "../build";
-import { type CanonIssue, checkCanon, testBlueprint, testChecks } from "../checks";
+import {
+  type CanonIssue,
+  checkCanon,
+  checkCanonV2,
+  indexDataset,
+  testBlueprint,
+  testChecks,
+  toCanonIssues,
+} from "../checks";
 import { saveGame } from "../games";
 import { runDesigner } from "../stages/designer";
 import { type DirectorOutput, runDirector } from "../stages/director";
 import { runLorekeeper } from "../stages/lorekeeper";
+import type { StageUsage } from "../stages/run-stage";
+import { createWorldView } from "../stages/world-view";
 import { runWriter } from "../stages/writer";
 import { createFocusTracker } from "./focus";
 import {
@@ -34,13 +45,23 @@ interface StageContext {
   signal: AbortSignal;
   /** Forwards a provider event as an engine event tagged with the stage that is running. */
   onProviderEvent: (e: ProviderEvent) => void;
+  /** Reports what a finished provider call cost; the cache token counts become `usage.updated`. */
+  onUsage: (u: StageUsage) => void;
 }
 
 type StageImpl = (data: BuildData, ctx: StageContext) => Promise<unknown>;
 
 export interface RunBuildOptions {
   prompt: string;
-  world: WorldPack;
+  /** Legacy world pack. Not needed (and ignored) when `dataset` is given. */
+  world?: WorldPack;
+  /** Dataset world (slugs, canon v2). When set, every stage and check runs on it instead of `world`. */
+  dataset?: DatasetWorld;
+  /**
+   * The id the blueprint and the saved game carry. Defaults to the world pack's id, or the
+   * dataset's world slug.
+   */
+  worldId?: string;
   provider: AgentProvider;
   onEvent: (e: EngineEvent) => void;
   signal?: AbortSignal;
@@ -181,7 +202,12 @@ type FinishedData = Required<
  */
 export function runBuild(opts: RunBuildOptions): BuildHandle {
   const buildId = opts.buildId ?? randomUUID();
-  const { world, prompt } = opts;
+  const { world, dataset, prompt } = opts;
+  if (!world && !dataset) throw new Error("runBuild needs a dataset or a world pack");
+  const view = dataset ? createWorldView(dataset) : undefined;
+  const worldId = opts.worldId ?? dataset?.world.slug ?? world?.meta.id ?? "";
+  /** What the stages read the world from: the dataset wins, the world pack is the legacy path. */
+  const source = dataset ? { dataset } : { world: world as WorldPack };
   const startedAt = Date.now();
   let seq = 0;
   let closed = false;
@@ -217,27 +243,28 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
 
   const names = new Map<string, string>();
   const sources = new Map<string, { chapter: number; start: number; end: number }>();
-  for (const f of [
-    ...world.characters,
-    ...world.places,
-    ...world.objects,
-    ...world.events,
-    ...world.rules,
-  ]) {
+  // The dataset has no book, so only the world pack knows where a fact is told.
+  for (const f of world && !dataset
+    ? [...world.characters, ...world.places, ...world.objects, ...world.events, ...world.rules]
+    : []) {
     if ("name" in f) names.set(f.id, f.name);
     const first = f.sources[0];
     if (first) sources.set(f.id, { chapter: first.chapter, start: first.start, end: first.end });
   }
+  const nameOf = (id: string): string | undefined => (view ? view.nameOf(id) : names.get(id));
   /** Elements a Builder pass has announced, so a rebuild after repair updates instead of adding. */
   let announced = new Set<string>();
 
+  const canonIndex = dataset ? indexDataset(dataset) : undefined;
+  /** The part of the stage context every stage run takes. */
+  const stageCtx = (ctx: StageContext) => ({
+    signal: ctx.signal,
+    onEvent: ctx.onProviderEvent,
+    onUsage: ctx.onUsage,
+  });
+
   const defaults: Record<StageKey, StageImpl> = {
-    director: (_data, ctx) =>
-      runDirector(
-        provider,
-        { prompt, world },
-        { signal: ctx.signal, onEvent: ctx.onProviderEvent },
-      ),
+    director: (_data, ctx) => runDirector(provider, { prompt, ...source }, stageCtx(ctx)),
     lorekeeper: (data, ctx) =>
       runLorekeeper(
         provider,
@@ -245,9 +272,9 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
           prompt,
           director: required(data.director, "director"),
           answers: required(data.answers, "answers"),
-          world,
+          ...source,
         },
-        { signal: ctx.signal, onEvent: ctx.onProviderEvent },
+        stageCtx(ctx),
       ),
     designer: (data, ctx) =>
       runDesigner(
@@ -257,9 +284,9 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
           director: required(data.director, "director"),
           answers: required(data.answers, "answers"),
           selection: required(data.lorekeeper, "lorekeeper"),
-          world,
+          ...source,
         },
-        { signal: ctx.signal, onEvent: ctx.onProviderEvent },
+        stageCtx(ctx),
       ),
     writer: (data, ctx) =>
       runWriter(
@@ -269,20 +296,20 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
           answers: required(data.answers, "answers"),
           selection: required(data.lorekeeper, "lorekeeper"),
           design: required(data.designer, "designer"),
-          world,
+          ...source,
         },
-        { signal: ctx.signal, onEvent: ctx.onProviderEvent },
+        stageCtx(ctx),
       ),
     builder: async (data) => {
       const built = buildBlueprint({
-        worldId: world.meta.id,
+        worldId,
         prompt,
         director: required(data.director, "director"),
         answers: required(data.answers, "answers"),
         selection: required(data.lorekeeper, "lorekeeper"),
         design: required(data.designer, "designer"),
         writing: required(data.writer, "writer"),
-        world,
+        ...(dataset ? { nameOf } : { world }),
       });
       if (!built.blueprint) {
         throw new ProviderError(
@@ -306,7 +333,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
       }
       patches.forEach((patch, i) => {
         const el = patch.element;
-        const name = (el && names.get(el.id)) ?? el?.id ?? "";
+        const name = (el && nameOf(el.id)) ?? el?.id ?? "";
         emit({
           type: "stage.progress",
           stage: "builder",
@@ -324,7 +351,9 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
       const { blueprint } = required(data.builder, "builder");
       return {
         test: { ...testBlueprint(blueprint), checks: testChecks(blueprint) },
-        issues: checkCanon(blueprint, world),
+        issues: canonIndex
+          ? toCanonIssues(checkCanonV2(canonIndex, { blueprint }), blueprint)
+          : checkCanon(blueprint, world as WorldPack),
       };
     },
   };
@@ -357,16 +386,28 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
           emit({
             type: "stage.progress",
             stage,
-            message: brief(`Thinking about ${names.get(id) ?? id}…`),
+            message: brief(`Thinking about ${nameOf(id) ?? id}…`),
             focus: f,
           });
         },
+        ...(view && { kindOf: view.kindOf }),
       });
       return impl(data, {
         signal,
         onProviderEvent: (e) => {
           emit(providerEventBody(stage, e));
           if (e.type === "text-delta") focus.push(e.text);
+        },
+        onUsage: (u) => {
+          const read = u.usage?.cacheReadTokens;
+          const created = u.usage?.cacheCreationTokens;
+          if (read === undefined && created === undefined) return;
+          emit({
+            type: "usage.updated",
+            status: "ok",
+            ...(read !== undefined && { cacheReadTokens: read }),
+            ...(created !== undefined && { cacheCreationTokens: created }),
+          });
         },
       });
     };
@@ -397,7 +438,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
     const { test, issues } = data.checks;
     const report: BuildReport = {
       gameId,
-      worldId: world.meta.id,
+      worldId,
       buildId,
       durationMs: Date.now() - startedAt,
       ...(costUsd !== undefined && { costUsd }),
@@ -418,7 +459,7 @@ export function runBuild(opts: RunBuildOptions): BuildHandle {
       if (opts.gamesDir !== undefined) {
         // The thinking deltas are noise in a saved log; the rest tells the build's story.
         const saved = [...log, completed].filter((e) => e.type !== "agent.thinking");
-        gameDir = await saveGame(opts.gamesDir, world.meta.id, blueprint, saved, report);
+        gameDir = await saveGame(opts.gamesDir, worldId, blueprint, saved, report);
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
