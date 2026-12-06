@@ -3,17 +3,27 @@
  * `{promptFileHash, model, effort, inputSlice}` (object keys sorted at every depth, so key order never matters).
  * The file memo keeps one `<key>.json` per result, written to a temp file and renamed into place; an unreadable or
  * malformed file is a miss.
+ *
+ * Studio (WO12.B8): the key adds the provider (always `"claude"`: every bot runs on Claude) and the CLI version, so a
+ * new CLI never hits an old result. A result stores the commit's `writes` (and `reads`, `report`); a hit is valid only
+ * if every blob those writes name still exists, which the host checks through the injected `hasBlob` (this module
+ * never imports the blob store). A result with writes and no `hasBlob` is a miss: it cannot be verified.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BotRunOutcome } from "./types";
+import type { BotRunOutcome, OrderRecord } from "./types";
+
+/** Every bot runs on Claude (owner direction): a constant key field, never a per-role choice. */
+const MEMO_PROVIDER = "claude";
 
 export interface MemoKeyInput {
   promptFileHash: string;
   model: string;
   effort: string;
   inputSlice: unknown;
+  /** Studio: the CLI version the run used. Present → the key also carries the provider. Mystery leaves it out. */
+  cliVersion?: string | undefined;
 }
 
 export interface ResultMemo {
@@ -32,20 +42,58 @@ function canonicalJson(v: unknown): string {
 }
 
 export function memoKey(input: MemoKeyInput): string {
-  const { promptFileHash, model, effort, inputSlice } = input;
+  const { promptFileHash, model, effort, inputSlice, cliVersion } = input;
+  const studio = cliVersion === undefined ? {} : { provider: MEMO_PROVIDER, cliVersion };
   return createHash("sha256")
-    .update(canonicalJson({ promptFileHash, model, effort, inputSlice }))
+    .update(canonicalJson({ promptFileHash, model, effort, inputSlice, ...studio }))
     .digest("hex");
 }
 
+/**
+ * The `memoKey` an order's `order.complete` carries. Mystery keeps the first key an order got (absent when it already
+ * has one). Studio always records the fresh key: a stale run's key survives on its re-run order (`state.ts` keeps it
+ * through `order.rerun`), and must not mask the key the re-run was computed with. A noop keeps its key like any
+ * other result.
+ * @public
+ */
+export function completionMemoKey(
+  order: Pick<OrderRecord, "memoKey">,
+  fresh: string | undefined,
+  studio: boolean,
+): string | undefined {
+  if (studio) return fresh;
+  return order.memoKey === undefined ? fresh : undefined;
+}
+
 const KEY = /^[0-9a-f]{64}$/;
+const MAX_WRITES = 200;
+
+function isWrite(v: unknown): boolean {
+  if (typeof v !== "object" || v === null) return false;
+  const w = v as Record<string, unknown>;
+  if (typeof w.path !== "string") return false;
+  if (w.deleted === true) return true;
+  return (
+    typeof w.hash === "string" &&
+    KEY.test(w.hash) &&
+    typeof w.bytes === "number" &&
+    Number.isInteger(w.bytes) &&
+    w.bytes >= 0
+  );
+}
 
 function isOutcome(v: unknown): v is BotRunOutcome {
   if (typeof v !== "object" || v === null) return false;
   const o = v as Record<string, unknown>;
   switch (o.kind) {
     case "done":
-      return typeof o.costUsd === "number";
+      return (
+        typeof o.costUsd === "number" &&
+        (o.writes === undefined ||
+          (Array.isArray(o.writes) && o.writes.length <= MAX_WRITES && o.writes.every(isWrite))) &&
+        (o.reads === undefined || Array.isArray(o.reads)) &&
+        (o.report === undefined || (typeof o.report === "object" && o.report !== null))
+      );
     case "declined":
       return typeof o.reason === "string";
     case "needs-input":
@@ -55,14 +103,32 @@ function isOutcome(v: unknown): v is BotRunOutcome {
   }
 }
 
-export function createFileMemo(dir: string): ResultMemo {
+export interface FileMemoDeps {
+  /** Whether the blob store still holds `hash`. Without it a result that wrote files is never a hit. */
+  hasBlob?: (hash: string) => Promise<boolean>;
+}
+
+/** Every blob the result's writes name exists (deletions name none). Nothing written → nothing to check. */
+async function blobsExist(o: BotRunOutcome, deps: FileMemoDeps): Promise<boolean> {
+  if (o.kind !== "done") return true;
+  const hashes = new Set<string>();
+  for (const w of o.writes ?? []) if ("hash" in w) hashes.add(w.hash);
+  if (hashes.size === 0) return true;
+  const { hasBlob } = deps;
+  if (!hasBlob) return false;
+  const found = await Promise.all([...hashes].map((h) => hasBlob(h).catch(() => false)));
+  return found.every(Boolean);
+}
+
+export function createFileMemo(dir: string, deps: FileMemoDeps = {}): ResultMemo {
   const file = (key: string) => join(dir, `${key}.json`);
   return {
     async get(key) {
       if (!KEY.test(key)) return undefined;
       try {
         const v: unknown = JSON.parse(await readFile(file(key), "utf8"));
-        return isOutcome(v) ? v : undefined;
+        if (!isOutcome(v)) return undefined;
+        return (await blobsExist(v, deps)) ? v : undefined;
       } catch {
         return undefined; // missing or corrupt → miss
       }

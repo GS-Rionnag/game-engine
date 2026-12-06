@@ -9,6 +9,10 @@
  *   over the callee's slice, quoted as data. The answer is capped at `MAX_ANSWER_WORDS`, cut at a
  *   sentence boundary where it can be.
  *
+ * Studio (`config.studio`, WO12.B8): the callee's slice is a `ProjectView` of the live files its orders wrote (the
+ * committed entries whose `by` is one of its orders), quoted as path, size and version: there are no slots. The
+ * rest is the same. Mystery builds keep the slot slice, byte for byte.
+ *
  * Failure policy (documented choices):
  * - A provider error is not thrown: the asker gets "I couldn't answer right now." (cost 0) so the thread
  *   can close. The one exception is an abort: when `signal` is aborted the error is rethrown, because
@@ -23,6 +27,7 @@ import type { AgentProvider, BotId, CanonClaim, DatasetWorld } from "@ce/contrac
 import { z } from "zod";
 import { checkCanonV2, indexDataset } from "../checks";
 import type { DatasetIndex } from "../checks/canon-v2";
+import { projectView } from "./files";
 import { looksLikeWorkAssignment, MAX_ANSWER_WORDS, MAX_PEER_TEXT_CHARS } from "./mailbox";
 import type { OrderRecord, Workbench, WorkbenchSlice } from "./types";
 import { sliceFor } from "./workbench";
@@ -185,25 +190,60 @@ function calleeSlice(wb: Workbench, to: BotId): WorkbenchSlice {
 /** Keeps the data from closing its own quote. */
 const unquote = (s: string) => s.replace(/<\/?(?:material|question)>/gi, "");
 
+/** A listing cut at `MAX_SLICE_CHARS`. */
+const clipSlice = (text: string): string =>
+  text.length > MAX_SLICE_CHARS ? `${text.slice(0, MAX_SLICE_CHARS)}\n…[truncated]` : text;
+
+/** Studio: the live files the callee's orders wrote, as a `ProjectView` (sorted by folded path). */
+function calleeFiles(wb: Workbench, to: BotId): ReturnType<typeof projectView> {
+  const mine = new Set(
+    Object.values(wb.orders)
+      .filter((o) => o.botId === to)
+      .map((o) => o.id),
+  );
+  // One pass over the sorted live files (no per-path glob matching: that is files × paths).
+  return projectView(wb.files ?? {}).filter((f) => mine.has(f.by));
+}
+
+/** The material the answer is drawn from, and the dataset slugs it points at. */
+function material(input: ConsultInput): { lines: string[]; refs: string[] } {
+  const { wb, to } = input;
+  if (wb.config.studio === true) {
+    const files = calleeFiles(wb, to);
+    const listing =
+      files.length === 0
+        ? "(no files written yet)"
+        : files.map((f) => `- ${f.path} (${f.bytes} bytes, v${f.version})`).join("\n");
+    return {
+      lines: [`Your files (project version ${wb.version}):`, unquote(clipSlice(listing))],
+      refs: [...new Set(input.refs ?? [])],
+    };
+  }
+  const slice = calleeSlice(wb, to);
+  return {
+    lines: [
+      `Your slots (workbench version ${slice.version}):`,
+      unquote(clipSlice(JSON.stringify(slice.slots, null, 1))),
+    ],
+    refs: [...new Set([...(input.refs ?? []), ...slice.refs])],
+  };
+}
+
 function buildPrompt(input: ConsultInput, deps: ConsultDeps): string {
-  const slice = calleeSlice(input.wb, input.to);
+  const { lines, refs: refSlugs } = material(input);
   const idx = isIndex(deps.dataset) ? deps.dataset : undefined;
   const lazy = () => idx ?? indexDataset(deps.dataset as DatasetWorld);
-  const refSlugs = [...new Set([...(input.refs ?? []), ...slice.refs])];
   const index = refSlugs.length > 0 ? lazy() : undefined;
   const refs = refSlugs.map((slug) => {
     const name = index?.bySlug.get(slug)?.name;
     return name ? `${slug} (${name})` : slug;
   });
-  let slots = JSON.stringify(slice.slots, null, 1);
-  if (slots.length > MAX_SLICE_CHARS) slots = `${slots.slice(0, MAX_SLICE_CHARS)}\n…[truncated]`;
   return [
     `Your colleague ${input.from} asks you, ${input.to}:`,
     `<question>${unquote(input.question.slice(0, MAX_PEER_TEXT_CHARS))}</question>`,
     "",
     `<material>`,
-    `Your slots (workbench version ${slice.version}):`,
-    unquote(slots),
+    ...lines,
     ...(refs.length > 0 ? ["", "Dataset entries in play:", ...refs.map(unquote)] : []),
     `</material>`,
   ].join("\n");
