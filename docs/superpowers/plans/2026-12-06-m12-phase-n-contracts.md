@@ -429,3 +429,8 @@ finding the user may waive after one fix attempt.
   `@ts-expect-error` in project code.
 - **N1 re-review → engine (B1b and later):** apply `refusePath` to every write path the engine takes — renames/moves and
   any folder it creates — and to customer uploads (uploads are exempt from bot ownership rules, not from path rules).
+- **N2 review → Phase T diagnostic mapper:** `Diagnostic.file` is a `ProjectPath`, so diagnostics about paths outside the
+  project (kit `.d.ts`, `node_modules`, invalid names) must drop file/line/col (keep the message, ≤ 500 chars) rather than
+  fail `BuildResult`.
+- **N2 review → B4:** also run `refusePath` on design module paths and `CheckRef.module` (today `CheckRef` accepts
+  `src/ce.ts` / `src/x.d.ts`; writes are refused anyway, but the design should be refused up front).
