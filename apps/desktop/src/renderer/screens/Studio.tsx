@@ -7,6 +7,7 @@ import { GameListItem } from "../components/GameListItem";
 import { PromptInput } from "../components/PromptInput";
 import { QuestionPicker } from "../components/QuestionPicker";
 import { ReplayPanel } from "../dev/ReplayPanel";
+import type { RecordedBuildKind } from "../dev/recorded";
 import type { ReplayController } from "../dev/replay";
 import {
   applyBuildEvent,
@@ -233,16 +234,16 @@ export function Studio() {
     dispatch({ kind: "reset" });
   }
 
-
-  async function replayRecorded() {
-    const [{ createReplay }, { recordedTartsBuild }] = await Promise.all([
+  /** Dev only: feeds a recorded build through the same reducer, at its recorded pace. */
+  async function replayRecorded(kind: RecordedBuildKind) {
+    const [{ createReplay }, { recordedBuild }] = await Promise.all([
       import("../dev/replay"),
       import("../dev/recorded"),
     ]);
     newGame();
     dispatch({ kind: "start" });
     setReplay(
-      createReplay(recordedTartsBuild, { onEvent: (event) => dispatch({ kind: "event", event }) }),
+      createReplay(recordedBuild(kind), { onEvent: (event) => dispatch({ kind: "event", event }) }),
     );
   }
 
@@ -458,9 +459,19 @@ export function Studio() {
                 variant="ghost"
                 size="sm"
                 data-testid="replay-recorded"
-                onClick={() => void replayRecorded()}
+
               >
                 Replay recorded build (dev)
+              </Button>
+            )}
+            {import.meta.env.DEV && (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="replay-recorded-dataset"
+                onClick={() => void replayRecorded("mystery")}
+              >
+                Replay dataset build (dev)
               </Button>
             )}
           </div>
