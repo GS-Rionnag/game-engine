@@ -208,3 +208,44 @@ describe("provider", () => {
     expect(ProviderStatus.parse({ installed: false })).toEqual({ installed: false });
   });
 });
+
+describe("EngineEvent world refs accept dataset slugs", () => {
+  const b = { ...base, seq: 1 };
+  const withId = (id: string) => [
+    { type: "fact.selected", stage: "lorekeeper", factId: id },
+    { type: "asset.created", assetId: "a", path: "p.png", kind: "portrait", factId: id },
+    {
+      type: "stage.progress",
+      stage: "builder",
+      message: "m",
+      focus: { kind: "room", factIds: [id] },
+    },
+    {
+      type: "blueprint.patched",
+      stage: "builder",
+      path: "/rooms/0",
+      value: {},
+      element: { kind: "room", id: "r1", placeId: id },
+    },
+    {
+      type: "canon.issue",
+      issueId: "i",
+      path: "/a",
+      stage: "writer",
+      severity: "error",
+      message: "m",
+      factIds: [id],
+    },
+  ];
+
+    for (const e of withId(id)) {
+      const r = EngineEvent.safeParse({ ...b, ...e });
+      expect(r.success, e.type).toBe(true);
+    }
+  });
+  it.each(["Bad Id", "", "../x"])("rejects garbage id %j", (id) => {
+    for (const e of withId(id)) {
+      expect(EngineEvent.safeParse({ ...b, ...e }).success, e.type).toBe(false);
+    }
+  });
+});

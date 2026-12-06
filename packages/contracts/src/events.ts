@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { Blueprint, Provenance, TilePos } from "./blueprint";
+import { Blueprint, Provenance, TilePos, WorldRef } from "./blueprint";
 import { ProviderErrorShape } from "./errors";
 import { DirectorOutput } from "./stages";
-import { FactId } from "./world";
 
 export const StageId = z.enum([
   "director",
@@ -44,7 +43,7 @@ export const EngineEvent = z.discriminatedUnion("type", [
       .object({
         kind: z.string(),
         elementId: z.string().optional(),
-        factIds: z.array(FactId).optional(),
+        factIds: z.array(WorldRef).optional(),
       })
       .optional(),
     done: z.number().int().min(0).optional(),
@@ -68,7 +67,7 @@ export const EngineEvent = z.discriminatedUnion("type", [
     ...base,
     type: z.literal("fact.selected"),
     stage: StageId,
-    factId: FactId,
+    factId: WorldRef,
     why: z.string().optional(),
     source: z
       .object({
@@ -84,7 +83,7 @@ export const EngineEvent = z.discriminatedUnion("type", [
     assetId: z.string(),
     path: z.string(),
     kind: z.enum(["portrait", "sprite", "tile", "prop"]),
-    factId: FactId.optional(),
+    factId: WorldRef.optional(),
     thumbnailPath: z.string().optional(),
   }),
   z.object({
@@ -98,7 +97,7 @@ export const EngineEvent = z.discriminatedUnion("type", [
       .object({
         kind: z.enum(["room", "cast", "object", "clue", "dialogue"]),
         id: z.string(),
-        placeId: FactId.optional(),
+        placeId: WorldRef.optional(),
         tile: TilePos.optional(),
       })
       .optional(),
@@ -119,7 +118,7 @@ export const EngineEvent = z.discriminatedUnion("type", [
     stage: StageId,
     severity: z.enum(["error", "warning"]),
     message: z.string(),
-    factIds: z.array(FactId),
+    factIds: z.array(WorldRef),
     elementId: z.string().optional(),
   }),
   z.object({

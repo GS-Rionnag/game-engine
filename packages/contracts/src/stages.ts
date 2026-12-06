@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { BlueprintObject, CastMember, DialogueGraph, Provenance } from "./blueprint";
-import { FactId } from "./world";
+import { BlueprintObject, CastMember, DialogueGraph, Provenance, WorldRef } from "./blueprint";
 
 const Question = z.object({
   id: z.string().describe("Short stable id, e.g. tone."),
@@ -23,7 +22,7 @@ export const DirectorOutput = z.object({
     .min(3)
     .max(5),
   featured: z
-    .array(FactId)
+    .array(WorldRef)
     .max(12)
     .optional()
     .describe("Optional ids of world characters/places/objects the game should feature."),
@@ -31,7 +30,7 @@ export const DirectorOutput = z.object({
 export type DirectorOutput = z.infer<typeof DirectorOutput>;
 
 const Pick = z.object({
-  id: FactId.describe("A fact id that exists in the world summary; never invent ids."),
+  id: WorldRef.describe("A world entity id that exists in the world summary; never invent ids."),
   why: z.string().describe("One sentence on why this belongs in the game."),
 });
 
@@ -50,13 +49,13 @@ export type LorekeeperOutput = z.infer<typeof LorekeeperOutput>;
 const Side = z.enum(["north", "south", "east", "west"]);
 
 const DesignRoom = z.object({
-  placeId: FactId.describe("A place id chosen by the Lorekeeper."),
+  placeId: WorldRef.describe("A place id chosen by the Lorekeeper."),
   width: z.number().int().min(6).max(14).describe("Room width in tiles."),
   height: z.number().int().min(5).max(10).describe("Room height in tiles."),
   exits: z
     .array(
       z.object({
-        toPlaceId: FactId.describe("The room this door leads to; that room needs a door back."),
+        toPlaceId: WorldRef.describe("The room this door leads to; that room needs a door back."),
         side: Side.describe("Which wall the door is on; a layout step centres it on that wall."),
       }),
     )
@@ -69,7 +68,7 @@ const DesignCast = z.object({
   role: CastMember.shape.role.describe(
     "player for the one playable character; culprit for exactly one suspect; witness or npc for others.",
   ),
-  placeId: FactId.describe("The room this character stands in."),
+  placeId: WorldRef.describe("The room this character stands in."),
   x: z.number().int().min(0).describe("Tile column inside the room's floor (not on a wall)."),
   y: z.number().int().min(0).describe("Tile row inside the room's floor (not on a wall)."),
   behavior: CastMember.shape.behavior,
@@ -78,7 +77,7 @@ const DesignCast = z.object({
 
 const DesignObject = z.object({
   objectId: BlueprintObject.shape.objectId,
-  placeId: FactId.describe("The room this object sits in."),
+  placeId: WorldRef.describe("The room this object sits in."),
   x: z.number().int().min(0).describe("Tile column inside the room's floor."),
   y: z.number().int().min(0).describe("Tile row inside the room's floor."),
   interaction: BlueprintObject.shape.interaction,
@@ -94,25 +93,27 @@ const DesignClue = z.object({
   text: z.string().describe("What the player learns, one or two sentences."),
   foundAt: z
     .object({
-      objectId: FactId.optional().describe("Set when the clue is found by inspecting an object."),
-      characterId: FactId.optional().describe("Set when a character reveals the clue in dialogue."),
+      objectId: WorldRef.optional().describe("Set when the clue is found by inspecting an object."),
+      characterId: WorldRef.optional().describe(
+        "Set when a character reveals the clue in dialogue.",
+      ),
     })
     .describe("Exactly one of objectId or characterId."),
-  implies: FactId.describe("The canon fact (usually the culprit's id) this clue points toward."),
+  implies: WorldRef.describe("The canon fact (usually the culprit's id) this clue points toward."),
   provenance: Provenance,
 });
 
 export const DesignerOutput = z.object({
   title: z.string(),
   logline: z.string().describe("One sentence pitch."),
-  playerCharacter: FactId.describe(
+  playerCharacter: WorldRef.describe(
     "The playable character's id; also appears in cast with role player.",
   ),
   rooms: z.array(DesignRoom).min(2).max(4),
   cast: z.array(DesignCast),
   objects: z.array(DesignObject),
   mystery: z.object({
-    culpritId: FactId.describe("The suspect who did it; must be in cast with role culprit."),
+    culpritId: WorldRef.describe("The suspect who did it; must be in cast with role culprit."),
     motive: z.string().describe("Why the culprit did it, consistent with canon."),
     clues: z
       .array(DesignClue)

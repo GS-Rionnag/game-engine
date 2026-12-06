@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AccountId, ClaudeAccount } from "./accounts";
 import { Blueprint } from "./blueprint";
+import { DatasetWorld } from "./dataset";
 import { ProviderId, ProviderStatus } from "./provider";
 import { WorldPack } from "./world";
 
@@ -11,6 +12,7 @@ export const IpcChannels = {
   getStatus: "ce:get-status",
   submitAnswers: "ce:submit-answers",
   getWorld: "ce:get-world",
+  getDataset: "ce:get-dataset",
   listGames: "ce:list-games",
   getGame: "ce:get-game",
   getPassage: "ce:get-passage",
@@ -116,3 +118,9 @@ export const Settings = z.object({
   defaultAccountId: AccountId.optional(),
 });
 export type Settings = z.infer<typeof Settings>;
+
+export const GetDatasetRequest = z.object({ worldId: WorldIdSlug });
+export type GetDatasetRequest = z.infer<typeof GetDatasetRequest>;
+
+export const GetDatasetResponse = z.object({ world: DatasetWorld });
+export type GetDatasetResponse = z.infer<typeof GetDatasetResponse>;

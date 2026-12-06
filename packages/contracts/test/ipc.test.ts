@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  GetDatasetRequest,
+  GetDatasetResponse,
   GetGameRequest,
   GetPassageRequest,
   GetPassageResponse,
@@ -138,5 +140,22 @@ describe("getPassage and settings", () => {
       expect(Settings.safeParse({ theme: "dark", motion }).success).toBe(true);
     }
     expect(Settings.safeParse({ theme: "dark", motion: "none" }).success).toBe(false);
+  });
+});
+
+describe("ipc dataset channel", () => {
+  it("has a unique channel name", () => {
+    expect(IpcChannels.getDataset).toBe("ce:get-dataset");
+    const values = Object.values(IpcChannels);
+    expect(new Set(values).size).toBe(values.length);
+  });
+  it("GetDatasetRequest takes a slug worldId only", () => {
+
+    for (const worldId of ["Bad Id", "", "../x"]) {
+      expect(GetDatasetRequest.safeParse({ worldId }).success, worldId).toBe(false);
+    }
+  });
+  it("GetDatasetResponse requires a world", () => {
+    expect(GetDatasetResponse.safeParse({}).success).toBe(false);
   });
 });
