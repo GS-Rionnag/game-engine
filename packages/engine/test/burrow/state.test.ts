@@ -527,6 +527,7 @@ describe("reduce: customer chat, director turns, question cards", () => {
       }),
       rejections,
       forced: true,
+      consumedCustomer: 1,
     });
     expect(next.turns).toEqual([
       { n: 1, seq: 6, forced: true, appliedWritesBefore: 3, rejections },
@@ -542,6 +543,53 @@ describe("reduce: customer chat, director turns, question cards", () => {
       { type: "order.canceled", orderId: "o-1" },
       { type: "bot.retired", botId: "scribe-1" },
     ]);
+  });
+
+  describe("director.turn consumedCustomer", () => {
+    const base = (consumedCustomer?: number): BurrowAction => ({
+      t: "director.turn",
+      turn: turn({}),
+      rejections: [],
+      forced: false,
+      ...(consumedCustomer === undefined ? {} : { consumedCustomer }),
+    });
+
+    it("clears exactly the messages the turn's summary held", () => {
+      const wb = makeWb({ pendingCustomer: ["A", "B"] });
+      expect(run(wb, base(2)).wb.pendingCustomer).toEqual([]);
+      expect(run(wb, base(1)).wb.pendingCustomer).toEqual(["B"]);
+    });
+
+    it("keeps a message that arrives while the turn is running", () => {
+      const { wb: next } = run(
+        makeWb({ pendingCustomer: ["A"] }),
+        // the turn's summary was built with A (consumed 1); C lands before its result is reduced
+        { t: "customer.message", text: "C" },
+        base(1),
+      );
+      expect(next.pendingCustomer).toEqual(["C"]);
+    });
+
+    it("an absent field clears nothing", () => {
+      const wb = makeWb({ pendingCustomer: ["A", "B"] });
+      expect(run(wb, base()).wb.pendingCustomer).toEqual(["A", "B"]);
+    });
+
+    it("fold replays the same pending messages as the live reducer", () => {
+      const actions: BurrowAction[] = [
+        { t: "build.start", buildId: "b-x", prompt: "p", config: makeConfig() },
+        { t: "customer.message", text: "A" },
+        { t: "customer.message", text: "B" },
+        { t: "customer.message", text: "C" },
+        base(2),
+      ];
+      const records = deepFreeze(actions.map((a, i) => ({ seq: i + 1, at: 1000 + i, a })));
+      let live: Workbench | undefined;
+      for (const r of records) live = reduce(live ?? makeWb(), r.a, r).wb;
+      const folded = fold(records);
+      expect(folded).toStrictEqual(live);
+      expect(folded.pendingCustomer).toEqual(["C"]);
+    });
   });
 
   it("bot.spawn / bot.retire", () => {
@@ -709,6 +757,7 @@ describe("fold", () => {
       turn: turn({ cancel: ["o-extra"] }),
       rejections: [{ path: "spawn[0]", reason: "cap" }],
       forced: false,
+      consumedCustomer: 1,
     },
     { t: "build.finish", title: "Owl", pitch: "Whooo" },
   ];

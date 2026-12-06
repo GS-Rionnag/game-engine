@@ -8,7 +8,8 @@
  *   (it must grow; ephemeral records in between leave gaps), else by one. `fold` passes each record,
  *   so the engine must reduce with the same record it journals to keep live state and replay equal.
  *   `meta.at` (the record's time) stamps `startedAt` / `endedAt`.
- * - **director.turn** records the `TurnRecord`, clears `pendingCustomer` (the Director has seen them),
+ * - **director.turn** records the `TurnRecord`, drops the first `consumedCustomer` (default 0) messages
+ *   from `pendingCustomer` (the ones its summary held; later arrivals stay for the next turn),
  *   and applies what the turn names by id: `say`, `cancel`, `retire`, `mute`, `waive`, `ask`. New bots
  *   and new orders get engine-assigned records, so they arrive as `bot.spawn` / `order.create`.
  *   `finish` arrives as `build.finish` once the gates pass.
@@ -181,7 +182,8 @@ function directorTurn(d: Draft, a: Extract<BurrowAction, { t: "director.turn" }>
       rejections: a.rejections,
     },
   ];
-  d.wb.pendingCustomer = [];
+  // Only what the turn's summary contained: a message that arrived mid-turn stays for the next one.
+  d.wb.pendingCustomer = d.wb.pendingCustomer.slice(Math.max(0, a.consumedCustomer ?? 0));
   const t = a.turn;
   if (t.say !== undefined) d.events.push({ type: "director.said", text: clip(t.say, 600) });
   for (const id of t.cancel ?? []) {

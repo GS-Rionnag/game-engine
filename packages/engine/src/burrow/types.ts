@@ -242,7 +242,14 @@ export type BurrowAction =
   | { t: "build.start"; buildId: string; prompt: string; config: BurrowConfig }
   | { t: "answers"; answers: Workbench["request"]["answers"] }
   | { t: "customer.message"; text: string }
-  | { t: "director.turn"; turn: DirectorTurn; rejections: Rejection[]; forced: boolean }
+  | {
+      t: "director.turn";
+      turn: DirectorTurn;
+      rejections: Rejection[];
+      forced: boolean;
+      /** How many of the oldest `pendingCustomer` messages the turn's summary contained; absent = 0. */
+      consumedCustomer?: number;
+    }
   | { t: "director.failed"; reason: string }
   | { t: "bot.spawn"; bot: BotRecord }
   | { t: "bot.retire"; botId: BotId; reason?: string }
