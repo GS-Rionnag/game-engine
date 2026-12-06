@@ -63,3 +63,34 @@ only numbers reach the renderer. Never log probe stdout beyond the parsed number
 U0 verify both probes from a clean env (+ fake-CLI fixtures) → U1 `usage.ts` contracts → {U2 Claude probe, U3 Codex
 probe} → U4 host command + main usage service + IPC/preload → U5 pure pooling/pace model → U6 the widget (header pill +
 popover, per-account rows; Settings → Accounts shows each card's windows).
+
+## U0 verification (2026-12-06, read-only spike; Claude Code 2.1.330, codex-cli 0.174.0) — both probes work
+- **Claude:** `claude -p --input-format stream-json --output-format stream-json --verbose --setting-sources ""
+  --no-session-persistence --tools "" --strict-mcp-config` (never `--bare`), env = our `childEnv` + `CLAUDE_CONFIG_DIR`.
+  Send `{"type":"control_request","request_id":"<id>","request":{"subtype":"get_usage","skip_behaviors":true}}` (an
+  `initialize` request first is optional). Exactly one stdout line comes back:
+  `{"type":"control_response","response":{"subtype":"success","request_id":"<id>","response":{…}}}`; no init, no
+  `message_start`, cost 0. 0.5–1.3 s; stdin EOF → exit 0 in ≤ 0.7 s. Body: `subscription_type`, `rate_limits_available`,
+  `rate_limits.{five_hour, seven_day}: {utilization 0–100, utilization_precise, resets_at ISO, …dollars: null}`,
+  `model_scoped: [{display_name, utilization, resets_at}]`, plus `limits[]` (`kind` session|weekly_all|weekly_scoped,
+  `percent`, `severity`, `is_active`, `scope.model.display_name`), `spend`, `extra_usage`, `seven_day_breakdown` and
+  ~25 null codename keys — **parse leniently**. Signed out: still `subtype:"success"` with `rate_limits_available:false`,
+  `rate_limits:null`.
+- **Env diagnosis:** `rate_limits_available:false` on a signed-in account happens only when `ANTHROPIC_API_KEY` or
+  `CLAUDE_CODE_OAUTH_TOKEN` overrides the stored login. `childEnv` strips both; an account may set them deliberately via
+  `mergeAccountEnv`, and then "unsupported" is the correct result.
+- **Codex:** `node <npm>/@openai/codex/bin/codex.js app-server` (wraps the native exe), clean env + default `CODEX_HOME`.
+  LF-framed JSON lines, no `"jsonrpc"` field: `{"id":1,"method":"initialize","params":{"clientInfo":{name,title,version},
+  "capabilities":{"experimentalApi":true}}}` → `{"method":"initialized"}` → `{"id":2,"method":"account/rateLimits/read",
+  "params":null}`. Unsolicited notifications arrive before and after the response (`remoteControl/status/changed`,
+  `account/updated {authMode, planType}`) — skip any line with `method`. Result: `{ordinaryUsageAllowed, rateLimits:
+  {limitId:"codex", primary:{usedPercent, windowDurationMins:300, resetsAt epoch-s}, secondary:{…10080…}, credits,
+  individualLimit, spendControlReached, planType:"plus", rateLimitReachedType}, rateLimitsByLimitId.codex,
+  rateLimitResetCredits:{availableCount, credits[]}, accountId, rateLimitUpsell}`. Signed out: JSON-RPC error
+  `{code:-32600, message:"codex account authentication required to read rate limits"}`. ~0.7 s; EOF → exit 0 fast.
+- **Side effects:** Claude rewrites `.claude.json` (+ a backup) and touches `cache/model-catalog`, `sessions/` in the
+  config dir. Codex rewrites `models_cache.json` (T3 sets `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` to avoid it — copy that),
+  touches sqlite WAL files and `.sandbox/` logs. Never point a probe at an empty `CODEX_HOME` (it seeds ~15 files).
+- **Fake-CLI fixtures must mimic:** LF framing; Claude echoes `request_id`, emits no other line for `get_usage`, accepts
+  an optional `initialize`, signed-out = success + `rate_limits_available:false`; Codex echoes numeric ids, interleaves
+  notifications, auth failure = JSON-RPC error −32600; both exit 0 promptly on stdin EOF.
