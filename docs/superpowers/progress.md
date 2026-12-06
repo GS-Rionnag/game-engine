@@ -360,3 +360,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - 2026-12-06 owner: delegates no longer run at extra-high effort — every new delegate gets `effort: high`.
 - Owner side thread "Bot style: dots" moved the bots to a particle-swarm look in Three.js (its branch; merge after
   owner sign-off and review).
+- 2026-12-06 ~22:45 UTC: the Claude Work 5-hour limit stopped W1, T1 and the T16/W6 reviews (all Opus/Sonnet high);
+  resumed in their own threads at the 5:50 pm ET reset. A T3 restart cancelled B2's verification run; re-run, green.
+- Merged since the last table update: B1a 02779c8, B5 44f947f, B9 ee50283, B1b 2a6ee80, W4 260f0fc, C2 1f7897c,
+  B8 38b64f9, B2 (see git log; three review rounds — host-only answers/import, edits persist). W0 MCP spike findings
+  31ab611. U6a usage widget: reviewed (accept) — awaiting the owner's visual sign-off before merge.
