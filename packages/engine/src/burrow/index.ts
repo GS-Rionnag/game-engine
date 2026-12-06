@@ -6,6 +6,7 @@ export * from "./gates";
 export * from "./journal";
 export * from "./journal-codec";
 export * from "./ledger";
+export * from "./mailbox";
 export * from "./memo";
 export * from "./order-machine";
 export * from "./pid-ledger";
