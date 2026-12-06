@@ -97,6 +97,8 @@ export function createHostController({
   const datasets = new Map<string, Promise<DatasetWorld>>();
   /** At most one sign-in per account id. */
   const signIns = new Map<string, AbortController>();
+  /** Every in-flight sign-in run (including superseded ones), so shutdown can wait for them. */
+  const signInRuns = new Set<Promise<unknown>>();
   let shuttingDown = false;
 
   function dataset(worldId: string): Promise<DatasetWorld> {
@@ -204,13 +206,22 @@ export function createHostController({
     signIns.set(id, controller);
     const progress = (update: Omit<SignInProgress, "id">): void =>
       post({ kind: "signInProgress", requestId, progress: { id, ...update } });
-    Promise.resolve()
+    const attempt: Promise<void> = Promise.resolve()
       .then(() => providerFor(account).signIn(method, progress, controller.signal))
-      .catch(() => progress({ state: "failed", error: "Sign-in failed." }))
+      .catch(() => {
+        try {
+          progress({ state: "failed", error: "Sign-in failed." });
+        } catch {
+          // A failing post must not turn into an unhandled rejection.
+        }
+      })
       .finally(() => {
         // A newer sign-in for the same account may already have replaced this one.
         if (signIns.get(id) === controller) signIns.delete(id);
-      });
+        signInRuns.delete(attempt);
+      })
+      .catch(() => {});
+    signInRuns.add(attempt);
   }
 
   function signOut(requestId: string, account: ResolvedAccount): void {
@@ -237,7 +248,7 @@ export function createHostController({
     const grace = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, shutdownGraceMs);
     });
-    void Promise.race([Promise.allSettled([...pipelines]), grace]).then(() => {
+    void Promise.race([Promise.allSettled([...pipelines, ...signInRuns]), grace]).then(() => {
       clearTimeout(timer);
       exit(0);
     });

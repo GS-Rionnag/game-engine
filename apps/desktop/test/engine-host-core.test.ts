@@ -71,6 +71,7 @@ function setup(
   extra: {
     loadDataset?: (id: string) => Promise<DatasetWorld>;
     providerFor?: (account: ResolvedAccount | undefined) => HostProvider;
+    onPost?: (message: HostMessage) => void;
   } = {},
 ) {
   const posted: HostMessage[] = [];
@@ -85,7 +86,10 @@ function setup(
         return fakeDataset;
       }),
     providerFor: extra.providerFor ?? (() => fakeProvider()),
-    post: (m) => posted.push(m),
+    post: (m) => {
+      extra.onPost?.(m);
+      posted.push(m);
+    },
     exit: (code) => exits.push(code),
     shutdownGraceMs: 50,
   });
@@ -606,6 +610,101 @@ describe("engine host controller", () => {
       await vi.waitFor(() => expect(exits).toEqual([0]), 30_000);
       await tick(80); // past the grace period: a second exit would have fired by now
       expect(exits).toEqual([0]);
+    });
+
+    const signInCmd = (accountId: string) => ({
+      kind: "signIn",
+      requestId: `r-${accountId}`,
+      method: "claudeai",
+      account: account(accountId),
+    });
+    /** A sign-in that settles `delayMs` after its signal aborts (or never, when null). */
+    const slowSignIn = (delayMs: number | null) => () =>
+      fakeProvider({
+        signIn: (_m, _p, signal) =>
+          new Promise<void>((resolve) => {
+            if (delayMs === null) return;
+            signal?.addEventListener("abort", () => setTimeout(resolve, delayMs));
+          }),
+      });
+
+    it("waits for an aborted sign-in to settle before exiting", async () => {
+      vi.useFakeTimers();
+      try {
+        const { host, exits } = setup(() => hanging(), { providerFor: slowSignIn(30) });
+        host.handle(signInCmd("a1"));
+        await vi.advanceTimersByTimeAsync(1);
+        host.handle({ kind: "shutdown" });
+        await vi.advanceTimersByTimeAsync(20);
+        expect(exits).toEqual([]);
+        await vi.advanceTimersByTimeAsync(15);
+        expect(exits).toEqual([0]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("exits once at the grace deadline when a sign-in never settles", async () => {
+      vi.useFakeTimers();
+      try {
+        const { host, exits } = setup(() => hanging(), { providerFor: slowSignIn(null) });
+        host.handle(signInCmd("a1"));
+        await vi.advanceTimersByTimeAsync(1);
+        host.handle({ kind: "shutdown" });
+        await vi.advanceTimersByTimeAsync(49);
+        expect(exits).toEqual([]);
+        await vi.advanceTimersByTimeAsync(2);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(exits).toEqual([0]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("builds and sign-ins share one grace deadline", async () => {
+      vi.useFakeTimers();
+      try {
+        const { host, exits } = setup(() => hanging(), { providerFor: slowSignIn(null) });
+        host.handle(start("a"));
+        host.handle(signInCmd("a1"));
+        await vi.advanceTimersByTimeAsync(1);
+        host.handle({ kind: "shutdown" });
+        await vi.advanceTimersByTimeAsync(51); // one deadline of 50ms, not 100ms
+        expect(exits).toEqual([0]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a post that throws during a sign-in failure is not an unhandled rejection", async () => {
+      const unhandled: unknown[] = [];
+      const spy = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", spy);
+      try {
+        let attempts = 0;
+        const { host, posted } = setup(() => hanging(), {
+          providerFor: () =>
+            fakeProvider({
+              signIn: async () => {
+                if (++attempts === 1) throw new Error("boom");
+              },
+            }),
+          onPost: () => {
+            if (attempts === 1) throw new Error("post failed");
+          },
+        });
+        host.handle(signInCmd("a1"));
+        await tick(10);
+        attempts = 2; // later posts work again
+        host.handle({ kind: "signInCancel", accountId: "a1" });
+        host.handle(signInCmd("a1"));
+        await tick(10);
+        expect(attempts).toBe(3);
+        expect(unhandled).toEqual([]);
+        expect(posted).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", spy);
+      }
     });
 
     it("refuses new builds once shutting down", async () => {
