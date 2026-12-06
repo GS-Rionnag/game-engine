@@ -3,8 +3,8 @@
 
    Derived bot state, in priority order:
      retiring    the Director retired it; it plays its exit until the screen sends `ui.bot-left`
-     needs-you   Director only: a question card is open, or the crew is paused for quota or sign-in. Those are the
-                 two things the spec reserves the amber for, and the Director is who holds the card and the banner.
+     needs-you   Director only: a question card is open, or the crew is paused for quota, sign-in or budget. Those
+                 are what the spec reserves the amber for, and the Director is who holds the card and the banner.
                  A customer-started pause is the customer's own doing, so it never asks for them.
      sleeping    the build finished (`build.completed`); after `build.failed` bots are simply idle
      working     it has a running order
@@ -26,6 +26,7 @@ import type {
   Note,
   OrderRec,
   OutputField,
+  PauseReason,
 } from "./burrow-state";
 
 /* ---------- bots ---------- */
@@ -78,7 +79,8 @@ function aggregate(s: BurrowState): Map<string, Agg> {
 const finished = (s: BurrowState): boolean => s.phase === "completed" || s.phase === "failed";
 
 function directorNeedsYou(s: BurrowState): boolean {
-  return s.question !== null || s.paused?.reason === "quota" || s.paused?.reason === "auth";
+  const r = s.paused?.reason;
+  return s.question !== null || r === "quota" || r === "auth" || r === "budget";
 }
 
 /** What a pause says about a queued bot's wait. Quota and customer pauses map onto the strip's reasons. */
@@ -90,6 +92,8 @@ function pauseWait(s: BurrowState): { text: string; kind?: WaitReason } | null {
       return { text: "signed out" };
     case "customer":
       return { text: "crew paused", kind: "crew" };
+    case "budget":
+      return { text: "at budget" };
     default:
       return null;
   }
@@ -380,9 +384,7 @@ export function costView(s: BurrowState): CostView {
 }
 
 /** For `<CrewControls paused>`. */
-export function pauseView(
-  s: BurrowState,
-): { reason: "quota" | "auth" | "customer"; resumesAt?: number } | null {
+export function pauseView(s: BurrowState): { reason: PauseReason; resumesAt?: number } | null {
   return s.paused;
 }
 

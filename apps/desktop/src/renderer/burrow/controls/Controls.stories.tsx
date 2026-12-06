@@ -20,7 +20,7 @@ interface StageProps {
   cost?: Cost;
   warn?: CrewControlsProps["warn"];
   /** Start paused. `resumesInMs` is turned into an absolute `resumesAt` when the stage mounts. */
-  pause?: { reason: "quota" | "auth" | "customer"; resumesInMs?: number };
+  pause?: { reason: NonNullable<CrewControlsProps["paused"]>["reason"]; resumesInMs?: number };
   account?: string;
   /** Adds a "Spend $0.50" button so the numbers can be seen (or not) ticking. */
   spendable?: boolean;
@@ -326,6 +326,19 @@ export const AuthPause: Story = {
     await expect(banner).toHaveTextContent("Paused — sign in to Claude (owner)");
     await userEvent.click(within(banner).getByRole("button", { name: "Sign in" }));
     await expect(args.onSignIn).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** A hard budget cap was reached: the needs-you look and a plain sentence; the choice is on the Director's card. */
+export const BudgetPause: Story = {
+  args: { cost: OVER, pause: { reason: "budget" } },
+  play: async ({ canvas }) => {
+    const banner = await canvas.findByTestId("pause-banner");
+    await expect(banner).toHaveAttribute("data-reason", "budget");
+    await expect(banner).toHaveTextContent("Paused at your budget — continue, raise it, or stop");
+    await expect(within(banner).queryByRole("button")).toBeNull();
+    await expect(canvas.queryByTestId("pause-countdown")).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Pause crew" })).toBeDisabled();
   },
 };
 

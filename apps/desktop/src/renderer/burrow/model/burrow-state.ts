@@ -125,6 +125,9 @@ export interface DatasetOpened {
 
 type LoreCheck = Extract<EngineEvent, { type: "lore.check" }>;
 
+/** Why the crew is paused: quota, sign-in, the customer, or a hard budget cap. */
+export type PauseReason = Extract<EngineEvent, { type: "crew.paused" }>["reason"];
+
 export interface BurrowState {
   buildId: string | null;
   /** The last seq applied (-1 before any). */
@@ -143,7 +146,7 @@ export interface BurrowState {
   notes: readonly Note[];
   question: { questions: readonly Question[]; seq: number } | null;
   opened: DatasetOpened | undefined;
-  paused: { reason: "quota" | "auth" | "customer"; resumesAt?: number } | null;
+  paused: { reason: PauseReason; resumesAt?: number } | null;
   cost: { forecastUsd: number; capUsd?: number; orders: number; warning: boolean } | null;
   /** Dollars spent: the sum of the per-call `costUsd` of `usage.updated`. */
   spentUsd: number;

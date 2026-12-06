@@ -255,6 +255,41 @@ describe("burrow reducer: the mini build", () => {
     expect(crowdBots(s)[1]?.waitReason).toBe("crew paused");
   });
 
+  it("a budget pause needs you, holds the queue and says what you can do", () => {
+    let s = s2();
+    s = run([ev({ type: "crew.paused", reason: "budget" })], s);
+    expect(pauseView(s)).toEqual({ reason: "budget" });
+    expect(directorView(s).state).toBe("needs-you");
+    expect(needsYouCount(s)).toBe(1);
+    expect(crowdBots(s).map((b) => b.waitReason)).toEqual([undefined, "at budget", "at budget"]);
+    expect(crowdBots(s)[1]?.waitKind).toBeUndefined();
+    s = run([ev({ type: "crew.resumed" })], s);
+    expect(pauseView(s)).toBeNull();
+    expect(directorView(s).state).not.toBe("needs-you");
+  });
+
+  it("ignores the studio events for now (C1 wires them)", () => {
+    const before = s2();
+    const sha = "a".repeat(64);
+    const studio = [
+      { type: "file.opened", botId: "scribe-1", path: "design.md" },
+      {
+        type: "file.written",
+        path: "src/game/a.ts",
+        by: "o-1",
+        bytes: 1,
+        hash: sha,
+        version: 1,
+        created: true,
+      },
+      { type: "order.rerun", orderId: "o-1", stalePaths: ["design.md"] },
+      { type: "brief.approved", version: 1, editedFields: [] },
+      { type: "strings.checked", key: sha, extracted: 1, captured: 1 },
+    ].map((e) => ev(e));
+    const after = run(studio, before);
+    expect({ ...after, lastSeq: before.lastSeq }).toEqual(before);
+  });
+
   it("a Tinker's blueprint patches show as a patch for its peek", () => {
     let s = run(cp1());
     s = run(
