@@ -6,7 +6,6 @@ import type {
   EngineEvent,
   ProviderStatus,
   SubmitAnswersRequest,
-  WorldPack,
 } from "@ce/contracts";
 import { type DatasetIssue, loadDataset } from "@ce/world";
 import { HostCommand, type HostMessage } from "./host-protocol";
@@ -14,12 +13,9 @@ import { isTerminalEvent } from "./ipc-routing";
 
 interface HostRunOptions {
   prompt: string;
-  /** Legacy world pack; absent when the build runs on the dataset. */
-  world?: WorldPack;
-  /** The dataset world; present only when `datasetPipeline` is on (then `world` is absent). */
-  dataset?: DatasetWorld;
-  /** Only passed with `dataset`; the legacy path derives it from the pack. */
-  worldId?: string;
+  /** The dataset world the build runs on. */
+  dataset: DatasetWorld;
+  worldId: string;
   buildId: string;
   signal: AbortSignal;
   onEvent: (event: EngineEvent) => void;
@@ -35,12 +31,11 @@ export type HostRun = (options: HostRunOptions) => HostBuild;
 
 export interface HostControllerOptions {
   run: HostRun;
-  /** Loads the world pack for an id that has already been validated as a safe slug. */
-  loadWorld: (worldId: string) => Promise<WorldPack>;
-  /** Loads `<worldsDir>/<worldId>/data/` for a validated slug; rejects with a plain message. */
-  loadDataset?: (worldId: string) => Promise<DatasetWorld>;
-  /** Run builds on the dataset instead of the legacy world pack (needs `loadDataset`). */
-  datasetPipeline?: boolean;
+  /**
+   * Loads `<worldsDir>/<worldId>/data/` for an id already validated as a safe slug; rejects with a
+   * plain, user-facing message (it becomes the `detail` of the build's `build.failed`).
+   */
+  loadDataset: (worldId: string) => Promise<DatasetWorld>;
   detect: () => Promise<ProviderStatus>;
   post: (message: HostMessage) => void;
   /** Ends the host process. */
@@ -52,14 +47,6 @@ export interface HostControllerOptions {
 interface TrackedBuild {
   controller: AbortController;
   handle?: HostBuild;
-}
-
-/**
- * Whether builds run on the dataset pipeline. It is the default (WO11.A3p); `CE_DATASET_PIPELINE=0`
- * is the only way back to the legacy world pack, until the old-pack deletion order removes it.
- */
-export function datasetPipelineEnabled(env: Record<string, string | undefined>): boolean {
-  return env.CE_DATASET_PIPELINE !== "0";
 }
 
 /** The engine host's command handling, free of Electron so it can be unit-tested. */
@@ -92,40 +79,25 @@ function describeIssue(issue: DatasetIssue): string {
 
 export function createHostController({
   run,
-  loadWorld,
   loadDataset: loadDatasetWorld,
-  datasetPipeline = false,
   detect,
   post,
   exit,
   shutdownGraceMs = 1_500,
 }: HostControllerOptions) {
   const builds = new Map<string, TrackedBuild>();
-  /** Every in-flight build pipeline (world load + run), so shutdown can wait for them. */
+  /** Every in-flight build pipeline (dataset load + run), so shutdown can wait for them. */
   const pipelines = new Set<Promise<unknown>>();
-  const worlds = new Map<string, Promise<WorldPack>>();
   const datasets = new Map<string, Promise<DatasetWorld>>();
   let shuttingDown = false;
 
   function dataset(worldId: string): Promise<DatasetWorld> {
     let cached = datasets.get(worldId);
     if (!cached) {
-      cached = loadDatasetWorld
-        ? loadDatasetWorld(worldId)
-        : Promise.reject(new Error("The engine host has no dataset loader."));
+      cached = loadDatasetWorld(worldId);
+      // A failed load is not cached, so a fixed dataset is picked up by the next build.
       datasets.set(worldId, cached);
       cached.catch(() => datasets.delete(worldId));
-    }
-    return cached;
-  }
-
-  function world(worldId: string): Promise<WorldPack> {
-    let cached = worlds.get(worldId);
-    if (!cached) {
-      cached = loadWorld(worldId);
-      worlds.set(worldId, cached);
-      // A failed load is not cached, so a fixed pack is picked up by the next build.
-      cached.catch(() => worlds.delete(worldId));
     }
     return cached;
   }
@@ -156,18 +128,14 @@ export function createHostController({
       });
     };
 
-    const source: Promise<Pick<HostRunOptions, "world" | "dataset" | "worldId">> = datasetPipeline
-      ? dataset(worldId).then((loaded) => ({ dataset: loaded, worldId }))
-      : world(worldId).then((loaded) => ({ world: loaded }));
-    const pipeline = source
+    const pipeline = dataset(worldId)
       .then(
         (loaded) => {
           if (signal.aborted) return fail("cancelled");
-          tracked.handle = run({ prompt, ...loaded, buildId, signal, onEvent });
+          tracked.handle = run({ prompt, dataset: loaded, worldId, buildId, signal, onEvent });
           return tracked.handle.done;
         },
-        (error: unknown) =>
-          fail("exited", datasetPipeline && error instanceof Error ? error.message : undefined),
+        (error: unknown) => fail("exited", error instanceof Error ? error.message : undefined),
       )
       .catch(() => fail(signal.aborted ? "cancelled" : "exited"))
       .finally(() => {

@@ -1,12 +1,11 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { DatasetWorld, EngineEvent, WorldPack } from "@ce/contracts";
+import type { DatasetWorld, EngineEvent } from "@ce/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDatasetLoader,
   createHostController,
-  datasetPipelineEnabled,
   type HostBuild,
   type HostRun,
 } from "../src/main/engine-host-core";
@@ -48,17 +47,17 @@ function hanging(): HostBuild & { settle: () => void } {
 
 const finished = (): HostBuild => ({ submitAnswers: () => {}, done: Promise.resolve() });
 
-function setup(run: HostRun, extra: { loadWorld?: (id: string) => Promise<WorldPack> } = {}) {
+function setup(run: HostRun, extra: { loadDataset?: (id: string) => Promise<DatasetWorld> } = {}) {
   const posted: HostMessage[] = [];
   const exits: number[] = [];
   const loaded: string[] = [];
   const host = createHostController({
     run,
-    loadWorld:
-      extra.loadWorld ??
+    loadDataset:
+      extra.loadDataset ??
       (async (id) => {
         loaded.push(id);
-        return fakeWorld;
+        return fakeDataset;
       }),
     detect: async () => ({ installed: true, version: "2.1.330" }),
     post: (m) => posted.push(m),
@@ -79,17 +78,18 @@ const start = (buildId: string, extra: Record<string, unknown> = {}) => ({
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 describe("engine host controller", () => {
-  it("runs a started build with the loaded world and posts each event", async () => {
-    let seenWorld: WorldPack | undefined;
+  it("runs a started build with the loaded dataset and posts each event", async () => {
+    let seen: Parameters<HostRun>[0] | undefined;
     const { host, posted } = setup((o) => {
-      seenWorld = o.world;
+      seen = o;
       o.onEvent(started(o.buildId, 0));
       o.onEvent(completed(o.buildId, 1));
       return finished();
     });
     host.handle(start("b1"));
     await tick();
-    expect(seenWorld).toBe(fakeWorld);
+    expect(seen?.dataset).toBe(fakeDataset);
+
     expect(posted.map((m) => m.kind === "event" && m.event.type)).toEqual([
       "build.started",
       "build.completed",
@@ -106,7 +106,7 @@ describe("engine host controller", () => {
 
   });
 
-  it("fails the build when its world cannot be loaded, without running it", async () => {
+  it("fails the build when its dataset cannot be loaded, without running it", async () => {
     let ran = false;
     const { host, posted } = setup(
       () => {
@@ -114,7 +114,7 @@ describe("engine host controller", () => {
         return hanging();
       },
       {
-        loadWorld: async () => {
+        loadDataset: async () => {
           throw new Error("no such world");
         },
       },
@@ -132,10 +132,10 @@ describe("engine host controller", () => {
   it("retries loading a world after a failed load", async () => {
     let attempts = 0;
     const { host, posted } = setup(() => hanging(), {
-      loadWorld: async () => {
+      loadDataset: async () => {
         attempts++;
         if (attempts === 1) throw new Error("transient");
-        return fakeWorld;
+        return fakeDataset;
       },
     });
     host.handle(start("b1"));
@@ -167,9 +167,9 @@ describe("engine host controller", () => {
         return hanging();
       },
       {
-        loadWorld: async () => {
+        loadDataset: async () => {
           await tick(5);
-          return fakeWorld;
+          return fakeDataset;
         },
       },
     );
@@ -257,7 +257,7 @@ describe("engine host controller", () => {
     const posted: HostMessage[] = [];
     const host = createHostController({
       run: () => hanging(),
-      loadWorld: async () => fakeWorld,
+      loadDataset: async () => fakeDataset,
       detect: async () => {
         throw new Error("x");
       },
@@ -356,7 +356,7 @@ describe("engine host controller", () => {
     });
   });
 
-  describe("dataset pipeline flag", () => {
+  describe("dataset loading from disk", () => {
     const miniDataset = path.resolve(
       __dirname,
       "../../../packages/world/test/fixtures/mini-dataset",
@@ -376,19 +376,17 @@ describe("engine host controller", () => {
       return dir;
     }
 
-    function datasetSetup(run: HostRun, datasetPipeline: boolean, dir = worldsDir()) {
+    function datasetSetup(run: HostRun, dir = worldsDir()) {
       const posted: HostMessage[] = [];
       const logs: string[] = [];
       const baseLoader = createDatasetLoader(dir, (l) => logs.push(l));
       const dataLoads: string[] = [];
       const host = createHostController({
         run,
-        loadWorld: async () => fakeWorld,
         loadDataset: (id) => {
           dataLoads.push(id);
           return baseLoader(id);
         },
-        datasetPipeline,
         detect: async () => ({ installed: true }),
         post: (m) => posted.push(m),
         exit: () => {},
@@ -402,46 +400,25 @@ describe("engine host controller", () => {
     // Each wait above may take up to 30 s under load; the test ceiling must outlast them (the "loads once" case waits twice).
     vi.setConfig({ testTimeout: 90_000 });
 
-    it("the dataset pipeline is the default; only CE_DATASET_PIPELINE=0 turns it off", () => {
-      expect(datasetPipelineEnabled({})).toBe(true);
-      expect(datasetPipelineEnabled({ CE_DATASET_PIPELINE: "1" })).toBe(true);
-      expect(datasetPipelineEnabled({ CE_DATASET_PIPELINE: "" })).toBe(true);
-      expect(datasetPipelineEnabled({ CE_DATASET_PIPELINE: "0" })).toBe(false);
-    });
-
-    it("flag off: runBuild gets the world pack and no dataset", async () => {
-      let seen: Parameters<HostRun>[0] | undefined;
-      const { host, dataLoads } = datasetSetup((o) => {
-        seen = o;
-        return finished();
-      }, false);
-      host.handle(start("b1"));
-      await untilRan(() => seen !== undefined);
-      expect(seen?.world).toBe(fakeWorld);
-      expect(seen?.dataset).toBeUndefined();
-      expect(dataLoads).toEqual([]);
-    });
-
-    it("flag on: runBuild gets the dataset and worldId, no world", async () => {
+    it("runBuild gets the world's dataset from disk and the worldId", async () => {
       let seen: Parameters<HostRun>[0] | undefined;
       const { host } = datasetSetup((o) => {
         seen = o;
         return finished();
-      }, true);
+      });
       host.handle(start("b1"));
       await untilRan(() => seen !== undefined);
-      expect(seen?.world).toBeUndefined();
 
       const dataset: DatasetWorld | undefined = seen?.dataset;
       expect(dataset?.characters.length).toBeGreaterThan(0);
     });
 
-    it("flag on with no data/ folder: build.failed carrying the message, run not called", async () => {
+    it("a world with no data/ folder: build.failed carrying the message, run not called", async () => {
       let ran = false;
       const { host, posted } = datasetSetup(() => {
         ran = true;
         return finished();
-      }, true);
+      });
       host.handle(start("b1", { worldId: "nodata" }));
       await untilRan(() => posted.length > 0);
       expect(ran).toBe(false);
@@ -461,7 +438,7 @@ describe("engine host controller", () => {
       const { host, dataLoads } = datasetSetup(() => {
         runs++;
         return finished();
-      }, true);
+      });
       host.handle(start("b1"));
       await untilRan(() => runs === 1);
       host.handle(start("b2"));

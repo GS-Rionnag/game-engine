@@ -51,12 +51,8 @@ type StageImpl = (data: BuildData, ctx: StageContext) => Promise<unknown>;
 
 export interface RunBuildOptions {
   prompt: string;
-  /**
-   * The dataset world (slugs, canon v2) every stage and check runs on. Required: `runBuild` throws
-   * without it. Typed optional only until the host's `CE_DATASET_PIPELINE=0` hatch (which can still
-   * hand over no dataset) is removed; then this becomes `dataset: DatasetWorld`.
-   */
-  dataset?: DatasetWorld;
+  /** The dataset world (slugs, canon v2) every stage and check runs on. */
+  dataset: DatasetWorld;
   /** The id the blueprint and the saved game carry. Defaults to the dataset's world slug. */
   worldId?: string;
   provider: AgentProvider;
@@ -200,7 +196,6 @@ type FinishedData = Required<
 export function runBuild(opts: RunBuildOptions): BuildHandle {
   const buildId = opts.buildId ?? randomUUID();
   const { dataset, prompt } = opts;
-  if (!dataset) throw new Error("runBuild needs a dataset");
   const view = createWorldView(dataset);
   const worldId = opts.worldId ?? dataset.world.slug;
   const startedAt = Date.now();

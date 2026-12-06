@@ -116,7 +116,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | WO | Status |
 |---|---|
 | A3h run-build dataset path + CLI `--dataset` | done 57a31bc |
-| A3j host dataset path behind `CE_DATASET_PIPELINE=1` (default off until A3p flips it with regenerated fixtures) | done b2f6f82 |
+| A3j host dataset path (was behind an env flag until A3p made it the default; the flag is gone, A3q1c) | done b2f6f82 |
 | A3x / A3d2 `--no-session-persistence` pinned / Lorekeeper full roster | done 45a4b66, a934a42 |
 | 10.2b auth status / sign-in / sign-out | done d507eb2 |
 | 10.3a secrets store / 10.3b account discovery | done 4213767, 849b29e |
@@ -157,7 +157,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | A3o2 synthetic real build → dataset replay log + stage fixtures (105 s, $0.23) | done 92fecf1 |
 | dedupe heuristic / B2b5a checks-runner + `slot.lock` (check-gated; e2e confirmed in the next batch) | done 03885e7, 3b8050e |
 | B5 live JSON / D6a view model (+ contract gaps, work-counting perf test) / Storybook robustness | done cf2815c, 45d6177, c3ba2b4 |
-| **A3p dataset pipeline default; e2e on a synthetic world** (`CE_DATASET_PIPELINE=0` = legacy until deleted) | done 8de1ecf |
+| **A3p dataset pipeline default; e2e on a synthetic world** (legacy escape hatch since removed, A3q1c) | done 8de1ecf |
 | **B2b5 Burrow engine shell** (journaled loop end to end under a fake clock) | done 193569c |
 | Running: B2c3 resume/kill-9, B2 seams (quota ms, build.completed title/pitch), A3q1a stage legacy removal, 10.3c accounts store, D6b Burrow screen, B4–B10 planning pass | dispatched |
 
@@ -173,5 +173,5 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - Host wiring order (10.4) must pass the account's config dir as the adapter's `configDir` option: `mergeAccountEnv` drops
   `CLAUDE_CONFIG_DIR` from env, so `resolveAccountEnv`'s `env.CLAUDE_CONFIG_DIR` must be split out or every account runs
   against `~/.claude`. Legacy pack leftovers for the A3q1 world-pack order: `build/builder.ts` (`world?`, `namesOf`),
-  `pipeline/machine.ts` (`sourceOf`), `pipeline/focus.ts` (`char.` branch); A3q1c removes `CE_DATASET_PIPELINE=0` and
-  makes `RunBuildOptions.dataset` required.
+  `pipeline/machine.ts` (`sourceOf`), `pipeline/focus.ts` (`char.` branch); A3q1c (done) removed the legacy-pack
+  env hatch and made `RunBuildOptions.dataset` required.
