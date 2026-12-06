@@ -491,3 +491,10 @@ finding the user may waive after one fix attempt.
   **Phase P:** engine-fetched media (Codex images, AI audio, CC0 sounds) must be staged into the order's overlay or
   recorded by the engine itself — `to-records` rejects assets the run didn't write; `SoundSource` lacks `internet` (S6
   addendum). **D1a:** move the `LoreCard` import before `schemas.ts` is deleted.
+- **B9 (merged, re-review: accept with notes) → B9b follow-up + B1b/B10:** continue steps journal an engine `heads-up`
+  message ("Budget limit <which>: N.") that `budgetLimits` parses back — not forgeable today (engine-only, anchored) but
+  brittle: **interim only**. Replace it with a dedicated engine-only record or `budget.raise` stored in `wb` (B1b wires
+  `applyRaise`, host origin only); keep the message as display text. **B9b (small, queued):** step from
+  `max(used, limit)` (an overshoot — limit $10, spent $16 — now re-pauses at once); `ledger.ts` ~L170 reads
+  `budgetLimits` instead of the constants; a test that resumes an engine from a journal after a continue. Mystery builds
+  lost the forced finish at turn 16 — they run until a stall or the turn-150 pause.
