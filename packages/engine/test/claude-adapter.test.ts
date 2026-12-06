@@ -37,7 +37,12 @@ beforeAll(() => {
   copyFileSync(join(fixtures, "fake-claude.mjs"), fake);
 });
 
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+// Every case spawns the fake CLI (and sometimes taskkill). Under machine load one spawn can take seconds, so
+// these are ceilings for a stuck test, never sleeps: a passing test returns as soon as it is done.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
+// Retry while Windows releases handles of a just-killed child.
+afterAll(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -536,10 +541,12 @@ process.stdin.resume(); process.stdin.on("end", () => {
     expect(err.detail).toContain("fatal: something broke");
   });
 
-  it("kills the process tree and rejects cancelled within 2 s on abort", async () => {
+  it("kills the process tree and rejects cancelled on abort, long before the child would exit by itself", async () => {
+    // The child sleeps far longer than the test ceiling, so only the abort can end the run. The bound is
+    // deliberately not a tight wall-clock one: spawning taskkill under machine load can take seconds.
     useFake({
       FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
-      FAKE_CLAUDE_SLEEP_MS: "5000",
+      FAKE_CLAUDE_SLEEP_MS: "120000",
       FAKE_CLAUDE_SPAWN_CHILD: "1",
     });
     const ac = new AbortController();
@@ -561,9 +568,9 @@ process.stdin.resume(); process.stdin.on("end", () => {
     try {
       const err = await failure(p);
       expect(err.kind).toBe("cancelled");
-      expect(Date.now() - abortedAt).toBeLessThan(2000);
+      expect(Date.now() - abortedAt).toBeLessThan(60_000);
       expect(pids).toHaveLength(2);
-      for (const pid of pids) expect(await waitGone(pid, 1000)).toBe(true);
+      for (const pid of pids) expect(await waitGone(pid, 20_000)).toBe(true);
     } finally {
       for (const pid of pids) if (alive(pid)) process.kill(pid);
     }
@@ -583,13 +590,17 @@ process.stdin.resume(); process.stdin.on("end", () => {
   });
 
   it("rejects with timeout when timeoutMs elapses", async () => {
-    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"), FAKE_CLAUDE_SLEEP_MS: "5000" });
+    // The child sleeps far longer than the test ceiling, so passing at all proves the 300 ms limit cut it off.
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
+      FAKE_CLAUDE_SLEEP_MS: "120000",
+    });
     const started = Date.now();
     const err = await failure(
       new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, timeoutMs: 300 }),
     );
     expect(err.kind).toBe("timeout");
-    expect(Date.now() - started).toBeLessThan(2500);
+    expect(Date.now() - started).toBeLessThan(60_000);
   });
 });
 

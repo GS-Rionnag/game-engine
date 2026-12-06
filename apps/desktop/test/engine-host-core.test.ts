@@ -174,7 +174,7 @@ describe("engine host controller", () => {
     );
     host.handle(start("b1"));
     host.handle({ kind: "cancel", buildId: "b1" });
-    await tick(20);
+    await vi.waitFor(() => expect(posted.length).toBeGreaterThan(0), 30_000);
     expect(ran).toBe(false);
     expect(posted[0]).toMatchObject({ event: { type: "build.failed", reason: "cancelled" } });
   });
@@ -337,7 +337,8 @@ describe("engine host controller", () => {
       const { host, exits } = setup(() => hanging());
       host.handle({ kind: "shutdown" });
       host.handle({ kind: "shutdown" });
-      await tick(80);
+      await vi.waitFor(() => expect(exits).toEqual([0]), 30_000);
+      await tick(80); // past the grace period: a second exit would have fired by now
       expect(exits).toEqual([0]);
     });
 
@@ -361,7 +362,8 @@ describe("engine host controller", () => {
     );
     const tmpDirs: string[] = [];
     afterEach(() => {
-      for (const d of tmpDirs.splice(0)) rmSync(d, { recursive: true, force: true });
+      for (const d of tmpDirs.splice(0))
+        rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     });
 
 
@@ -396,6 +398,8 @@ describe("engine host controller", () => {
     // The dataset loads from real disk, so its duration is unbounded under load: wait for the
     // observable outcome (run called / event posted) instead of sleeping a fixed time.
     const untilRan = (ran: () => boolean) => vi.waitFor(() => expect(ran()).toBe(true), 30_000);
+    // Each wait above may take up to 30 s under load; the test ceiling must outlast them (the "loads once" case waits twice).
+    vi.setConfig({ testTimeout: 90_000 });
 
     it("flag off: runBuild gets the world pack and no dataset", async () => {
       let seen: Parameters<HostRun>[0] | undefined;

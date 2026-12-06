@@ -38,6 +38,9 @@ function fakeCipher(available = true): Cipher & { available: boolean } {
   };
 }
 
+// Real file I/O (20 atomic writes in the concurrency case) can take seconds on a saturated machine: a ceiling, not a sleep.
+vi.setConfig({ testTimeout: 30_000 });
+
 const tmp = () => mkdtemp(path.join(os.tmpdir(), "ce-secrets-"));
 
 afterEach(() => {

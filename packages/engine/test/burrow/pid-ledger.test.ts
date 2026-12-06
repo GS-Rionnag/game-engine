@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { osProcessProbe, type PidEntry, PidLedger, type ProcessProbe } from "../../src/burrow";
 
 const entry = (pid: number, startedAt: number, orderId = `o-${pid}`): PidEntry => ({
@@ -24,12 +24,15 @@ function fakeProbe(live: Record<number, number>): ProcessProbe & { killed: numbe
   };
 }
 
+// Real processes are spawned here; under machine load a spawn can take seconds. Ceilings, not sleeps.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 30_000 });
+
 let dir: string;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "ce-pids-"));
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe("PidLedger", () => {
@@ -101,11 +104,13 @@ describe("PidLedger", () => {
 
 describe("osProcessProbe (real processes on this OS)", () => {
   const children: ChildProcess[] = [];
-  afterEach(() => {
-    // Only the children this test spawned.
-    for (const c of children.splice(0)) {
+  afterEach(async () => {
+    // Only the children this test spawned; wait for each to exit so nothing outlives the test.
+    const spawned = children.splice(0);
+    for (const c of spawned) {
       if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
     }
+    await Promise.all(spawned.map((c) => exited(c)));
   });
 
   function sleeper(): Promise<ChildProcess> {
@@ -131,12 +136,16 @@ describe("osProcessProbe (real processes on this OS)", () => {
     const before = Date.now();
     const target = await sleeper();
     const bystander = await sleeper();
+    const after = Date.now();
     const pidT = target.pid as number;
     const pidB = bystander.pid as number;
 
     const startedAt = await probe.startTimeOf(pidT);
     expect(startedAt).toBeDefined();
-    expect(Math.abs((startedAt as number) - before)).toBeLessThan(5000);
+    // The OS start time lies between "before spawn" and "spawn reported", give or take clock granularity;
+    // not a fixed distance from `before`, because spawning takes seconds when the machine is saturated.
+    expect(startedAt as number).toBeGreaterThanOrEqual(before - 5000);
+    expect(startedAt as number).toBeLessThanOrEqual(after + 5000);
 
     const l = new PidLedger(join(dir, "runs.jsonl"));
     await l.record(entry(pidT, startedAt as number));
@@ -148,5 +157,5 @@ describe("osProcessProbe (real processes on this OS)", () => {
     expect(bystander.signalCode).toBeNull();
     expect(await probe.startTimeOf(pidB)).toBeDefined();
     expect(await probe.startTimeOf(pidT)).toBeUndefined();
-  }, 60_000);
+  });
 });

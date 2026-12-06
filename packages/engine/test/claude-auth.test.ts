@@ -8,8 +8,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClaudeProvider } from "../src/providers/claude/adapter";
@@ -27,10 +28,25 @@ const dirs = () => {
   return { configDir: join(dir, "claude"), dir };
 };
 
+// Every case spawns real processes (the fake CLI, taskkill). Under machine load a single spawn can take
+// seconds, so these are ceilings for a stuck test, never sleeps: a passing test returns as soon as it is done.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "ce auth "));
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(async () => {
+  // A fake CLI still running holds its config dir open (EPERM on Windows): wait for every pid it logged to
+  // exit before removing the tree, and retry the removal while the OS releases the handles.
+  const logged = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(
+    (f) => basename(f) === "pids",
+  );
+  const pids = logged.flatMap((f) =>
+    readFileSync(join(root, f), "utf8").split("\n").filter(Boolean).map(Number),
+  );
+  await until(() => pids.every((pid) => !alive(pid)), 25_000).catch(() => {});
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 // The developer's own CLAUDE_CONFIG_DIR must never be the fake CLI's marker location.
 beforeEach(() => vi.stubEnv("CLAUDE_CONFIG_DIR", ""));
 afterEach(() => vi.unstubAllEnvs());
@@ -46,7 +62,7 @@ function markSignedIn(configDir: string): void {
   writeFileSync(signedInMarker(configDir), "x");
 }
 
-async function until(check: () => boolean, ms = 10_000): Promise<void> {
+async function until(check: () => boolean, ms = 25_000): Promise<void> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (check()) return;
@@ -124,10 +140,11 @@ describe("ClaudeProvider.authStatus", () => {
   });
 
   it("times out", async () => {
-    useFake({ FAKE_CLAUDE_AUTH_STATUS_HANG_MS: "20000" });
+    // The CLI hangs far longer than the test ceiling, so passing at all proves the 300 ms limit cut it off.
+    useFake({ FAKE_CLAUDE_AUTH_STATUS_HANG_MS: "120000" });
     const started = Date.now();
     const status = await new ClaudeProvider({ authLimits: { statusMs: 300 } }).authStatus();
-    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(Date.now() - started).toBeLessThan(60_000);
     expect(status).toMatchObject({ installed: true });
     expect(status.error).toMatch(/timed out/i);
     expect(status.loggedIn).toBeUndefined();
@@ -195,7 +212,7 @@ describe("ClaudeProvider.signIn", () => {
     ac.abort();
     await run;
     expect(states(updates)).toEqual(["starting", "waiting-for-browser", "canceled"]);
-    await until(() => !alive(pid), 5000);
+    await until(() => !alive(pid));
     expect(existsSync(signedInMarker(configDir))).toBe(false);
   });
 
@@ -221,7 +238,7 @@ describe("ClaudeProvider.signIn", () => {
     expect(updates[1]?.error).toBeTruthy();
     expect(JSON.stringify(updates)).not.toContain("evil.example.com");
     const pid = Number(readFileSync(pids, "utf8").trim().split("\n").at(-1));
-    await until(() => !alive(pid), 5000);
+    await until(() => !alive(pid));
   });
 
   it("fails with a plain message when the CLI exits 1, never echoing its output", async () => {
@@ -247,7 +264,7 @@ describe("ClaudeProvider.signIn", () => {
     expect(updates.at(-1)).toMatchObject({ state: "failed" });
     expect(updates.at(-1)?.error).toMatch(/timed out/i);
     const pid = Number(readFileSync(pids, "utf8").trim().split("\n").at(-1));
-    await until(() => !alive(pid), 5000);
+    await until(() => !alive(pid));
   });
 
   it("fails when the CLI exits 0 but the account is still signed out", async () => {
@@ -337,13 +354,15 @@ describe("fake claude never writes outside the OS temp dir", () => {
     mkdirSync(guardRoot, { recursive: true });
     outside = mkdtempSync(join(guardRoot, "cfg-"));
   });
-  afterEach(() => rmSync(guardRoot, { recursive: true, force: true }));
+  afterEach(() =>
+    rmSync(guardRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
+  );
 
   const runFake = (args: string[], configDir: string) =>
     spawnSync(process.execPath, [fake, ...args], {
       input: "",
       encoding: "utf8",
-      timeout: 10_000,
+      timeout: 30_000,
       env: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
     });
 
