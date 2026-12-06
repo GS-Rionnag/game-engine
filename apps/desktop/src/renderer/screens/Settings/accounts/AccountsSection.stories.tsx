@@ -3,6 +3,7 @@ import { expect, waitFor, within } from "storybook/test";
 import { AccountsSection } from "./AccountsSection";
 import {
   FIXTURE_ACCOUNTS as A,
+  FIXTURE_CANDIDATES as C,
   installAccounts,
   type MockAccountsApi,
   mockAccounts,
@@ -134,6 +135,8 @@ export const EnableToggle: Story = {
       expect.objectContaining({ id: "claude-default", enabled: false }),
     );
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
+    // Any sign-in main may still run for it is stopped.
+    await expect(api.signInCancel).toHaveBeenCalledWith("claude-default");
     await expect(personal().getByTestId("account-status")).toHaveTextContent("Off");
     // main moved the default to the next turned-on account
     await waitFor(() =>
@@ -269,8 +272,235 @@ export const Empty: Story = {
       "No Claude accounts yet.",
     );
     await expect(canvas.queryByTestId("accounts-seeding")).toBeNull();
-    await expect(canvas.queryByRole("button")).toBeNull();
+    await waitFor(() => expect(canvas.getByTestId("accounts-add")).toBeVisible());
+    await expect(canvas.queryByTestId("accounts-refresh-all")).toBeNull();
     await expect(api.list).toHaveBeenCalledTimes(1);
   },
 };
 export const EmptyDark: Story = { ...Empty, globals: dark, play: undefined };
+
+/* ------------------------------------------------------------------ add / edit / duplicate (WO10.4d) */
+
+/** Add account → a managed account: saved with a new id, its card appears and is checked, focus returns to Add. */
+export const AddAccount: Story = {
+  globals: light,
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-lab");
+    const add = canvas.getByTestId("accounts-add");
+    await userEvent.click(add);
+    await expect(add).toHaveAttribute("aria-expanded", "true");
+    const form = within(await canvas.findByTestId("account-form"));
+    await waitFor(() => expect(form.getByLabelText("Name")).toHaveFocus());
+    await userEvent.keyboard("Claude Lab");
+    await userEvent.click(form.getByTestId("account-form-save"));
+    await expect(api.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "claude-lab-2",
+        displayName: "Claude Lab",
+        managedConfigDir: true,
+      }),
+    );
+    const created = await canvas.findByTestId("account-card-claude-lab-2");
+    await waitFor(() => expect(canvas.queryByTestId("account-form")).toBeNull());
+    await expect(api.status).toHaveBeenCalledWith("claude-lab-2");
+    await expect(within(created).getByTestId("account-folder")).toHaveTextContent("claude-lab-2");
+    await waitFor(() => expect(add).toHaveFocus());
+  },
+};
+
+/** The add form open in the section, held for visual review. */
+export const AddFormOpen: Story = {
+  globals: light,
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-lab");
+    await userEvent.click(canvas.getByTestId("accounts-add"));
+    await canvas.findByTestId("account-form");
+  },
+};
+export const AddFormOpenDark: Story = { ...AddFormOpen, globals: dark };
+
+/** Edit opens below its card; Esc closes it and puts focus back on Edit. */
+export const EditFromCard: Story = {
+  globals: light,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-work");
+    const work = within(card(canvasElement, "claude-work"));
+    const edit = work.getByRole("button", { name: "Edit Claude Work" });
+    await userEvent.click(edit);
+    await expect(edit).toHaveAttribute("aria-expanded", "true");
+    const form = within(await canvas.findByTestId("account-form"));
+    await expect(form.getByLabelText("Name")).toHaveValue("Claude Work");
+    await expect(form.getByTestId("account-form-folder-path")).toHaveTextContent(".claude_work");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvas.queryByTestId("account-form")).toBeNull());
+    await waitFor(() => expect(edit).toHaveFocus());
+    await expect(api.upsert).not.toHaveBeenCalled();
+  },
+};
+
+/** Editing renames in place: the same id, the card shows the new name and is checked again. */
+export const EditRename: Story = {
+  globals: light,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-work");
+    await userEvent.click(
+      within(card(canvasElement, "claude-work")).getByRole("button", { name: "Edit Claude Work" }),
+    );
+    const name = within(await canvas.findByTestId("account-form")).getByLabelText("Name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Studio{Enter}");
+    await expect(api.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "claude-work", displayName: "Studio" }),
+    );
+    await waitFor(() =>
+      expect(within(card(canvasElement, "claude-work")).getByRole("heading")).toHaveTextContent(
+        "Studio",
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        within(card(canvasElement, "claude-work")).getByRole("button", { name: "Edit Studio" }),
+      ).toHaveFocus(),
+    );
+  },
+};
+
+/** Duplicate a proxy account: secrets must be typed again; it saves as a new account. */
+export const DuplicateFromCard: Story = {
+  globals: light,
+  beforeEach: () => {
+    api = mockAccounts({
+      accounts: [A.personal, A.proxy],
+      defaultAccountId: A.personal.id,
+      statuses: { [A.personal.id]: S.signedIn, [A.proxy.id]: S.signedIn },
+    });
+    return installAccounts(api);
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-proxy");
+    await userEvent.click(
+      within(card(canvasElement, "claude-proxy")).getByRole("button", {
+        name: "Duplicate Claude via proxy",
+      }),
+    );
+    const form = within(await canvas.findByTestId("account-form"));
+    await waitFor(() => expect(form.getByTestId("account-form-secrets-note")).toBeVisible());
+    await userEvent.type(form.getByLabelText("Variable 2 secret value"), "sk-example-copy");
+    await userEvent.click(form.getByTestId("account-form-save"));
+    await expect(api.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "claude-via-proxy-copy",
+        env: expect.arrayContaining([
+          { name: "ANTHROPIC_API_KEY", sensitive: true, value: "sk-example-copy" },
+        ]),
+      }),
+    );
+    await canvas.findByTestId("account-card-claude-via-proxy-copy");
+  },
+};
+
+/** Main refuses a save: the reason shows in the form, which stays open with what was typed. */
+export const SaveRejected: Story = {
+  globals: light,
+  beforeEach: () => {
+    api = mockAccounts({
+      accounts: [A.personal],
+      defaultAccountId: A.personal.id,
+      statuses: { [A.personal.id]: S.signedIn },
+      upsertError: "Could not save Claude Lab",
+    });
+    return installAccounts(api);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-default");
+    await userEvent.click(canvas.getByTestId("accounts-add"));
+    await userEvent.type(
+      within(await canvas.findByTestId("account-form")).getByLabelText("Name"),
+      "Claude Lab{Enter}",
+    );
+    await expect(await canvas.findByTestId("account-form-error")).toHaveTextContent(
+      "Could not save Claude Lab",
+    );
+    await expect(canvas.getByTestId("account-form")).toBeVisible();
+    await expect(canvas.queryByTestId("account-card-claude-lab")).toBeNull();
+  },
+};
+
+/* --------------------------------------------------------------------------------- found folders */
+
+const withFolders = () =>
+  mockAccounts({
+    accounts: [A.personal, A.work],
+    defaultAccountId: A.personal.id,
+    statuses: { [A.personal.id]: S.signedIn, [A.work.id]: S.signedIn },
+    candidates: [C.home, C.work, C.research],
+  });
+
+/** Look for Claude folders: new ones have Add, ones in use say "Added". Adding makes an external account. */
+export const FoundFolders: Story = {
+  globals: light,
+  beforeEach: () => {
+    api = withFolders();
+    return installAccounts(api);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-work");
+    await userEvent.click(canvas.getByRole("button", { name: "Look for Claude folders" }));
+    await expect(api.rescan).toHaveBeenCalledTimes(1);
+    const rows = await canvas.findAllByTestId("found-folder");
+    await expect(rows).toHaveLength(3);
+    const [, work, research] = rows as [HTMLElement, HTMLElement, HTMLElement];
+    await expect(work).toHaveAttribute("data-state", "added");
+    await waitFor(() => expect(within(work).getByText("Added")).toBeVisible());
+
+    await userEvent.click(canvas.getByRole("button", { name: "Add Claude Research" }));
+    await expect(api.upsert).toHaveBeenCalledWith({
+      id: "claude-research",
+      driver: "claude",
+      displayName: "Claude Research",
+      enabled: true,
+      configDir: C.research.configDir,
+      managedConfigDir: false,
+      env: [],
+    });
+    await canvas.findByTestId("account-card-claude-research");
+    await waitFor(() => expect(research).toHaveAttribute("data-state", "added"));
+    await waitFor(() =>
+      expect(within(research).getByText("Added").closest("[data-added]")).toHaveFocus(),
+    );
+    await expect(canvas.getByRole("button", { name: "Look again" })).toBeVisible();
+  },
+};
+
+/** The found list as first shown, held for visual review. */
+export const FoundFoldersList: Story = {
+  globals: light,
+  beforeEach: () => {
+    api = withFolders();
+    return installAccounts(api);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-work");
+    await userEvent.click(canvas.getByRole("button", { name: "Look for Claude folders" }));
+    await canvas.findAllByTestId("found-folder");
+  },
+};
+export const FoundFoldersListDark: Story = { ...FoundFoldersList, globals: dark };
+
+/** Nothing found: says so plainly. */
+export const FoundNone: Story = {
+  globals: light,
+  beforeEach: () => {
+    api = mockAccounts({
+      accounts: [A.personal],
+      statuses: { [A.personal.id]: S.signedIn },
+      candidates: [],
+    });
+    return installAccounts(api);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByTestId("account-card-claude-default");
+    await userEvent.click(canvas.getByRole("button", { name: "Look for Claude folders" }));
+    await expect(await canvas.findByTestId("accounts-found-none")).toBeVisible();
+  },
+};

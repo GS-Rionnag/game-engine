@@ -1,7 +1,12 @@
 import type {
+  AccountCandidate,
   AccountStatus,
   AccountsListResponse,
   ClaudeAccount,
+  ClaudeAccountInput,
+  EnvVar,
+  PickDirResponse,
+  RescanResponse,
   SignInMethod,
   SignInProgress,
 } from "@ce/contracts";
@@ -36,6 +41,19 @@ export const FIXTURE_ACCOUNTS = {
     managedConfigDir: true,
     env: [],
   },
+  /** An API-key account behind a proxy: one plain variable and one saved secret (its value is never listed). */
+  proxy: {
+    id: "claude-proxy",
+    driver: "claude",
+    displayName: "Claude via proxy",
+    enabled: true,
+    configDir: "C:\\Users\\sam\\.claude_proxy",
+    managedConfigDir: false,
+    env: [
+      { name: "ANTHROPIC_BASE_URL", sensitive: false, value: "https://llm-proxy.example.com" },
+      { name: "ANTHROPIC_API_KEY", sensitive: true, hasSecret: true },
+    ],
+  },
 } satisfies Record<string, ClaudeAccount>;
 
 const CLI = {
@@ -63,6 +81,9 @@ export const FIXTURE_STATUS = {
   },
 } satisfies Record<string, AccountStatus>;
 
+/** A folder `rescan` finds; `alreadyAdded` is otherwise worked out from the accounts at scan time. */
+type MockCandidate = Omit<AccountCandidate, "alreadyAdded"> & { alreadyAdded?: boolean };
+
 export interface MockAccountsOptions {
   accounts: ClaudeAccount[];
   defaultAccountId?: string;
@@ -78,6 +99,72 @@ export interface MockAccountsOptions {
   upsertDelayMs?: number;
   /** `signOut` answers `{ ok: false, error }` with this. */
   signOutError?: string;
+  /** `upsert` rejects with this (main refusing a save), like an IPC error would arrive. */
+  upsertError?: string;
+  /** What the folder dialog answers; `null` = cancelled. Default: cancelled. */
+  pickDirPath?: string | null;
+  /** Folders `rescan` finds (default: all of `FIXTURE_CANDIDATES`); `alreadyAdded` is worked out at scan time. */
+  candidates?: MockCandidate[];
+  /** Delay before `rescan` answers, ms. */
+  rescanDelayMs?: number;
+}
+
+/** Story fixtures: folders found on a made-up computer. */
+export const FIXTURE_CANDIDATES = {
+  home: {
+    configDir: "C:\\Users\\sam\\.claude",
+    displayName: "Claude",
+    source: "home",
+    // Main says so: the default account uses Claude's default folder, which is this one.
+    alreadyAdded: true,
+    status: { installed: true, version: "2.1.330", loggedIn: false, checkedAt: 1_765_000_000_000 },
+  },
+  work: {
+    configDir: "C:\\Users\\sam\\.claude_work",
+    displayName: "Claude Work",
+    source: "scan",
+    status: { installed: true, version: "2.1.330", loggedIn: true, checkedAt: 1_765_000_000_000 },
+  },
+  research: {
+    configDir: "C:\\Users\\sam\\.claude_research",
+    displayName: "Claude Research",
+    source: "t3",
+    status: { installed: true, version: "2.1.330", loggedIn: true, checkedAt: 1_765_000_000_000 },
+  },
+} satisfies Record<string, MockCandidate>;
+
+/** Where the mock "makes" a managed folder. */
+const MANAGED_ROOT = "C:\\Users\\sam\\AppData\\Roaming\\Character Engine\\accounts";
+
+/** Applies an upsert payload like main: secret values are kept out of the stored account (only `hasSecret`). */
+function storedAccount(
+  input: ClaudeAccountInput,
+  existing: ClaudeAccount | undefined,
+): ClaudeAccount {
+  const env: EnvVar[] = input.env.map((v) => {
+    if (!v.sensitive)
+      return {
+        name: v.name,
+        sensitive: false,
+        ...(v.value !== undefined ? { value: v.value } : {}),
+      };
+    const before = existing?.env.find((e) => e.name.toUpperCase() === v.name.toUpperCase());
+    const hasSecret = v.value !== undefined ? true : v.clear ? false : before?.hasSecret === true;
+    return { name: v.name, sensitive: true, hasSecret };
+  });
+  const configDir = input.managedConfigDir
+    ? `${MANAGED_ROOT}\\${input.id}\\claude`
+    : input.configDir;
+  return {
+    id: input.id,
+    driver: "claude",
+    displayName: input.displayName,
+    enabled: input.enabled,
+    ...(input.binaryPath !== undefined ? { binaryPath: input.binaryPath } : {}),
+    ...(configDir !== undefined ? { configDir } : {}),
+    managedConfigDir: input.managedConfigDir,
+    env,
+  };
 }
 
 /**
@@ -147,14 +234,39 @@ export function mockAccounts(opts: MockAccountsOptions) {
         throw new Error(`Turn ${account?.displayName} on before making it the default`);
       defaultAccountId = id;
     }),
-    upsert: fn(async (input: Parameters<Window["ce"]["accounts"]["upsert"]>[0]) => {
+    /** Adds or replaces by id, like main. Secret values never reach the stored account. */
+    upsert: fn(async (input: ClaudeAccountInput): Promise<ClaudeAccount> => {
       if (opts.upsertDelayMs) await new Promise((r) => setTimeout(r, opts.upsertDelayMs));
+      if (opts.upsertError) {
+        throw new Error(
+          `Error invoking remote method 'ce:accounts:upsert': Error: ${opts.upsertError}`,
+        );
+      }
       const current = accounts.find((a) => a.id === input.id);
-      if (!current) throw new Error("That account doesn't exist");
-      const next = { ...current, enabled: input.enabled };
-      accounts = accounts.map((a) => (a.id === input.id ? next : a));
+      const next = storedAccount(input, current);
+      accounts = current
+        ? accounts.map((a) => (a.id === input.id ? next : a))
+        : [...accounts, next];
+      if (!current && statuses[input.id] === undefined)
+        statuses[input.id] = { ...FIXTURE_STATUS.signedOut };
       pickDefault();
-      return next;
+      return { ...next };
+    }),
+    pickDir: fn(async (): Promise<PickDirResponse> => {
+      await new Promise((r) => setTimeout(r, 40));
+      return opts.pickDirPath ? { path: opts.pickDirPath } : {};
+    }),
+    rescan: fn(async (): Promise<RescanResponse> => {
+      await new Promise((r) => setTimeout(r, opts.rescanDelayMs ?? 150));
+      const used = new Set(accounts.map((a) => a.configDir?.toLowerCase()));
+      return {
+        candidates: (opts.candidates ?? Object.values<MockCandidate>(FIXTURE_CANDIDATES)).map(
+          (c) => ({
+            ...c,
+            alreadyAdded: c.alreadyAdded === true || used.has(c.configDir.toLowerCase()),
+          }),
+        ),
+      };
     }),
     remove: fn(async (id: string, _deleteManagedDir: boolean) => {
       accounts = accounts.filter((a) => a.id !== id);

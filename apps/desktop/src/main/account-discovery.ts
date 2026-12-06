@@ -248,8 +248,9 @@ export function displayNameFor(configDir: string, t3Name?: string): string {
     .slice(0, MAX_NAME);
 }
 
-/** A slug valid as an `AccountId` and not in `taken` (which is not modified). */
+/** A slug valid as an `AccountId`, not in `taken` (which is not modified) and not a Windows device name. */
 export function accountIdFor(displayName: string, taken: Set<string>): string {
+  const isTaken = (id: string): boolean => taken.has(id) || RESERVED_ID.test(id);
   const trim = (s: string): string => s.replace(/^-+|-+$/g, "");
   const slug =
     trim(
@@ -260,13 +261,16 @@ export function accountIdFor(displayName: string, taken: Set<string>): string {
         .replace(/[^a-z0-9]+/g, "-"),
     ).slice(0, 64) || "account";
   const base = trim(slug);
-  if (!taken.has(base)) return base;
+  if (!isTaken(base)) return base;
   for (let n = 2; ; n++) {
     const suffix = `-${n}`;
     const candidate = `${trim(base.slice(0, 64 - suffix.length))}${suffix}`;
-    if (!taken.has(candidate)) return candidate;
+    if (!isTaken(candidate)) return candidate;
   }
 }
+
+/** Windows device names: an id names a folder and secret files, so these are never used. */
+const RESERVED_ID = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 
 /**
  * The accounts to seed on first run: every signed-in candidate as an external account, the first

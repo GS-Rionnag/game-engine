@@ -418,6 +418,15 @@ describe("accountIdFor", () => {
     expect(accountIdFor("", new Set())).toBe("account");
   });
 
+  it("never yields a Windows device name (falls through to the suffixed id)", () => {
+    for (const name of ["Con", "PRN", "aux", "Nul", "COM1", "lpt9"]) {
+      const id = accountIdFor(name, new Set());
+      expect(id).toBe(`${name.toLowerCase()}-2`);
+    }
+    expect(accountIdFor("Console", new Set())).toBe("console");
+    expect(accountIdFor("Con", new Set(["con-2"]))).toBe("con-3");
+  });
+
   it("stays valid and unique when the slug is at the length limit", () => {
     const long = "x".repeat(200);
     const first = accountIdFor(long, new Set());

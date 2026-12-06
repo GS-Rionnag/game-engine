@@ -36,6 +36,12 @@ export interface AccountCardProps {
   onSignIn: (method: SignInMethod) => void;
   onSignInCancel: () => void;
   onSignOut: () => void;
+  /** Opens the edit form below the card (WO10.4d). Absent: no Edit button. */
+  onEdit?: () => void;
+  /** Opens a pre-filled copy of this account in the form below the card. Absent: no Duplicate button. */
+  onDuplicate?: () => void;
+  /** Which form this card has open below it (the button's `aria-expanded`). */
+  formOpen?: "edit" | "duplicate";
   /** Stories: open with the remove confirm showing. */
   defaultConfirmOpen?: boolean;
   /** Stories: open with the sign-out confirm showing. */
@@ -64,6 +70,9 @@ export function AccountCard({
   onSignIn,
   onSignInCancel,
   onSignOut,
+  onEdit,
+  onDuplicate,
+  formOpen,
   defaultConfirmOpen = false,
   defaultSignOutOpen = false,
   defaultOtherWaysOpen = false,
@@ -455,6 +464,32 @@ export function AccountCard({
                       leadingIcon={<RefreshIcon />}
                     >
                       Refresh
+                    </Button>
+                  )}
+                  {onEdit && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-action="edit"
+                      aria-label={`Edit ${view.name}`}
+                      aria-expanded={formOpen === "edit"}
+                      disabled={busy !== undefined}
+                      onClick={onEdit}
+                    >
+                      Edit
+                    </Button>
+                  )}
+                  {onDuplicate && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      data-action="duplicate"
+                      aria-label={`Duplicate ${view.name}`}
+                      aria-expanded={formOpen === "duplicate"}
+                      disabled={busy !== undefined}
+                      onClick={onDuplicate}
+                    >
+                      Duplicate
                     </Button>
                   )}
                   <Button
