@@ -528,3 +528,11 @@ finding the user may waive after one fix attempt.
   already leased by live orders. Studio journals from before B3a won't replay `order.start` (fine: studio not wired yet).
 - **T16 (merged) → T15 / Phase Q:** `no-captured-text` joined canon v2's code union (additive); `unknown-name` stays a
   warning — show warnings to the Inspector.
+- **B4 review (accept; reducer gate added in B4-fix) → B6 / B7b / B10:** validate has no gate keys — the Tester accepts a
+  stale `test.ok` at an old project key and the Critic/Inspector a proof from an old dist; B6 passes `keys` into validate
+  (B4-fix adds the cheap critic check `proof.key === build.test.dist?.key`). B7b/B10: the Director's actions emit
+  `brief.propose` before `order.create`. `designProblems` checks only physics + paths — a design older than the latest
+  brief still passes (B6/B7b decide whether a re-approval invalidates the design).
+- **B3b review (accept) → next state.ts order / B10:** `state.ts` ~L320 must call `dupGuard(d.wb, given.slot, given)` (else
+  the studio duplicate guard never fires in the reducer); B10 fails each `Schedule.refused` order exactly once
+  (`order.end failed`); dedupe the two `workKey` implementations (state.ts ~L624 vs order-machine).
