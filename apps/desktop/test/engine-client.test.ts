@@ -1,4 +1,4 @@
-import type { EngineEvent } from "@ce/contracts";
+import { EngineEvent, type SignInProgress } from "@ce/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createEngineClient, type HostHandle } from "../src/main/engine-client";
 
@@ -30,7 +30,9 @@ class FakeHost implements HostHandle {
   }
 }
 
-function setup(opts: { statusTimeoutMs?: number; killGraceMs?: number } = {}) {
+function setup(
+  opts: { statusTimeoutMs?: number; killGraceMs?: number; accountTimeoutMs?: number } = {},
+) {
   const hosts: FakeHost[] = [];
   const events: EngineEvent[] = [];
   let n = 0;
@@ -194,5 +196,379 @@ describe("engine client", () => {
   it("shutdown without a host resolves immediately", async () => {
     const { client } = setup();
     await expect(client.shutdown()).resolves.toBeUndefined();
+  });
+
+  describe("accounts", () => {
+    const account = { accountId: "work", env: { CLAUDE_CONFIG_DIR: "C:\\acc\\work" } };
+    const other = { accountId: "play", env: {} };
+    const progress = (
+      id: string,
+      state: SignInProgress["state"],
+      extra: Partial<SignInProgress> = {},
+    ): SignInProgress => ({ id, state, ...extra });
+    const requestIdOf = (host: FakeHost | undefined, kind: string, index = 0): string => {
+      const sent = (host?.sent ?? []) as Array<{ kind: string; requestId?: string }>;
+      const found = sent.filter((m) => m.kind === kind);
+      const id = found[index]?.requestId;
+      if (!id) throw new Error(`no ${kind} command #${index}`);
+      return id;
+    };
+
+    it("puts the account in the start command when given, and not otherwise", () => {
+      const { client, hosts } = setup();
+
+
+      expect(hosts[0]?.sent).toEqual([
+
+
+      ]);
+    });
+
+    it("failBuild emits one build.failed with the reason and detail, and forks no host", () => {
+      const { client, hosts, events } = setup();
+      const res = client.failBuild("account", "Claude Work is turned off in Settings");
+      expect(res).toEqual({ buildId: "build-1" });
+      expect(hosts).toHaveLength(0);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        type: "build.failed",
+        buildId: "build-1",
+        seq: 0,
+        reason: "account",
+        detail: "Claude Work is turned off in Settings",
+      });
+      expect(EngineEvent.safeParse(events[0]).success).toBe(true);
+    });
+
+    it("failBuild without detail omits it", () => {
+      const { client, events } = setup();
+      client.failBuild("account");
+      expect(events[0]).not.toHaveProperty("detail");
+    });
+
+    it("correlates two status requests in flight by requestId", async () => {
+      const { client, hosts } = setup();
+      const a = client.accountStatus(account);
+      const b = client.accountStatus(other);
+      expect(hosts[0]?.sent).toEqual([
+        { kind: "accountStatus", requestId: "build-1", account },
+        { kind: "accountStatus", requestId: "build-2", account: other },
+      ]);
+      const idA = requestIdOf(hosts[0], "accountStatus", 0);
+      const idB = requestIdOf(hosts[0], "accountStatus", 1);
+      hosts[0]?.emit({
+        kind: "accountStatus",
+        requestId: idB,
+        status: { installed: true, version: "B", checkedAt: 2 },
+      });
+      hosts[0]?.emit({
+        kind: "accountStatus",
+        requestId: idA,
+        status: { installed: true, version: "A", checkedAt: 1 },
+      });
+      await expect(a).resolves.toMatchObject({ version: "A" });
+      await expect(b).resolves.toMatchObject({ version: "B" });
+    });
+
+    it("ignores replies with an unknown requestId", async () => {
+      const { client, hosts } = setup();
+      const a = client.accountStatus(account);
+      hosts[0]?.emit({
+        kind: "accountStatus",
+        requestId: "forged",
+        status: { installed: true, checkedAt: 1 },
+      });
+      hosts[0]?.emit({ kind: "signOutResult", requestId: "forged", ok: true });
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId: "forged",
+        progress: progress("work", "signed-in"),
+      });
+      const id = requestIdOf(hosts[0], "accountStatus");
+      hosts[0]?.emit({
+        kind: "accountStatus",
+        requestId: id,
+        status: { installed: false, checkedAt: 3 },
+      });
+      await expect(a).resolves.toEqual({ installed: false, checkedAt: 3 });
+    });
+
+    it("correlates two sign-outs in flight by requestId", async () => {
+      const { client, hosts } = setup();
+      const a = client.signOut(account);
+      const b = client.signOut(other);
+      const idA = requestIdOf(hosts[0], "signOut", 0);
+      const idB = requestIdOf(hosts[0], "signOut", 1);
+      hosts[0]?.emit({ kind: "signOutResult", requestId: idB, ok: false, error: "nope" });
+      hosts[0]?.emit({ kind: "signOutResult", requestId: idA, ok: true });
+      await expect(a).resolves.toEqual({ ok: true });
+      await expect(b).resolves.toEqual({ ok: false, error: "nope" });
+    });
+
+    it("times out a status check and a sign-out with plain errors", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(1_000_000);
+        const { client, hosts } = setup({ accountTimeoutMs: 100 });
+        const status = client.accountStatus(account);
+        const out = client.signOut(account);
+        await vi.advanceTimersByTimeAsync(101);
+        await expect(status).resolves.toEqual({
+          installed: false,
+          checkedAt: 1_000_100,
+          error: "Timed out checking this account.",
+        });
+        await expect(out).resolves.toEqual({ ok: false, error: "Timed out signing out." });
+        // A late reply after the timeout is dropped without effect.
+        hosts[0]?.emit({
+          kind: "accountStatus",
+          requestId: requestIdOf(hosts[0], "accountStatus"),
+          status: { installed: true, checkedAt: 1 },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("uses a 20 s default account timeout", async () => {
+      vi.useFakeTimers();
+      try {
+        const { client } = setup();
+        const out = client.signOut(account);
+        let settled = false;
+        void out.then(() => {
+          settled = true;
+        });
+        await vi.advanceTimersByTimeAsync(19_999);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(2);
+        await expect(out).resolves.toMatchObject({ ok: false });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("streams sign-in progress in order and settles on signed-in", async () => {
+      const { client, hosts } = setup();
+      const seen: SignInProgress[] = [];
+      const done = client.signIn(account, "claudeai", (p) => seen.push(p));
+      expect(hosts[0]?.sent).toEqual([
+        { kind: "signIn", requestId: "build-1", method: "claudeai", account },
+      ]);
+      const requestId = requestIdOf(hosts[0], "signIn");
+      const url = "https://claude.ai/oauth/authorize?state=s";
+      for (const p of [
+        progress("work", "starting"),
+        progress("work", "waiting-for-browser", { url }),
+        progress("work", "signed-in"),
+      ]) {
+        hosts[0]?.emit({ kind: "signInProgress", requestId, progress: p });
+      }
+      await done;
+      expect(seen.map((p) => p.state)).toEqual(["starting", "waiting-for-browser", "signed-in"]);
+      expect(seen[1]?.url).toBe(url);
+      // After a terminal state the request is forgotten.
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId,
+        progress: progress("work", "failed", { error: "late" }),
+      });
+      expect(seen).toHaveLength(3);
+    });
+
+    it.each([
+      ["failed", { error: "Sign-in failed." }],
+      ["canceled", {}],
+    ] as const)("settles a sign-in on %s", async (state, extra) => {
+      const { client, hosts } = setup();
+      const seen: SignInProgress[] = [];
+      const done = client.signIn(account, "console", (p) => seen.push(p));
+      const requestId = requestIdOf(hosts[0], "signIn");
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId,
+        progress: progress("work", "starting"),
+      });
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId,
+        progress: progress("work", state, extra),
+      });
+      await done;
+      expect(seen.map((p) => p.state)).toEqual(["starting", state]);
+    });
+
+    it("supersedes a pending sign-in for the same account and drops the old run's late progress", async () => {
+      const { client, hosts } = setup();
+      const oldSeen: SignInProgress[] = [];
+      const newSeen: SignInProgress[] = [];
+      const oldDone = client.signIn(account, "claudeai", (p) => oldSeen.push(p));
+      const oldId = requestIdOf(hosts[0], "signIn", 0);
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId: oldId,
+        progress: progress("work", "starting"),
+      });
+      const newDone = client.signIn(account, "sso", (p) => newSeen.push(p));
+      const newId = requestIdOf(hosts[0], "signIn", 1);
+      expect(newId).not.toBe(oldId);
+      // The old one settles at once, without a terminal progress.
+      await oldDone;
+      // The host aborts the old run and still sends its late `canceled` under the old id.
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId: oldId,
+        progress: progress("work", "canceled"),
+      });
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId: newId,
+        progress: progress("work", "starting"),
+      });
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId: newId,
+        progress: progress("work", "signed-in"),
+      });
+      await newDone;
+      expect(oldSeen.map((p) => p.state)).toEqual(["starting"]);
+      expect(newSeen.map((p) => p.state)).toEqual(["starting", "signed-in"]);
+    });
+
+    it("lets sign-ins for different accounts run side by side", async () => {
+      const { client, hosts } = setup();
+      const a: SignInProgress[] = [];
+      const b: SignInProgress[] = [];
+      const doneA = client.signIn(account, "claudeai", (p) => a.push(p));
+      const doneB = client.signIn(other, "claudeai", (p) => b.push(p));
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId: requestIdOf(hosts[0], "signIn", 1),
+        progress: progress("play", "signed-in"),
+      });
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId: requestIdOf(hosts[0], "signIn", 0),
+        progress: progress("work", "canceled"),
+      });
+      await Promise.all([doneA, doneB]);
+      expect(a.map((p) => p.state)).toEqual(["canceled"]);
+      expect(b.map((p) => p.state)).toEqual(["signed-in"]);
+    });
+
+    it("signInCancel posts the cancel for the account and forks no host", () => {
+      const none = setup();
+      none.client.signInCancel("work");
+      expect(none.hosts).toHaveLength(0);
+
+      const { client, hosts } = setup();
+      void client.signIn(account, "claudeai", () => {});
+      client.signInCancel("work");
+      expect(hosts[0]?.sent.at(-1)).toEqual({ kind: "signInCancel", accountId: "work" });
+    });
+
+    it("strips a disallowed sign-in url (keeping the state) and passes an allowed one", async () => {
+      const { client, hosts } = setup();
+      const seen: SignInProgress[] = [];
+      const done = client.signIn(account, "claudeai", (p) => seen.push(p));
+      const requestId = requestIdOf(hosts[0], "signIn");
+      const bad = "https://claude.ai.evil.com/oauth?code=secret";
+      const good = "https://claude.ai/oauth/authorize?state=s";
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId,
+        progress: progress("work", "waiting-for-browser", { url: bad }),
+      });
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId,
+        progress: progress("work", "waiting-for-browser", { url: good }),
+      });
+      hosts[0]?.emit({ kind: "signInProgress", requestId, progress: progress("work", "canceled") });
+      await done;
+      expect(seen[0]).toEqual({ id: "work", state: "waiting-for-browser" });
+      expect(seen[0]).not.toHaveProperty("url");
+      expect(seen[1]?.url).toBe(good);
+    });
+
+    it("never logs the sign-in url, the account or its env", async () => {
+      const spies = [
+        vi.spyOn(console, "log").mockImplementation(() => {}),
+        vi.spyOn(console, "error").mockImplementation(() => {}),
+        vi.spyOn(console, "warn").mockImplementation(() => {}),
+      ];
+      try {
+        const { client, hosts } = setup();
+        const secretAccount = { accountId: "work", env: { ANTHROPIC_API_KEY: "sk-secret-value" } };
+        const done = client.signIn(secretAccount, "claudeai", () => {});
+        const requestId = requestIdOf(hosts[0], "signIn");
+        hosts[0]?.emit({
+          kind: "signInProgress",
+          requestId,
+          progress: progress("work", "waiting-for-browser", {
+            url: "https://evil.example/?code=sign-in-secret",
+          }),
+        });
+        hosts[0]?.emit({ kind: "signInProgress", requestId, progress: { id: "work" } });
+        hosts[0]?.emit({ kind: "signInProgress", requestId, progress: progress("work", "failed") });
+        await done;
+        const logged = JSON.stringify(spies.flatMap((s) => s.mock.calls));
+        expect(logged).not.toContain("sign-in-secret");
+        expect(logged).not.toContain("sk-secret-value");
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+
+    it("keeps routing when onProgress throws, with no unhandled rejection", async () => {
+      const { client, hosts } = setup();
+      const seen: SignInProgress[] = [];
+      const done = client.signIn(account, "claudeai", (p) => {
+        seen.push(p);
+        throw new Error("boom");
+      });
+      const requestId = requestIdOf(hosts[0], "signIn");
+      hosts[0]?.emit({ kind: "signInProgress", requestId, progress: progress("work", "starting") });
+      hosts[0]?.emit({
+        kind: "signInProgress",
+        requestId,
+        progress: progress("work", "signed-in"),
+      });
+      await done;
+      expect(seen.map((p) => p.state)).toEqual(["starting", "signed-in"]);
+    });
+
+    it("fails pending status, sign-out and sign-in when the host exits", async () => {
+      const { client, hosts } = setup();
+      const seen: SignInProgress[] = [];
+      const status = client.accountStatus(account);
+      const out = client.signOut(account);
+      const inn = client.signIn(other, "claudeai", (p) => seen.push(p));
+      hosts[0]?.exit(1);
+      await expect(status).resolves.toMatchObject({
+        installed: false,
+        error: "The engine stopped.",
+      });
+      await expect(out).resolves.toEqual({ ok: false, error: "The engine stopped." });
+      await inn;
+      expect(seen).toEqual([{ id: "play", state: "failed", error: "The engine stopped." }]);
+    });
+
+    it("clears its timer once a reply arrives", async () => {
+      vi.useFakeTimers();
+      try {
+        const { client, hosts } = setup({ accountTimeoutMs: 100 });
+        const status = client.accountStatus(account);
+        hosts[0]?.emit({
+          kind: "accountStatus",
+          requestId: requestIdOf(hosts[0], "accountStatus"),
+          status: { installed: true, checkedAt: 7 },
+        });
+        await expect(status).resolves.toEqual({ installed: true, checkedAt: 7 });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

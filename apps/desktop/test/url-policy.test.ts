@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { originOf } from "../src/main/url-policy";
+import { isAllowedSignInUrl, originOf } from "../src/main/url-policy";
 
 describe("originOf", () => {
   it.each([
@@ -18,4 +18,35 @@ describe("originOf", () => {
       expect(originOf(url)).toBeNull();
     },
   );
+});
+
+describe("isAllowedSignInUrl", () => {
+  it.each([
+    "https://claude.ai/oauth/authorize?code=true&client_id=x",
+    "https://claude.com/cai/oauth/authorize",
+    "https://platform.claude.com/oauth/authorize?state=abc",
+    "https://console.anthropic.com/oauth/authorize",
+    "https://sso.login.anthropic.com/start",
+  ])("allows %s", (url) => {
+    expect(isAllowedSignInUrl(url)).toBe(true);
+  });
+
+  it.each([
+    "http://claude.ai/login",
+    "https://claude.ai.evil.com/login",
+    "https://evilclaude.ai/login",
+    "https://notanthropic.com/login",
+    "https://anthropic.com.evil.net/login",
+    "https://user:pass@claude.ai/login",
+    "https://user@claude.ai/login",
+    "https://claude.ai:8443/login",
+    "https://www.claude.ai/login",
+    "javascript:alert(1)",
+    "ce-app://main/index.html",
+    "file:///C:/x",
+    "garbage",
+    "",
+  ])("refuses %j", (url) => {
+    expect(isAllowedSignInUrl(url)).toBe(false);
+  });
 });

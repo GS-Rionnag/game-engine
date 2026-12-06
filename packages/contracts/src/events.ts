@@ -39,6 +39,7 @@ export const BuildFailReason = z.enum([
   "canon",
   "exited",
   "overloaded",
+  "account",
 ]);
 export type BuildFailReason = z.infer<typeof BuildFailReason>;
 
