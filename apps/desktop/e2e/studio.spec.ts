@@ -14,8 +14,14 @@ const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 const repoRoot = path.resolve(desktopDir, "../..");
 const fixtures = path.resolve(repoRoot, "packages/engine/test/fixtures");
 const fakeClaude = path.join(fixtures, "fake-claude.mjs");
-const stageFixtures = path.join(fixtures, "stages");
+// The dataset-pipeline stage fixtures, recorded from a real build over the synthetic canal-town world
+// (packages/engine/test/fixtures/mystery-dataset). Global setup copies that dataset into a temp worlds dir.
+const stageFixtures = path.join(fixtures, "stages-dataset");
+const GAME_TITLE = "The Tidekey Goes Dark";
+const PROMPT = "a detective game where someone stole the town's heirloom key";
+// The studio's one world id; the synthetic dataset is laid out under it (see global-setup.ts).
 
+const CULPRIT_NAME = "Dorrit Marsh";
 /** Engine stage ids behind the six stage rows (tester + canon make up the checks row). */
 const STAGES = ["director", "lorekeeper", "designer", "writer", "builder", "tester", "canon"];
 
@@ -27,12 +33,20 @@ test.beforeEach(() => {
 });
 
 test.afterEach(async () => {
+  // Closing Electron can take a while when the machine is busy: give the hook its own headroom.
+  test.setTimeout(test.info().timeout + 30_000);
   await app?.close();
   app = undefined;
   rmSync(tmp, { recursive: true, force: true });
 });
 
-/** Launches the app against the real worlds/ packs, a temp games dir and the per-stage fake CLI. */
+function worldsDir(): string {
+  const dir = process.env.CE_E2E_WORLDS_DIR;
+  if (!dir) throw new Error("CE_E2E_WORLDS_DIR is not set; global-setup.ts creates it");
+  return dir;
+}
+
+/** Launches the app against the synthetic worlds dir, a temp games dir and the per-stage fake CLI. */
 async function launch(env: Record<string, string>): Promise<{ page: Page; gamesDir: string }> {
   const gamesDir = path.join(tmp, "games");
   app = await electron.launch({
@@ -40,7 +54,7 @@ async function launch(env: Record<string, string>): Promise<{ page: Page; gamesD
     cwd: desktopDir,
     env: {
       ...process.env,
-      CE_WORLDS_DIR: path.join(repoRoot, "worlds"),
+      CE_WORLDS_DIR: worldsDir(),
       CE_GAMES_DIR: gamesDir,
       CE_HIDDEN: "1",
       CE_WINDOW_SIZE: "1280x800",
@@ -82,7 +96,7 @@ test("shows the detected Claude Code version", async () => {
 test("prompt, questions, submit: all six stages finish and the game is playable and saved", async () => {
   test.setTimeout(90_000);
   const { page, gamesDir } = await launch(happy);
-
+  await startBuild(page, PROMPT);
 
   const questions = page.getByTestId("director-questions");
   await expect(questions).toBeVisible({ timeout: 15_000 });
@@ -100,7 +114,7 @@ test("prompt, questions, submit: all six stages finish and the game is playable 
   await expect(page.getByTestId("player-frame")).toBeVisible();
 
   // A saved game folder with a blueprint exists under <games>/<world>/<gameId>/.
-
+  const worldDir = path.join(gamesDir, WORLD_ID);
   const saved = readdirSync(worldDir);
   expect(saved).toHaveLength(1);
   const blueprintFile = path.join(worldDir, saved[0] as string, "blueprint.json");
@@ -121,7 +135,7 @@ test("prompt, questions, submit: all six stages finish and the game is playable 
 test("relaunching lists the saved game and opens it in the play view", async () => {
   test.setTimeout(90_000);
   const first = await launch(happy);
-
+  await startBuild(first.page, PROMPT);
   await expect(first.page.getByTestId("director-questions")).toBeVisible({ timeout: 15_000 });
   await first.page.getByTestId("submit-answers").click();
   await expect(first.page.getByTestId("play-title")).toHaveText(GAME_TITLE, { timeout: 60_000 });
@@ -145,7 +159,7 @@ test("cancel during a slow stage reports Cancelled and leaves no claude processe
     FAKE_CLAUDE_SLEEP_STAGE: "lorekeeper",
     FAKE_CLAUDE_PID_FILE: pidFile,
   });
-
+  await startBuild(page, PROMPT);
   await expect(page.getByTestId("director-questions")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("submit-answers").click();
   await expect(page.getByTestId("stage-lorekeeper")).toHaveAttribute("data-status", "running", {
@@ -167,7 +181,7 @@ test("cancel during a slow stage reports Cancelled and leaves no claude processe
 
   const pids = readFileSync(pidFile, "utf8").trim().split("\n").map(Number);
   await expect.poll(() => pids.filter(isAlive), { timeout: 15_000 }).toEqual([]);
-
+  expect(existsSync(path.join(gamesDir, WORLD_ID))).toBe(false);
 });
 
 test("missing Claude Code disables Build", async () => {
@@ -176,7 +190,7 @@ test("missing Claude Code disables Build", async () => {
   await expect(page.getByLabel("Describe your game")).toBeDisabled();
 });
 
-// Structure only: the real dataset is private, so no names or text from it appear here.
+// The synthetic canal-town dataset: structure, plus one known character to prove it is the world on screen.
 test("world explorer shows tabs, entries, an overview and clickable relationships", async () => {
   const { page } = await launch(happy);
   await page.getByTestId("nav-world").click();
@@ -193,6 +207,7 @@ test("world explorer shows tabs, entries, an overview and clickable relationship
   }
 
   await page.getByTestId("world-tab-characters").click();
+  await expect(page.getByTestId("world-entry").filter({ hasText: "Wren Ostle" })).toHaveCount(1);
   await page.getByTestId("world-entry").first().click();
   const detail = page.getByTestId("entity-detail");
   await expect(detail).toBeVisible();
@@ -215,7 +230,7 @@ test("world explorer shows tabs, entries, an overview and clickable relationship
 
 /** Builds the fake-CLI game and waits until the player has loaded. */
 async function buildPlayable(page: Page): Promise<void> {
-
+  await startBuild(page, PROMPT);
   const questions = page.getByTestId("director-questions");
   await expect(questions).toBeVisible({ timeout: 15_000 });
   // Arriving at the questions puts keyboard focus on the first one.
@@ -261,6 +276,24 @@ async function resizeWindow(width: number, height: number) {
 async function focusGame(page: Page) {
   await page.getByTestId("player-frame").focus();
   await gameFrame(page).locator("#game").focus();
+}
+
+/** Walks the open dialogue to its end: Enter on a lone "next" row, else the last numbered choice. */
+async function closeDialogue(page: Page) {
+  const frame = gameFrame(page);
+  for (let i = 0; i < 12; i++) {
+    const rows = frame.locator("[data-row]:visible");
+    const n = await rows.count();
+    if (n === 0) break;
+    // The dialogue may have closed since the count: a missing row just means there is nothing left to press.
+    const kind = await rows
+      .first()
+      .getAttribute("data-row", { timeout: 2_000 })
+      .catch(() => null);
+    if (kind === null) continue;
+    await page.keyboard.press(kind === "next" ? "Enter" : String(n));
+  }
+  await expect(frame.locator("[data-row]:visible")).toHaveCount(0);
 }
 
 const keys = async (page: Page, ...names: string[]) => {
@@ -314,7 +347,7 @@ test("Ctrl+, pressed inside the game opens Settings", async () => {
   await expect(settings).toHaveAttribute("aria-expanded", "true");
 });
 
-test("a dialogue shows the book line and focuses its first choice; a clue toasts once; a wrong accusation names no culprit", async () => {
+test("a dialogue shows the cited entity and focuses its first choice; a clue toasts once; a wrong accusation names no culprit", async () => {
   test.setTimeout(120_000);
   const { page, gamesDir } = await launch(happy);
   await buildPlayable(page);
@@ -327,17 +360,18 @@ test("a dialogue shows the book line and focuses its first choice; a clue toasts
   const frame = gameFrame(page);
   await focusGame(page);
 
-
-  await keys(page, "ArrowRight", "ArrowRight", "ArrowRight", "Space");
+  // The housekeeper (Dorrit Marsh) stands four tiles right of Wren, the player.
+  await keys(page, "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "Space");
   const row = frame.locator("[data-row]:visible").first();
   await expect(row).toBeVisible();
   await expect(row).toBeFocused();
-  // The card shows the real book line and chapter, not the fact's name.
-
+  // Asking about the spare keys gets a line that cites the dataset: the card shows the entity's
+  // gist as a quote and its "Name · Type" label, not just a slug.
   await keys(page, "1");
   const dialogue = frame.locator('[role="dialog"]').first();
+  await expect(dialogue).toContainText("Three generations of Vells");
   await expect(dialogue).toContainText(/“.{12,}”/);
-  await expect(dialogue).toContainText(/Chapter \d+/);
+  await expect(dialogue).toContainText(`${CULPRIT_NAME} · Character`);
   await expect(dialogue).not.toContainText("Built on this line");
   if (process.env.CE_SHOTS_DIR) {
     await page.waitForTimeout(700);
@@ -350,27 +384,24 @@ test("a dialogue shows the book line and focuses its first choice; a clue toasts
   }
 
   // Close the dialogue: focus returns to the game, so the arrow keys move the player again.
-  for (let i = 0; i < 12; i++) {
-    const rows = frame.locator("[data-row]:visible");
-    const n = await rows.count();
-    if (n === 0) break;
-    const onlyNext = (await rows.first().getAttribute("data-row")) === "next";
-    await page.keyboard.press(onlyNext ? "Enter" : String(n));
-  }
-  await expect(frame.locator("[data-row]:visible")).toHaveCount(0);
+  await closeDialogue(page);
   await expect(frame.locator("#game")).toBeFocused();
 
-
-  await keys(page, "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowDown", "ArrowDown");
+  // Take a clue from Ilse Crane, the witness (from beside Dorrit: left two, down three, face right
+  // to Ilse), by asking about the vault and thanking her. One toast, in the game.
+  await keys(page, "ArrowLeft", "ArrowLeft", "ArrowDown", "ArrowDown", "ArrowDown");
   await keys(page, "ArrowRight", "ArrowRight", "Space");
+  await keys(page, "1", "1");
   const gameToast = frame.getByText(/Added to notebook/);
   await expect(gameToast).toHaveCount(1);
   const clueText = (await gameToast.locator("xpath=..").locator("em").textContent()) ?? "";
   expect(clueText.length).toBeGreaterThan(10);
   await expect(page.getByText(clueText)).toHaveCount(0);
+  await closeDialogue(page);
+  await expect(frame.locator("#game")).toBeFocused();
 
   // Accuse someone who did not do it.
-
+  const worldDir = path.join(gamesDir, WORLD_ID);
   const saved = readdirSync(worldDir)[0] as string;
   const bp = JSON.parse(readFileSync(path.join(worldDir, saved, "blueprint.json"), "utf8")) as {
     cast: { characterId: string; role: string }[];
@@ -381,7 +412,7 @@ test("a dialogue shows the book line and focuses its first choice; a clue toasts
   await keys(page, "a", String(wrong + 1), "Enter");
   const ending = frame.locator('[role="dialog"]').last();
   await expect(ending).toContainText("That's not who did it.");
-
+  await expect(ending).not.toContainText(CULPRIT_NAME);
   await expect(ending).not.toContainText(bp.mystery.motive.slice(0, 20));
   if (process.env.CE_SHOTS_DIR) {
     await page.waitForTimeout(700);
@@ -395,7 +426,7 @@ test("a dialogue shows the book line and focuses its first choice; a clue toasts
 
   // Revealing the answer is an explicit opt-in.
   await ending.getByText("Reveal the answer").click();
-
+  await expect(ending).toContainText(CULPRIT_NAME);
   await expect(ending).toContainText(bp.mystery.motive.slice(0, 20));
   await expect(ending.getByText("Try again")).toBeVisible();
 });
@@ -407,8 +438,11 @@ test("keep investigating resumes the game with its clues and the accuse panel cl
   const frame = gameFrame(page);
   await focusGame(page);
   const state = () => frame.evaluate(() => (window as unknown as GameWindow).__GAME__?.state());
-  await keys(page, "ArrowDown", "ArrowDown", "ArrowRight", "ArrowRight", "Space");
+  // Ilse Crane stands two right and three down: ask about the vault and thank her for the clue.
+  await keys(page, "ArrowDown", "ArrowDown", "ArrowDown", "ArrowRight", "ArrowRight", "Space");
+  await keys(page, "1", "1");
   await expect.poll(async () => (await state())?.clues.length).toBe(1);
+  await closeDialogue(page);
   await keys(page, "a", "1", "Enter");
   await expect.poll(async () => (await state())?.outcome).toBe("lost");
   await keys(page, "Enter");

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDatasetLoader,
   createHostController,
+  datasetPipelineEnabled,
   type HostBuild,
   type HostRun,
 } from "../src/main/engine-host-core";
@@ -400,6 +401,13 @@ describe("engine host controller", () => {
     const untilRan = (ran: () => boolean) => vi.waitFor(() => expect(ran()).toBe(true), 30_000);
     // Each wait above may take up to 30 s under load; the test ceiling must outlast them (the "loads once" case waits twice).
     vi.setConfig({ testTimeout: 90_000 });
+
+    it("the dataset pipeline is the default; only CE_DATASET_PIPELINE=0 turns it off", () => {
+      expect(datasetPipelineEnabled({})).toBe(true);
+      expect(datasetPipelineEnabled({ CE_DATASET_PIPELINE: "1" })).toBe(true);
+      expect(datasetPipelineEnabled({ CE_DATASET_PIPELINE: "" })).toBe(true);
+      expect(datasetPipelineEnabled({ CE_DATASET_PIPELINE: "0" })).toBe(false);
+    });
 
     it("flag off: runBuild gets the world pack and no dataset", async () => {
       let seen: Parameters<HostRun>[0] | undefined;

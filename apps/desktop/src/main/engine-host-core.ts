@@ -54,6 +54,14 @@ interface TrackedBuild {
   handle?: HostBuild;
 }
 
+/**
+ * Whether builds run on the dataset pipeline. It is the default (WO11.A3p); `CE_DATASET_PIPELINE=0`
+ * is the only way back to the legacy world pack, until the old-pack deletion order removes it.
+ */
+export function datasetPipelineEnabled(env: Record<string, string | undefined>): boolean {
+  return env.CE_DATASET_PIPELINE !== "0";
+}
+
 /** The engine host's command handling, free of Electron so it can be unit-tested. */
 /**
  * Dataset loader for the host: reads `<worldsDir>/<worldId>/data/`, logs data issues here (dataset
