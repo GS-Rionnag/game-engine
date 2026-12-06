@@ -439,3 +439,8 @@ finding the user may waive after one fix attempt.
   `guards.inputEvents === route.events`. Add per-call caps in the play server: `entities()` ≤ 1000, `textBounds()` ≤ 256,
   `events()`/`textLog()` ≤ 2000 (the 256 KiB raw cap already bounds them). Consumers must not `Object.assign` a
   BoundedJson value (an own `"__proto__"` key would set the target's prototype) — spread or structured clone only.
+- **N4 review → A1a / Director prompt (Phase R):** `featured` requires ≥ 1 candidate and offers no "feature nobody"
+  option — fine while every world has entities; the round builder must say so. The player-role card takes no text, so
+  a "someone new" description comes from a follow-up free question (topic `other`); the Director prompt says so. Free
+  topics can repeat within a round — "latest answer" follows question order. The edit-and-approve UI strips line
+  breaks from pasted text.
