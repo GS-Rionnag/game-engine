@@ -2,6 +2,7 @@
 export * from "./budgets";
 export * from "./constants";
 export * from "./cost";
+export * from "./director";
 export * from "./gates";
 export * from "./journal";
 export * from "./journal-codec";
@@ -18,5 +19,6 @@ export * from "./slots";
 export * from "./state";
 export type * from "./types";
 export * from "./validate";
+export * from "./wake";
 export * from "./watchdog";
 export * from "./workbench";
