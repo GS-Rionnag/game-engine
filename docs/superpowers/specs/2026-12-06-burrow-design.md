@@ -1,0 +1,167 @@
+# The Burrow — design (2026-12-06)
+
+Supersedes the Live Build screen of M7 (crew cards + book pane) and the fixed stage pipeline of M3. Owner decisions
+are marked **[D]**; my calls are marked **[C]**, each with its reason, and can be overruled.
+
+## 1. Why
+
+Testing M7 surfaced four wants: (a) the build should feel like a living multi-agent studio, as our own
+orchestrated workflow does; (b) the customer should talk to the Director and steer; (c) everything that appears should
+*type* in, auto-scroll smoothly and show real content (what the Writer and Builder are writing); (d) the stakeholder supplied a real
+
+
+## 2. Decisions
+
+- **[D] Fully free Director.** No fixed stage order. The Director decides which bots exist, what they do, in what order
+  and how many run at once. **The engine guarantees the lore check (Inspector) runs at least once**, and runs again after
+  any change made since the last passing check. The Director's system prompt states this rule.
+
+  in character from the dataset (personality, voice, overview) and checked against it.
+- **[D] Commit the dataset** to the private repo. It must never be sent to external services (Context7, web search) and
+  company names stay out of commit messages.
+- **[D] No deadline pressure:** foundations first, then visuals.
+- **[C] Bots live inside the app window** (not a desktop overlay) and only on the build ("Burrow") screen and Studio's
+  New game. Reason: no focus stealing, no OS-level windows, works in hidden test mode.
+- **[C] DOM/SVG + Motion for bots, not Pixi.** There are ≤10 bots, each with text bubbles, hover states and keyboard
+  focus. DOM keeps text crisp and accessible. Roaming runs one rAF loop writing transform-only motion values. Pixi stays
+  in the game player.
+
+## 3. Bot types [C]
+
+Every bot is an agent run: a Markdown prompt file in the engine (`stages/bots/<type>.md`), its own output schema and a
+whitelist of actions. Several bots of one type may exist. The Director names each bot with a short, funny, task-related
+
+
+| Type | Colour / silhouette | Special actions (only this type) |
+|---|---|---|
+| **Director** (one, always) | cream body, red-thread scarf, slightly larger | talk to the customer, ask question cards, spawn/retire bots, send work orders, finish |
+| **Archivist** | teal, round, little spectacles | `read_dataset(slug \| query)`, the only bot that reads the dataset; returns lore cards (slug + field + text) |
+| **Planner** | amber, rounded square, pencil | `place(room / cast / object, tile)`, lays out the board |
+| **Scribe** | rose, teardrop, quill | `write(dialogue \| clue \| text)`, all player-facing words |
+| **Tinker** | blue, boxy, wrench | `assemble()`, turns the workbench into a Blueprint, runs the player-core tester, fixes structural failures |
+| **Inspector** | green, round, magnifier | `check_lore()`, canon check against the dataset + relationship graph; `bounce(order, reason)` sends work back |
+
+Final silhouettes come from the style exploration (plan WO11.C).
+
+**[D] Skills per bot type (studio kit).** Bots may use Agent Skills while building. A curated, pinned set of
+game-making skills ships in `studio-kit/skills/`, separate from this repo's own `.claude/skills` (AGENTS.md). Each bot
+type has an allowlist, and a run only sees its type's skills; the loading mechanism and candidate list come from
+the research report (Phase R). Every skill is read in full before install, pinned, and must not fetch remote
+instructions at run time.
+
+## 4. Engine: the orchestrator
+
+**Workbench** (engine state, one per build): the customer prompt and answers, lore cards, the draft blueprint (rooms, cast,
+objects, dialogue, clues, solution), the message log, and the order list.
+
+**Director turns.** The Director is called with: its system prompt (rules, bot catalogue, the lore-check rule, budgets),
+the workbench summary, and everything that happened since its last turn (order results, customer messages, inspector
+reports). It returns one structured **turn**:
+
+```ts
+DirectorTurn = {
+  say?: string,                                   // shown in chat + speech bubble
+  ask?: { questions: Question[] },                // question card; build waits for answers
+  spawn?: { type: BotType, name: string }[],
+  retire?: BotId[],
+  orders?: { id, to: BotId, task: string, refs?: Slug[], dependsOn?: OrderId[] }[],
+  finish?: { title: string, pitch: string },      // request to finish (engine may refuse, see below)
+}
+```
+
+The engine runs orders as a dependency graph, **3 at a time by default [C]**, each one a provider run with the bot type's
+prompt, the task note, and the workbench slice its type is allowed to see. When the running set drains (or a customer
+message arrives and no question is pending), the Director gets its next turn.
+
+**Guarantees (engine-enforced, not prompt-only):**
+1. `finish` is refused unless an Inspector order has passed against the *current* workbench. On refusal the
+   engine itself spawns or reuses an Inspector, runs `check_lore`, and gives the report to the Director.
+2. `finish` also requires the Tinker's Blueprint to validate (`Blueprint` zod) and the tester to win the game.
+3. Budgets [C]: ≤ 16 Director turns, ≤ 30 orders, ≤ 8 live bots, per-order timeout as today. Hitting a budget gives
+   the Director one final turn whose only option is to finish or fail with a reason.
+4. Bots never talk to each other directly. All messages go through the Director, which matches "the Director
+   chooses which agent to send to". The UI still shows notes flying Director → bot → Director.
+
+**Director memory [C].** Each turn is a fresh CLI run with a compact, engine-built summary (not `--resume`). Reason:
+predictable cost, replayable logs, no hidden session state. Revisit if quality suffers.
+
+**Customer chat.** `ce:send-message(buildId, text)` → HostCommand `message`. The message joins the Director's next turn,
+and the Director can reply, re-order work, or route a change to a specific bot. After the build finishes, the chat stays
+open on that game: new messages start a follow-up run on the same workbench (this ships after the core).
+
+**Live content.** With `--json-schema` the CLI streams the answer as partial tool-input JSON (`input_json_delta`, already
+forwarded by our adapter). A tolerant incremental JSON reader extracts string fields as they grow, so a Scribe's
+dialogue line or a Tinker's room list types out live, not just a cursor.
+
+**Events (additive):** `bot.spawned {botId, type, name}`, `bot.retired`, `message.sent {from, to, kind: task|result|
+bounce|say, text, orderId?}`, `order.started|progress {fieldPath, textDelta}|completed|failed`, `dataset.opened {botId,
+slug, field}`, `director.said {text}`, `question.asked` (reuses build.awaiting-answers), `customer.message {text}`,
+`lore.check {passed, issues}`. The existing `blueprint.patched`, `usage.updated`, `build.*` events stay.
+
+## 5. Dataset
+
+
+  `draft/`, old json) is deleted once nothing reads it.
+- `@ce/contracts` gets a lenient `DatasetWorld` schema (unknown keys pass through, `""` means unknown). `@ce/world`
+  gets `loadDataset(dir)`, `bySlug`, `related(slug, types?)`, `search(text)`, and `summary()` (for prompts).
+- Blueprint provenance currently takes `FactId` (`char.x`). Make it additive to accept dataset slugs
+
+- Canon check v2: names and entities must resolve to slugs; character–place, character–event and object–owner claims
+  are checked against `relationships`. Contradictions are issues; unknown-but-plausible items are warnings the
+  Inspector judges.
+- Tests use a tiny synthetic fixture in the same format, never the real data, so test logs never echo it.
+
+## 6. The Burrow (UI)
+
+**New game (Studio).** An empty, calm page. The Director drops in from the top edge (fall → squash on land → settle →
+blink, ~700 ms). A small prompt bubble sits beside it. On leave it hops into a hole that irises closed.
+
+**Bots.**
+- Idle bots wander slowly (wander + separation + steer away from the board and chat), blink at random intervals,
+  and turn their eyes toward the pointer.
+- Hover: lift 2 px with a squash/stretch spring and a name tag. Press: a small hop. Click: open the peek panel.
+- Working bots walk to the board region they're affecting and show a **work bubble** (≤ 3 lines) where their live output
+  types in.
+- Spawning: the Director "hatches" a bot (a pop with a little ring burst), then the name tag types in.
+- Retiring: the bot waves, shrinks, and falls through a small hole.
+- Done: bots gather around the finished board, then curl up asleep (slow breathing, z's).
+
+**Messages.** A task note folds out of the Director, flies a curved path (≤ 600 ms) to the bot, unfolds, and the task
+types into the bot's bubble. Results fly back. At most 3 notes fly at once; the rest queue. A compact **message strip**
+(collapsed by default) keeps the full log.
+
+**Director chat.** A pill docked under the Director shows its last line. Click or `/` expands it into a thread (≤ 30%
+width, ≤ 50% height) that springs back after 6 s idle while bots work. It never overlaps the board; the board reflows
+instead.
+
+**Question card.** The Director holds up a card that flies to centre, with a dimmed (not blocked) backdrop, choice
+chips plus free text, and keyboard first. The answer folds into an envelope and flies back. Esc minimises it to the
+Director's hand with a badge.
+
+**Dataset drawer** (replaces the book pane). An edge drawer of index cards grouped by type (Characters, Places,
+Objects, Events). On `dataset.opened`, the drawer opens if closed, then:
+1. It spring-scrolls to the card (custom animated scroll, not a jump).
+2. A highlighter stroke wipes across the chosen field (clip-path).
+3. The Archivist reaches in, the card lifts out, and it flies to the board or the bot.
+
+The red thread then runs from the card's slot to the board element it became.
+
+**Peek panel.** A right-side sheet for one bot: its task note, its live output (typed, auto-scrolling), the lore cards it
+used, and its result. For the Tinker, the blueprint patches show as a small structured diff.
+
+**Board.** Kept from M7, but pieces arrive by type-on: labels type with a caret, tokens stamp in. Threads stay.
+
+**Play.** Breadcrumb `Studio › <game title> › Play`, plus **Back to the Burrow**, which reopens that build's board,
+bots (asleep) and chat.
+
+**Shared motion primitives:**
+- `<TypeOn>`: an adaptive typing rate that catches up when the stream outruns it, with a caret.
+- `useSpringAutoScroll`: follows new content smoothly, pauses when the user scrolls up, and offers a "↓ latest" pill.
+- Note flight along an SVG path.
+- Hatch, retire, fall and iris transitions.
+
+**Reduced motion:** no roaming (bots sit in a row), typing becomes instant reveal, flights become crossfades.
+
+## 7. Out of scope (for now)
+Bots on other screens, sound, multiple worlds' bot themes, follow-up edits after finish (designed for, ships later),
+a Codex-driven bot type.
