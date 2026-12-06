@@ -193,7 +193,13 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | WO | Status |
 |---|---|
 | 0a B2c4 PID-ledger tune (review: accept, Opus) | done e220f22 — check 2454 tests; e2e 10/10 |
-| S1 engines in the sandbox (Opus) · S2 build in the utility process (Sonnet) · S3 replay + LLM tester (Opus) | running (shared checkout; research doc + scratch only) |
+| S3 replay + LLM tester (Opus; review: accept, Opus) | done — GO/GO: 15/15 fresh-process replays identical (batch 1/7/60/240); Sonnet won 3/3 with inputs only, 8–23 turns, $0.05–0.09/run, total $0.20. Easy level → S3b added |
+| S1 engines in the sandbox (Opus) · S2 build in the utility process (Sonnet) | running (shared checkout; research doc + scratch only) |
+| 0b-1 host provider per command + account commands (Sonnet) | running (worktree) |
 | Phase X deletion inventory (read-only, Sonnet) | running |
-| 0b host wiring, split: 0b-1 host provider per command + account commands; 0b-2a engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
+| 0b host wiring, rest: 0b-2a engine-client account requests + sign-in URL allowlist + `account` fail reason; 0b-2b accounts IPC + preload; 0b-2c index.ts wiring | queued behind the spikes (≤ 3 writers) |
 - Note (0a review): `kill9.test.ts` still cites a removed `SPAWN_TOLERANCE_MS` and a symmetric ±2 s helper window; harmless (stricter), tidy with the next engine-test order.
+- S3 carry-forwards for Phase Q / tester API v1: the proof hash is only as strong as the game's `snapshot()` (say so in
+  the tester-api skill or derive it generically); run-time text capture must be per simulation frame, not per draw; the
+  play server runs tool calls strictly in order (Sonnet sends two in one message) and must fail loudly when its MCP server
+  doesn't connect (the CLI only reports it in `init.mcp_servers`; the model then fakes tool calls as text).
