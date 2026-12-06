@@ -176,16 +176,39 @@ test("missing Claude Code disables Build", async () => {
   await expect(page.getByLabel("Describe your game")).toBeDisabled();
 });
 
-test("world explorer lists the cast and shows a source quote", async () => {
+// Structure only: the real dataset is private, so no names or text from it appear here.
+test("world explorer shows tabs, entries, an overview and clickable relationships", async () => {
   const { page } = await launch(happy);
   await page.getByTestId("nav-world").click();
   await expect(page.getByTestId("world-explorer")).toBeVisible();
-  expect(await page.getByTestId("world-list").locator("li").count()).toBeGreaterThanOrEqual(20);
 
+  const tabs = page.getByRole("tab");
+  await expect(tabs.first()).toBeVisible();
+  const tabCount = await tabs.count();
+  expect(tabCount).toBeGreaterThanOrEqual(1);
+  for (let i = 0; i < tabCount; i++) {
+    await tabs.nth(i).click();
+    await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
+    expect(await page.getByTestId("world-entry").count()).toBeGreaterThanOrEqual(1);
+  }
 
-  const card = page.getByTestId("source-card").first();
-  await expect(card).toBeVisible();
-  await expect(card).toContainText(/Chapter \d+ — /);
+  await page.getByTestId("world-tab-characters").click();
+  await page.getByTestId("world-entry").first().click();
+  const detail = page.getByTestId("entity-detail");
+  await expect(detail).toBeVisible();
+  await expect(
+    detail.locator('[data-testid^="detail-section-"][data-testid$="Overview"]').first(),
+  ).toBeVisible();
+  await expect(detail.getByTestId("detail-relationships")).toBeVisible();
+  const rows = detail.getByTestId("relationship-row");
+  expect(await rows.count()).toBeGreaterThanOrEqual(1);
+
+  const before = await detail.getAttribute("data-entity-id");
+  await detail.locator('button[data-testid="relationship-row"]').first().click();
+  await expect(page.getByTestId("entity-detail")).not.toHaveAttribute(
+    "data-entity-id",
+    before ?? "",
+  );
 });
 
 // ---- Play view ---------------------------------------------------------------------------------
