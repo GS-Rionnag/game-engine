@@ -8,7 +8,7 @@ import type {
   StartBuildResponse,
   StatusResponse,
 } from "@ce/contracts";
-import type { HostCommand } from "./host-protocol";
+import type { HostCommand, UsageProbeResult } from "./host-protocol";
 import {
   BuildTracker,
   parseCancelRequest,
@@ -37,6 +37,8 @@ export interface EngineClientOptions {
   /** How long an account status check or sign-out may take before it gives up (default 20 000). */
   accountTimeoutMs?: number;
   killGraceMs?: number;
+  /** How long a usage probe may take before it gives up as `probe-failed` (default 25 000). */
+  usageTimeoutMs?: number;
 }
 
 interface PendingStatus {
@@ -57,6 +59,13 @@ interface PendingSignIn {
 }
 
 const ENGINE_STOPPED = "The engine stopped.";
+
+/** What a usage request resolves to when the probe could not run or answer: numbers-free, fixed. */
+const probeFailed = (): UsageProbeResult => ({
+  checkedAt: Date.now(),
+  windows: [],
+  unavailable: { reason: "probe-failed" },
+});
 const SIGN_IN_TERMINAL = new Set<SignInProgress["state"]>(["signed-in", "failed", "canceled"]);
 
 /**
@@ -69,10 +78,12 @@ export function createEngineClient(options: EngineClientOptions) {
   const statusTimeoutMs = options.statusTimeoutMs ?? 15_000;
   const accountTimeoutMs = options.accountTimeoutMs ?? 20_000;
   const killGraceMs = options.killGraceMs ?? 2_000;
+  const usageTimeoutMs = options.usageTimeoutMs ?? 25_000;
   const tracker = new BuildTracker();
   const pendingStatus: PendingStatus[] = [];
   const pendingAccountStatus = new Map<string, PendingAccountRequest<AccountStatus>>();
   const pendingSignOut = new Map<string, PendingAccountRequest<{ ok: boolean; error?: string }>>();
+  const pendingUsage = new Map<string, PendingAccountRequest<UsageProbeResult>>();
   const pendingSignIn = new Map<string, PendingSignIn>();
   /** accountId -> requestId of the sign-in currently owning that account. */
   const signInByAccount = new Map<string, string>();
@@ -129,6 +140,9 @@ export function createEngineClient(options: EngineClientOptions) {
     for (const id of [...pendingSignOut.keys()]) {
       takeAccountRequest(pendingSignOut, id)?.resolve({ ok: false, error: ENGINE_STOPPED });
     }
+    for (const id of [...pendingUsage.keys()]) {
+      takeAccountRequest(pendingUsage, id)?.resolve(probeFailed());
+    }
     for (const id of [...pendingSignIn.keys()]) {
       const entry = dropSignIn(id);
       if (!entry) continue;
@@ -180,6 +194,8 @@ export function createEngineClient(options: EngineClientOptions) {
             ? { ok: message.ok }
             : { ok: message.ok, error: message.error },
         );
+      } else if (message.kind === "usageResult") {
+        takeAccountRequest(pendingUsage, message.requestId)?.resolve(message.result);
       } else if (message.kind === "signInProgress") {
         const entry = pendingSignIn.get(message.requestId);
         if (!entry) return;
@@ -299,6 +315,31 @@ export function createEngineClient(options: EngineClientOptions) {
         } catch {
           takeAccountRequest(pendingSignOut, requestId);
           resolve({ ok: false, error: ENGINE_STOPPED });
+        }
+      });
+    },
+
+    /** Never rejects: a timeout, a host exit or a send failure comes back as `probe-failed`. */
+    usage(
+      req: { provider: "claude"; account: ResolvedAccount } | { provider: "codex" },
+    ): Promise<UsageProbeResult> {
+      return new Promise<UsageProbeResult>((resolve) => {
+        const requestId = newId();
+        const timer = setTimeout(() => {
+          pendingUsage.delete(requestId);
+          resolve(probeFailed());
+        }, usageTimeoutMs);
+        pendingUsage.set(requestId, { resolve, timer });
+        try {
+          send(
+            ensureHost(),
+            req.provider === "claude"
+              ? { kind: "usage", requestId, provider: "claude", account: req.account }
+              : { kind: "usage", requestId, provider: "codex" },
+          );
+        } catch {
+          takeAccountRequest(pendingUsage, requestId);
+          resolve(probeFailed());
         }
       });
     },

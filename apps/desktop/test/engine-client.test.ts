@@ -554,6 +554,158 @@ describe("engine client", () => {
       expect(seen).toEqual([{ id: "play", state: "failed", error: "The engine stopped." }]);
     });
 
+    describe("usage", () => {
+      const okResult = {
+        checkedAt: 5,
+        plan: "max",
+        windows: [
+          { id: "five_hour", kind: "session", label: "Session", usedPercent: 10, windowMins: 300 },
+        ],
+      };
+
+      it("sends a claude usage command with the account and resolves with the host's result", async () => {
+        const { client, hosts } = setup();
+        const p = client.usage({ provider: "claude", account });
+        expect(hosts[0]?.sent).toEqual([
+          { kind: "usage", requestId: "build-1", provider: "claude", account },
+        ]);
+        hosts[0]?.emit({ kind: "usageResult", requestId: "build-1", result: okResult });
+        await expect(p).resolves.toEqual(okResult);
+      });
+
+      it("sends a codex usage command without an account", async () => {
+        const { client, hosts } = setup();
+        const p = client.usage({ provider: "codex" });
+        expect(hosts[0]?.sent).toEqual([
+          { kind: "usage", requestId: "build-1", provider: "codex" },
+        ]);
+        hosts[0]?.emit({ kind: "usageResult", requestId: "build-1", result: okResult });
+        await expect(p).resolves.toEqual(okResult);
+      });
+
+      it("correlates two usage requests in flight by requestId", async () => {
+        const { client, hosts } = setup();
+        const a = client.usage({ provider: "claude", account });
+        const b = client.usage({ provider: "claude", account: other });
+        const idA = requestIdOf(hosts[0], "usage", 0);
+        const idB = requestIdOf(hosts[0], "usage", 1);
+        hosts[0]?.emit({
+          kind: "usageResult",
+          requestId: idB,
+          result: { ...okResult, checkedAt: 2 },
+        });
+        hosts[0]?.emit({
+          kind: "usageResult",
+          requestId: idA,
+          result: { ...okResult, checkedAt: 1 },
+        });
+        await expect(a).resolves.toMatchObject({ checkedAt: 1 });
+        await expect(b).resolves.toMatchObject({ checkedAt: 2 });
+      });
+
+      it("ignores a usage reply with an unknown requestId", async () => {
+        const { client, hosts } = setup();
+        const p = client.usage({ provider: "codex" });
+        hosts[0]?.emit({ kind: "usageResult", requestId: "forged", result: okResult });
+        hosts[0]?.emit({
+          kind: "usageResult",
+          requestId: requestIdOf(hosts[0], "usage"),
+          result: { ...okResult, checkedAt: 9 },
+        });
+        await expect(p).resolves.toMatchObject({ checkedAt: 9 });
+      });
+
+      it("drops an invalid usage reply and lets the request time out as probe-failed", async () => {
+        vi.useFakeTimers();
+        try {
+          vi.setSystemTime(1_000);
+          const { client, hosts } = setup();
+          const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+          const p = client.usage({ provider: "codex" });
+          hosts[0]?.emit({
+            kind: "usageResult",
+            requestId: requestIdOf(hosts[0], "usage"),
+            result: { ...okResult, env: { SECRET: "x" } },
+          });
+          await vi.advanceTimersByTimeAsync(25_000);
+          await expect(p).resolves.toEqual({
+            checkedAt: 26_000,
+            windows: [],
+            unavailable: { reason: "probe-failed" },
+          });
+          errors.mockRestore();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("gives up after 25 seconds with probe-failed", async () => {
+        vi.useFakeTimers();
+        try {
+          vi.setSystemTime(2_000);
+          const { client } = setup();
+          const p = client.usage({ provider: "codex" });
+          await vi.advanceTimersByTimeAsync(24_999);
+          let settled = false;
+          void p.then(() => {
+            settled = true;
+          });
+          await vi.advanceTimersByTimeAsync(0);
+          expect(settled).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+          await expect(p).resolves.toEqual({
+            checkedAt: 27_000,
+            windows: [],
+            unavailable: { reason: "probe-failed" },
+          });
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("resolves probe-failed when the host exits", async () => {
+        const { client, hosts } = setup();
+        const p = client.usage({ provider: "claude", account });
+        hosts[0]?.exit(1);
+        await expect(p).resolves.toMatchObject({
+          windows: [],
+          unavailable: { reason: "probe-failed" },
+        });
+      });
+
+      it("resolves probe-failed when the host cannot be reached", async () => {
+        const { client, hosts } = setup();
+        const p0 = client.usage({ provider: "codex" });
+        hosts[0]?.emit({ kind: "usageResult", requestId: "build-1", result: okResult });
+        await p0;
+        if (hosts[0]) {
+          hosts[0].postMessage = () => {
+            throw new Error("channel closed");
+          };
+        }
+        await expect(client.usage({ provider: "codex" })).resolves.toMatchObject({
+          unavailable: { reason: "probe-failed" },
+        });
+      });
+
+      it("clears its timer once a reply arrives", async () => {
+        vi.useFakeTimers();
+        try {
+          const { client, hosts } = setup();
+          const p = client.usage({ provider: "codex" });
+          hosts[0]?.emit({
+            kind: "usageResult",
+            requestId: requestIdOf(hosts[0], "usage"),
+            result: okResult,
+          });
+          await p;
+          expect(vi.getTimerCount()).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     it("clears its timer once a reply arrives", async () => {
       vi.useFakeTimers();
       try {
