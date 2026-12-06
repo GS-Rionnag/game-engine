@@ -238,3 +238,6 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   with no UI progress) — the Settings/Studio UI should show "checking accounts…"; a relative CE_USER_DATA_DIR throws
   (dev/test only).
 - X-5 review note: AGENTS.md still calls the frame "sandboxed player frame" — reword to "game frame" when Phase U/F lands.
+- X-6 review note for Phase N: `DirectorTurn.ask` allows 1+ questions (orchestrator.ts ~L148) but
+  `build.awaiting-answers` requires 3–5 — a Director asking 1–2 questions would fail host-protocol validation. Phase N's
+  question-round contracts must reconcile them.
