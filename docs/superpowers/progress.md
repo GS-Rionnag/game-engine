@@ -214,7 +214,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | WO10.4b Accounts cards (reject: 15 s empty-list poll → main list() waits for first run → accept) | done 1e7ac20 — check 1898; e2e 5/5 |
 | WO10.4c sign-in/out flow (reject ×2 → accept, Opus) | done 037c8a0 |
 | WO10.4d add/edit/duplicate form + rescan (reject: secret rename, arrow-key dialog, device-name ids, shared folders → fixed → accept) | done 330399f |
-| WO10.6a accounts e2e (sign-in, default, secret never leaks, managed-folder removal; review: accept, Opus) | done abbf213 — check 2304; e2e 9/9. WO10.6b hardening queued (record show/focus events and assert none; never skip settings.json or secrets/* in the leak scan; `expect.poll` for the secrets-folder removal) |
+| WO10.6a accounts e2e (sign-in, default, secret never leaks, managed-folder removal; review: accept, Opus) | done abbf213 — check 2304; e2e 9/9 |
+| WO10.6b e2e hardening (review: accept with notes → applied) | done (see git log) — no show/focus events and `expectHidden` after every test; unreadable files may be skipped only if named LOCK; `expect.poll` removal; e2e 9/9 |
 | K2 studio-kit three r187 (llms-full split; mostly TSL) | done b993e6f · K2b core three skills running |
 | Phase N design (rev. 1 → 4; three Opus reviews + one verification; design converged at rev. 2, rev. 3–4 fixed the split so every order stays green) | **frozen** — `plans/2026-12-06-m12-phase-n-contracts.md`, waves W1–W19 |
 | K1 studio-kit Phaser + PixiJS | done c37fa7c |
@@ -276,7 +277,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | N4 brief contracts (reject ×2: placeholder bypasses, slug `new`, dotted TBD → fixed → accept) | done 48fe6bd |
 | A1a roles, orders, Director turn, critics (accept, Opus) | done (see git log) — check 2323 |
 | A1c IPC + settings (scope cut: no `Settings.bots`, see owner direction; review: accept with notes, Opus) | done (see git log) — check 2336; e2e 9/9 |
-| A1b events + `budget` pause (review: accept with notes → fix: `AssetSource` derived from Art/SoundSource, `order.queued.writes` 1–20, `design.updated.modules` ≥ 1) | fix running |
+| A1b events + `budget` pause (review: accept with notes → fix: `AssetSource` derived from Art/SoundSource, `order.queued.writes` 1–20, `design.updated.modules` ≥ 1) | done 4075e81 — check 2414; e2e 9/9. **Wave 4 complete** |
+| Wave 5: B0 types (Opus) ∥ C1 desktop state (Sonnet) ∥ C3 critics + phase rail (Sonnet) | running. Phase W+T design + split (Opus) running |
 ### Phase 0c usage meter (owner request)
 - Research done (`research/2026-12-06-usage-meter.md`): CLI only — Claude `get_usage` control request, Codex
   `app-server` `account/rateLimits/read`; owner OK'd Codex CLI use for usage. U0 verification running (read-only).
@@ -296,7 +298,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | U3 Codex probe (reject: unsafe reset ms → fixed → accept) | done 9e0f2e1 |
 | U5 view model (reject: stale dropped → fixed → accept; owner's numbers exact) | done 60801f5 |
 | U4a host usage command (accept) | done cdfe345 |
-| U4b main usage service | running · then U4c IPC/preload + e2e smoke, U6 widget (screenshots to the owner first) |
+| U4b main usage service (review: accept with notes → focus refresh fix) | done b89e237 — check 2462 |
+| U4c IPC/preload + e2e smoke · U6 widget (screenshots to the owner first) | queued (U4c briefed) |
 | H1 packaged builds ignore CLI overrides (reject: accounts store needed the gated env → fixed → accept) | done b852314 |
 | K2b/K2c three-core skills | done 068eb7b · 909cf3e |
 - Combined e2e after U2b + 10.4d + U3: 5/5.
