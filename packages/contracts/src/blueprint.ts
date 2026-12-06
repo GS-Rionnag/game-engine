@@ -1,20 +1,25 @@
 import { z } from "zod";
+import { DatasetSlug } from "./dataset";
 import { FactId } from "./world";
+
+/** Id of a world entity: a legacy dotted fact id or a plain slug. The two patterns never overlap. */
+export const WorldRef = z.union([FactId, DatasetSlug]).describe("A world entity id.");
+export type WorldRef = z.infer<typeof WorldRef>;
 
 export const Provenance = z
   .discriminatedUnion("kind", [
     z.strictObject({
       kind: z.literal("canon"),
       facts: z
-        .array(FactId)
+        .array(WorldRef)
         .min(1)
-        .describe("Ids of the world-pack facts that justify this element; at least one."),
+        .describe("Ids of the world entities that justify this element; at least one."),
     }),
     z.strictObject({
       kind: z.literal("invented"),
       buildsOn: z
-        .array(FactId)
-        .describe("Ids of the canon facts this invention extends or stays consistent with."),
+        .array(WorldRef)
+        .describe("Ids of the world entities this invention extends or stays consistent with."),
       note: z.string().describe("One sentence on what was invented and why it fits the canon."),
     }),
   ])
@@ -47,13 +52,13 @@ export const Effect = z.union([
 export type Effect = z.infer<typeof Effect>;
 
 export const CastMember = z.object({
-  characterId: FactId,
+  characterId: WorldRef,
   name: z
     .string()
     .optional()
     .describe("Display name from the world pack; the player falls back to the id."),
   role: z.enum(["player", "suspect", "culprit", "witness", "npc", "hazard"]),
-  placeId: FactId,
+  placeId: WorldRef,
   tile: TilePos,
   behavior: z.enum(["idle", "wander", "patrol", "follow"]),
   portrait: z.string().optional(),
@@ -64,7 +69,7 @@ export type CastMember = z.infer<typeof CastMember>;
 
 export const BlueprintPlace = z
   .object({
-    placeId: FactId,
+    placeId: WorldRef,
     name: z
       .string()
       .optional()
@@ -77,7 +82,7 @@ export const BlueprintPlace = z
     collision: z
       .array(z.array(z.boolean()))
       .describe("Same dimensions as tiles; true marks a blocked tile the player cannot enter."),
-    exits: z.array(z.object({ to: FactId, at: TilePos })),
+    exits: z.array(z.object({ to: WorldRef, at: TilePos })),
     provenance: Provenance,
   })
   .superRefine((place, ctx) => {
@@ -104,12 +109,12 @@ export const BlueprintPlace = z
 export type BlueprintPlace = z.infer<typeof BlueprintPlace>;
 
 export const BlueprintObject = z.object({
-  objectId: FactId,
+  objectId: WorldRef,
   name: z
     .string()
     .optional()
     .describe("Display name from the world pack; the player falls back to the id."),
-  placeId: FactId,
+  placeId: WorldRef,
   tile: TilePos,
   interaction: z.enum(["inspect", "collect", "use"]),
   clueId: z.string().optional(),
@@ -130,9 +135,9 @@ export const DialogueNode = z
       .array(z.string())
       .describe("Speech-style traits from the character's profile that this line uses."),
     cites: z
-      .array(FactId)
+      .array(WorldRef)
       .describe(
-        "Ids of the canon facts this line states. Required and non-empty when kind is fact.",
+        "Ids of the world entities this line states. Required and non-empty when kind is fact.",
       ),
     choices: z
       .array(
@@ -153,22 +158,22 @@ export const DialogueNode = z
 export type DialogueNode = z.infer<typeof DialogueNode>;
 
 export const DialogueGraph = z.strictObject({
-  characterId: FactId,
+  characterId: WorldRef,
   start: z.string().describe("The id of the first node."),
   nodes: z.array(DialogueNode),
 });
 export type DialogueGraph = z.infer<typeof DialogueGraph>;
 
 export const MysteryPlan = z.object({
-  culprit: FactId,
+  culprit: WorldRef,
   motive: z.string(),
   clues: z.array(
     z.object({
       id: z.string(),
       text: z.string(),
-      foundAt: z.object({ objectId: FactId.optional(), characterId: FactId.optional() }),
-      implies: FactId.describe(
-        "The canon fact (usually the culprit's id) this clue points toward.",
+      foundAt: z.object({ objectId: WorldRef.optional(), characterId: WorldRef.optional() }),
+      implies: WorldRef.describe(
+        "The world entity (usually the culprit's id) this clue points toward.",
       ),
       provenance: Provenance,
     }),
@@ -178,8 +183,8 @@ export type MysteryPlan = z.infer<typeof MysteryPlan>;
 
 export const ExplorePlan = z.object({
   goal: z.string(),
-  collectibles: z.array(FactId),
-  hazards: z.array(z.object({ ruleId: FactId, characterId: FactId.optional() })),
+  collectibles: z.array(WorldRef),
+  hazards: z.array(z.object({ ruleId: WorldRef, characterId: WorldRef.optional() })),
 });
 export type ExplorePlan = z.infer<typeof ExplorePlan>;
 
