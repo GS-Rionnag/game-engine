@@ -1,5 +1,6 @@
 /** The crew rail (DESIGN.md 1.2, 5): each pipeline stage as a crew card with a cue light and plain words. */
 import { type CrewState, deriveStandby } from "../../components/CrewCard/crew-card";
+import { isSlugId } from "../../screens/LiveBuild/world-source";
 import {
   type BuildState,
   factLabel,
@@ -51,6 +52,9 @@ function doneLine(id: UiStageId, build: BuildState): string | null {
       return live.title ?? build.stages.director.summary;
     case "lorekeeper": {
       if (live.facts.length === 0) return build.stages.lorekeeper.summary;
+      // A dataset run picks entries (slugs), which have no sources or chapters.
+      if (live.facts.every((f) => isSlugId(f.factId)))
+        return `Chose ${plural(live.facts.length, "entry", "entries")}`;
       const chapters = new Set(live.facts.flatMap((f) => (f.source ? [f.source.chapter] : [])));
       return `Chose ${plural(live.facts.length, "passage")} from ${plural(chapters.size, "chapter")}`;
     }
