@@ -6,18 +6,6 @@ const base = { buildId: "b1", at: "2026-12-05T10:00:00.000Z" };
 
 const samples = [
   { type: "build.started", prompt: "a game" },
-  { type: "stage.started", stage: "director" },
-  { type: "stage.progress", stage: "writer", message: "drafting" },
-  { type: "stage.completed", stage: "artist" },
-  { type: "stage.completed", stage: "director", output: { questions: ["who?"] } },
-  {
-    type: "stage.failed",
-    stage: "builder",
-    error: { kind: "exited", message: "boom", detail: "code 1" },
-  },
-  { type: "agent.thinking", stage: "designer", textDelta: "hmm" },
-  { type: "agent.tool", stage: "tester", name: "Read" },
-
   {
     type: "asset.created",
     assetId: "a1",
@@ -29,18 +17,6 @@ const samples = [
   { type: "asset.created", assetId: "a2", path: "assets/a2.png", kind: "tile" },
 
   { type: "test.result", ok: true, details: "all good" },
-  {
-    type: "canon.issue",
-    issueId: "i1",
-    path: "/cast/2",
-    stage: "writer",
-    severity: "warning",
-    message: "off",
-    factIds: ["place.garden"],
-  },
-  { type: "canon.resolved", issueId: "i1" },
-  { type: "canon.passed" },
-  { type: "repair.started", stage: "writer", reason: "canon" },
   {
     type: "usage.updated",
     status: "allowed",
@@ -74,32 +50,6 @@ const extras = [
     element: { kind: "room", id: "r1", placeId: "place.garden", tile: { x: 1, y: 2 } },
     provenance: { kind: "canon", facts: ["place.garden"] },
   },
-  {
-    type: "fact.selected",
-    stage: "lorekeeper",
-
-    why: "protagonist",
-    source: { chapter: 1, start: 0, end: 40 },
-  },
-  {
-    type: "stage.progress",
-    stage: "builder",
-    message: "placing",
-    focus: { kind: "room", elementId: "r1", factIds: ["place.garden"] },
-    done: 1,
-    total: 4,
-  },
-  {
-    type: "canon.issue",
-    issueId: "i2",
-    path: "/cast/0",
-    stage: "writer",
-    severity: "error",
-    message: "x",
-    factIds: [],
-    elementId: "c1",
-  },
-  { type: "canon.resolved", issueId: "i2", byStage: "writer" },
   { type: "test.result", ok: false, details: "d", check: "reachable" },
 ].map((s, i) => ({ ...base, seq: 100 + i, ...s }));
 
@@ -118,13 +68,30 @@ describe("EngineEvent additions", () => {
         value: 1,
         element: { kind: "wall", id: "x" },
       },
-
-      { type: "stage.progress", stage: "writer", message: "m", done: -1 },
-      { type: "stage.progress", stage: "writer", message: "m", focus: { elementId: "x" } },
-      { type: "canon.resolved", issueId: "i", byStage: "nobody" },
       { type: "test.result", ok: true, details: "d", check: 3 },
     ];
     for (const e of bad) expect(EngineEvent.safeParse({ ...b, ...e }).success, e.type).toBe(false);
+  });
+});
+
+describe("build.awaiting-answers", () => {
+  const q = (id: string, def: string) => ({
+    id,
+    text: "Tone?",
+    options: ["dark", "light"],
+    default: def,
+  });
+  const ev = (defaults: string[]) => ({
+    ...base,
+    seq: 1,
+    type: "build.awaiting-answers",
+    questions: defaults.map((d, i) => q(`q${i}`, d)),
+  });
+  it("accepts questions whose default is one of the options", () => {
+    expect(EngineEvent.safeParse(ev(["dark", "light", "dark"])).success).toBe(true);
+  });
+  it("rejects a default that is not among the options", () => {
+    expect(EngineEvent.safeParse(ev(["dark", "grim", "dark"])).success).toBe(false);
   });
 });
 
@@ -134,7 +101,7 @@ describe("EngineEvent", () => {
   });
   it("covers every variant", () => {
     const types = new Set(samples.map((s) => s.type));
-    expect(types.size).toBe(19);
+    expect(types.size).toBe(8);
   });
   it("accepts optional detail and resetsAt on build.failed", () => {
     const e = { buildId: "b", seq: 1, at: "2026-12-05T00:00:00.000Z", type: "build.failed" };
@@ -160,15 +127,27 @@ describe("EngineEvent", () => {
     ).toBe(false);
   });
   it("rejects an event without seq", () => {
-    expect(EngineEvent.safeParse({ ...base, type: "canon.passed" }).success).toBe(false);
+    expect(EngineEvent.safeParse({ ...base, type: "build.started", prompt: "x" }).success).toBe(
+      false,
+    );
   });
   it("rejects negative or fractional seq", () => {
-    expect(EngineEvent.safeParse({ ...base, seq: -1, type: "canon.passed" }).success).toBe(false);
-    expect(EngineEvent.safeParse({ ...base, seq: 1.5, type: "canon.passed" }).success).toBe(false);
+    expect(
+      EngineEvent.safeParse({ ...base, seq: -1, type: "build.started", prompt: "x" }).success,
+    ).toBe(false);
+    expect(
+      EngineEvent.safeParse({ ...base, seq: 1.5, type: "build.started", prompt: "x" }).success,
+    ).toBe(false);
   });
   it("rejects non-ISO at", () => {
     expect(
-      EngineEvent.safeParse({ ...base, seq: 0, at: "yesterday", type: "canon.passed" }).success,
+      EngineEvent.safeParse({
+        ...base,
+        seq: 0,
+        at: "yesterday",
+        type: "build.started",
+        prompt: "x",
+      }).success,
     ).toBe(false);
   });
   it("rejects unknown stage", () => {
@@ -213,29 +192,13 @@ describe("provider", () => {
 describe("EngineEvent world refs accept dataset slugs", () => {
   const b = { ...base, seq: 1 };
   const withId = (id: string) => [
-    { type: "fact.selected", stage: "lorekeeper", factId: id },
     { type: "asset.created", assetId: "a", path: "p.png", kind: "portrait", factId: id },
-    {
-      type: "stage.progress",
-      stage: "builder",
-      message: "m",
-      focus: { kind: "room", factIds: [id] },
-    },
     {
       type: "blueprint.patched",
       stage: "builder",
       path: "/rooms/0",
       value: {},
       element: { kind: "room", id: "r1", placeId: id },
-    },
-    {
-      type: "canon.issue",
-      issueId: "i",
-      path: "/a",
-      stage: "writer",
-      severity: "error",
-      message: "m",
-      factIds: [id],
     },
   ];
 
@@ -352,7 +315,7 @@ describe("Burrow events", () => {
   it("has unique event type names", () => {
     const types = EngineEvent.options.map((o) => o.shape.type.value);
     expect(new Set(types).size).toBe(types.length);
-    expect(types.length).toBe(19 + burrow.length - 1);
+    expect(types.length).toBe(8 + burrow.length - 1);
   });
   it("usage.updated parses with and without cache fields", () => {
     const b = { ...base, seq: 1, type: "usage.updated", status: "allowed" };

@@ -91,8 +91,8 @@ export const MessageKind = z.enum([
 ]);
 export type MessageKind = z.infer<typeof MessageKind>;
 
-// The stages' Question shape, plus the same default-in-options check DirectorOutput applies.
-const DirectorQuestion = Question.refine((q) => q.options.includes(q.default), {
+// The Question shape, plus a check that the default is one of the options.
+export const DirectorQuestion = Question.refine((q) => q.options.includes(q.default), {
   message: "default must be one of the options",
 });
 

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { AccountId, ClaudeAccount } from "./accounts";
-import { Blueprint } from "./blueprint";
 import { DatasetWorld } from "./dataset";
 import { BotId, CrewSize, CriticPanel } from "./orchestrator";
 import { ProviderId, ProviderStatus } from "./provider";
@@ -14,8 +13,6 @@ export const IpcChannels = {
   submitAnswers: "ce:submit-answers",
   getWorld: "ce:get-world",
   getDataset: "ce:get-dataset",
-  listGames: "ce:list-games",
-  getGame: "ce:get-game",
   getPassage: "ce:get-passage",
   getSettings: "ce:get-settings",
   setSettings: "ce:set-settings",
@@ -66,28 +63,6 @@ export const GetWorldResponse = z.object({
   chapters: z.array(z.object({ chapter: z.number(), title: z.string() })),
 });
 export type GetWorldResponse = z.infer<typeof GetWorldResponse>;
-
-/** Game ids name a directory under <games>/<worldId>/, so they are a safe slug too. */
-export const GameIdSlug = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
-
-export const ListGamesResponse = z.object({
-  games: z.array(
-    z.object({
-      gameId: z.string(),
-      worldId: z.string(),
-      title: z.string(),
-      logline: z.string(),
-      createdAt: z.string(),
-    }),
-  ),
-});
-export type ListGamesResponse = z.infer<typeof ListGamesResponse>;
-
-export const GetGameRequest = z.object({ worldId: WorldIdSlug, gameId: GameIdSlug });
-export type GetGameRequest = z.infer<typeof GetGameRequest>;
-
-export const GetGameResponse = z.object({ blueprint: Blueprint });
-export type GetGameResponse = z.infer<typeof GetGameResponse>;
 
 export const GetPassageRequest = z.object({
   worldId: WorldIdSlug,

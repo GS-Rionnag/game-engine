@@ -527,9 +527,6 @@ describe("burrow reducer: robustness", () => {
     const next = burrowReducer(s, ev({ type: "future.thing", payload: 1 }));
     expect(next.lastSeq).toBeGreaterThan(s.lastSeq);
     expect(crowdBots(next)).toEqual(crowdBots(s));
-    // events of the old pipeline are accepted and ignored
-    const old = burrowReducer(next, ev({ type: "stage.started", stage: "writer" }));
-    expect(crowdBots(old)).toEqual(crowdBots(s));
   });
 
   it("ignores events of another build, and a new build.started starts afresh", () => {

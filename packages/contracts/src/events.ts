@@ -1,19 +1,44 @@
 import { z } from "zod";
-import { Blueprint, Provenance, TilePos, WorldRef } from "./blueprint";
 import { Critique, FindingId, FindingRecord, Persona, PlaytestResult, Severity } from "./critics";
 import { DatasetSlug } from "./dataset";
-import { ProviderErrorShape } from "./errors";
 import {
   BotId,
   BotName,
   BotType,
+  DirectorQuestion,
   MessageKind,
   OrderId,
   Slot,
   ThreadId,
   WaitReason,
 } from "./orchestrator";
-import { DirectorOutput } from "./stages";
+import { FactId } from "./world";
+
+/** Id of a world entity: a legacy dotted fact id or a plain slug. The two patterns never overlap. */
+const WorldRef = z.union([FactId, DatasetSlug]).describe("A world entity id.");
+
+const Provenance = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("canon"),
+      facts: z
+        .array(WorldRef)
+        .min(1)
+        .describe("Ids of the world entities that justify this element; at least one."),
+    }),
+    z.strictObject({
+      kind: z.literal("invented"),
+      buildsOn: z
+        .array(WorldRef)
+        .describe("Ids of the world entities this invention extends or stays consistent with."),
+      note: z.string().describe("One sentence on what was invented and why it fits the canon."),
+    }),
+  ])
+  .describe(
+    'Where this element comes from: "canon" if the world pack states it, "invented" if you made it up to fit.',
+  );
+
+const TilePos = z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0) });
 
 export const StageId = z.enum([
   "director",
@@ -47,50 +72,6 @@ const base = { buildId: z.string(), seq: z.number().int().min(0), at: z.iso.date
 
 export const EngineEvent = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("build.started"), prompt: z.string() }),
-  z.object({ ...base, type: z.literal("stage.started"), stage: StageId }),
-  z.object({
-    ...base,
-    type: z.literal("stage.progress"),
-    stage: StageId,
-    message: z.string(),
-    focus: z
-      .object({
-        kind: z.string(),
-        elementId: z.string().optional(),
-        factIds: z.array(WorldRef).optional(),
-      })
-      .optional(),
-    done: z.number().int().min(0).optional(),
-    total: z.number().int().min(0).optional(),
-  }),
-  z.object({
-    ...base,
-    type: z.literal("stage.completed"),
-    stage: StageId,
-    output: z.unknown().optional(),
-  }),
-  z.object({
-    ...base,
-    type: z.literal("stage.failed"),
-    stage: StageId,
-    error: ProviderErrorShape,
-  }),
-  z.object({ ...base, type: z.literal("agent.thinking"), stage: StageId, textDelta: z.string() }),
-  z.object({ ...base, type: z.literal("agent.tool"), stage: StageId, name: z.string() }),
-  z.object({
-    ...base,
-    type: z.literal("fact.selected"),
-    stage: StageId,
-    factId: WorldRef,
-    why: z.string().optional(),
-    source: z
-      .object({
-        chapter: z.number().int().min(0),
-        start: z.number().int().min(0),
-        end: z.number().int().min(0),
-      })
-      .optional(),
-  }),
   z.object({
     ...base,
     type: z.literal("asset.created"),
@@ -126,25 +107,6 @@ export const EngineEvent = z.discriminatedUnion("type", [
   }),
   z.object({
     ...base,
-    type: z.literal("canon.issue"),
-    issueId: z.string(),
-    path: z.string(),
-    stage: StageId,
-    severity: z.enum(["error", "warning"]),
-    message: z.string(),
-    factIds: z.array(WorldRef),
-    elementId: z.string().optional(),
-  }),
-  z.object({
-    ...base,
-    type: z.literal("canon.resolved"),
-    issueId: z.string(),
-    byStage: StageId.optional(),
-  }),
-  z.object({ ...base, type: z.literal("canon.passed") }),
-  z.object({ ...base, type: z.literal("repair.started"), stage: StageId, reason: z.string() }),
-  z.object({
-    ...base,
     type: z.literal("usage.updated"),
     status: z.string(),
     window: z.string().optional(),
@@ -159,13 +121,12 @@ export const EngineEvent = z.discriminatedUnion("type", [
   z.object({
     ...base,
     type: z.literal("build.awaiting-answers"),
-    questions: DirectorOutput.shape.questions,
+    questions: z.array(DirectorQuestion).min(3).max(5),
   }),
   z.object({
     ...base,
     type: z.literal("build.completed"),
     gameId: z.string(),
-    blueprint: Blueprint.optional(),
     title: z.string().max(120).optional(),
     pitch: z.string().max(600).optional(),
   }),

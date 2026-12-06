@@ -165,7 +165,7 @@ function CalledDemo() {
 }
 
 /**
- * `stage.started`: the card turns over (600 ms rotateY), lifts with spring.settle from t+420, the cue snaps to go and
+ * When a stage starts: the card turns over (600 ms rotateY), lifts with spring.settle from t+420, the cue snaps to go and
  * the status cross-fades. With reduced motion the card turns instantly and is not lifted.
  */
 export const Called: Story = {

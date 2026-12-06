@@ -136,7 +136,7 @@ describe("BuildTracker", () => {
     t.begin("b1");
     t.begin("b2");
     t.accept(started("b1", 0));
-    t.accept({ type: "stage.started", buildId: "b1", seq: 1, at, stage: "director" });
+    t.accept({ type: "director.said", buildId: "b1", seq: 1, at, text: "hi" });
     const failed = t.failInFlight("engine-crashed", () => at);
     expect(failed).toEqual([
       { type: "build.failed", buildId: "b1", seq: 2, at, reason: "engine-crashed" },

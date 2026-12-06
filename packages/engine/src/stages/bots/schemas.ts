@@ -1,7 +1,7 @@
 /**
  * Structured-output schemas of the Burrow bots (WO11.B4-2). One zod schema per bot run; the catalogue names them,
- * `to-patch.ts` (B4-3) maps them onto workbench patches. They evolve from the stage outputs in `@ce/contracts`
- * (`DesignerOutput`, `WriterOutput`) and follow the sketches in `work-orders/2026-12-06-m11-b4-split.md`.
+ * `to-patch.ts` (B4-3) maps them onto workbench patches. They evolve from the old stage outputs (since removed from
+ * `@ce/contracts`) and follow the sketches in `work-orders/2026-12-06-m11-b4-split.md`.
  *
  * Rules: every array and string is bounded; every field has a `.describe()` the model reads; every maker schema
  * allows `noop` (nothing to change) and `decline` (cannot do this), and lists them FIRST (models fill fields in
