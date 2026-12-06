@@ -2,7 +2,11 @@ import { z } from "zod";
 import { AccountId, ClaudeAccount } from "./accounts";
 import { DatasetWorld } from "./dataset";
 import { BotId, CrewSize, CriticPanel } from "./orchestrator";
+import { WorldIdSlug } from "./project";
 import { ProviderId, ProviderStatus } from "./provider";
+
+/** World ids moved to project.ts (no ipc ↔ project cycle); re-exported here for existing importers. */
+export { WorldIdSlug };
 
 export const IpcChannels = {
   startBuild: "ce:start-build",
@@ -49,9 +53,6 @@ export const SubmitAnswersRequest = z.object({
   answers: z.array(z.object({ questionId: z.string(), answer: z.string() })),
 });
 export type SubmitAnswersRequest = z.infer<typeof SubmitAnswersRequest>;
-
-/** World ids name a directory under the worlds dir, so they are a safe slug. */
-export const WorldIdSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 
 export const GetPassageRequest = z.object({
   worldId: WorldIdSlug,

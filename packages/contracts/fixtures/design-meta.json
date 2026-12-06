@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "coreLoop": "Run right, jump over gaps, reach the goal tile before the timer runs out.",
+  "controls": {
+    "actions": [
+      { "id": "left", "label": "Move left", "keys": ["ArrowLeft", "KeyA"] },
+      { "id": "right", "label": "Move right", "keys": ["ArrowRight", "KeyD"] },
+      { "id": "jump", "label": "Jump", "keys": ["Space"], "gamepad": ["button0"] }
+    ],
+    "pointer": false
+  },
+  "winCheck": {
+    "module": "src/game/checks.ts",
+    "export": "reachedGoal",
+    "summary": "The player stands on the goal tile."
+  },
+  "loseCheck": {
+    "module": "src/game/checks.ts",
+    "export": "fellOff",
+    "summary": "The player fell below the bottom of the level."
+  },
+  "physics": "arcade",
+  "physicsConstants": { "gravity": 900, "jumpSpeed": 420, "runSpeed": 180 },
+  "modules": [
+    {
+      "id": "game-core",
+      "owner": "coder",
+      "paths": ["src/game/**", "src/main.ts"],
+      "purpose": "Scene setup, player movement, level loading and the win and lose checks.",
+      "dependsOn": ["text"]
+    },
+    {
+      "id": "hud",
+      "owner": "coder",
+      "paths": ["src/hud/**"],
+      "purpose": "Timer and score overlay.",
+      "dependsOn": ["game-core", "text"]
+    },
+    {
+      "id": "sprites",
+      "owner": "artist",
+      "paths": ["assets/sprites/**", "src/assets/**"],
+      "purpose": "Player, tiles and goal art drawn in code.",
+      "dependsOn": []
+    },
+    {
+      "id": "sfx",
+      "owner": "sound",
+      "paths": ["src/audio/**"],
+      "purpose": "Procedural jump, land and win sounds.",
+      "dependsOn": []
+    },
+    {
+      "id": "text",
+      "owner": "scribe",
+      "paths": ["src/text/**"],
+      "purpose": "Title, hints and end-screen lines.",
+      "dependsOn": []
+    }
+  ],
+  "levels": [
+    { "id": "level-1", "summary": "Flat run with two small gaps." },
+    { "id": "level-2", "summary": "Moving platforms over a long drop." }
+  ],
+  "testerNotes": "Jump is buffered for 6 frames; hold right and tap jump at each gap."
+}

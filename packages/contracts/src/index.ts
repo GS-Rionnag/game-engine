@@ -1,4 +1,5 @@
 export * from "./accounts";
+export * from "./brief";
 export * from "./critics";
 export * from "./dataset";
 export * from "./errors";
@@ -6,6 +7,8 @@ export * from "./events";
 export * from "./ipc";
 export * from "./orchestrator";
 export * from "./paths";
+export * from "./project";
 export * from "./provider";
 export * from "./stages";
+export * from "./tester-api";
 export * from "./usage";

@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "gameId": "sample-orbit-2",
+  "worldId": "sample-world",
+  "title": "Sample Orbit",
+  "engine": "three",
+  "engineVersion": "0.187.0",
+  "physics": "rapier3d",
+  "template": { "id": "three", "version": "1.2.0" },
+  "viewport": { "width": 1280, "height": 720 },
+  "controls": {
+    "actions": [
+      { "id": "thrust", "label": "Thrust", "keys": ["KeyW"], "gamepad": ["axis1-"] },
+      { "id": "aim", "label": "Aim", "keys": [], "mouse": ["move"] },
+      { "id": "fire", "label": "Fire", "keys": ["Space"], "mouse": ["left"], "gamepad": ["button7"] }
+    ],
+    "pointer": true
+  },
+  "testerApi": 1,
+  "winCheck": {
+    "module": "src/sim/win.ts",
+    "export": "allBeaconsLit",
+    "summary": "Every beacon in the level is lit."
+  },
+  "art": { "sources": ["code", "uploads"] },
+  "sound": { "sources": ["none"] },
+  "briefVersion": 3,
+  "lineage": { "parent": "sample-orbit", "root": "sample-orbit", "generation": 1 },
+  "createdAt": "2026-12-06T11:00:00.000Z",
+  "updatedAt": "2026-12-06T11:00:00.000Z"
+}

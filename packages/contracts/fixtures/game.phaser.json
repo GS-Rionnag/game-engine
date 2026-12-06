@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "gameId": "sample-runner",
+  "worldId": "sample-world",
+  "title": "Sample Runner",
+  "pitch": "A synthetic side-scroller used by the contract tests.",
+  "engine": "phaser",
+  "engineVersion": "4.2.1",
+  "physics": "arcade",
+  "template": { "id": "phaser", "version": "1.0.0" },
+  "viewport": { "width": 960, "height": 540 },
+  "controls": {
+    "actions": [
+      { "id": "left", "label": "Move left", "keys": ["ArrowLeft", "KeyA"] },
+      { "id": "right", "label": "Move right", "keys": ["ArrowRight", "KeyD"] },
+      { "id": "jump", "label": "Jump", "keys": ["Space"], "gamepad": ["button0"] }
+    ],
+    "pointer": false
+  },
+  "testerApi": 1,
+  "winCheck": {
+    "module": "src/game/checks.ts",
+    "export": "reachedGoal",
+    "summary": "The player stands on the goal tile."
+  },
+  "loseCheck": {
+    "module": "src/game/checks.ts",
+    "export": "fellOff",
+    "summary": "The player fell below the bottom of the level."
+  },
+  "art": { "sources": ["code"] },
+  "sound": { "sources": ["procedural"] },
+  "briefVersion": 1,
+  "createdAt": "2026-12-06T10:00:00.000Z",
+  "updatedAt": "2026-12-06T10:30:00.000Z"
+}

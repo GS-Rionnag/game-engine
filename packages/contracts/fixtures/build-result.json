@@ -1,0 +1,23 @@
+{
+  "mode": "test",
+  "key": "3f1c0a9b7e5d2c4a6b8e0f1a2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f",
+  "ok": true,
+  "diagnostics": [
+    {
+      "source": "lint",
+      "severity": "warning",
+      "file": "src/game/player.ts",
+      "line": 12,
+      "col": 5,
+      "message": "Math.random() in the sim breaks replays; use the seeded RNG.",
+      "rule": "no-nondeterminism"
+    }
+  ],
+  "counts": { "errors": 0, "warnings": 1 },
+  "truncated": false,
+  "durationMs": 840,
+  "dist": {
+    "key": "a0b1c2d3e4f5061728394a5b6c7d8e9f00112233445566778899aabbccddeeff",
+    "bytes": 412345
+  }
+}
