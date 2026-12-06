@@ -1,0 +1,429 @@
+{
+  "context": {
+    "codexSignedIn": false,
+    "aiAudioKeySet": false,
+    "characters": [
+      {
+        "slug": "mira-vale",
+        "name": "Mira Vale"
+      },
+      {
+        "slug": "old-tock",
+        "name": "Old Tock"
+      }
+    ],
+    "featuredCandidates": [
+      "mira-vale",
+      "old-tock",
+      "lantern-market",
+      "clockwork-bridge"
+    ]
+  },
+  "rounds": [
+    {
+      "n": 1,
+      "questions": [
+        {
+          "id": "game-kind",
+          "text": "What kind of game is it?",
+          "topic": "game-kind",
+          "kind": "free",
+          "options": [
+            {
+              "value": "platformer",
+              "label": "Platformer"
+            },
+            {
+              "value": "puzzle",
+              "label": "Puzzle"
+            },
+            {
+              "value": "runner",
+              "label": "Endless runner"
+            }
+          ],
+          "multi": {
+            "min": 1,
+            "max": 2
+          },
+          "allowText": true,
+          "allowYouDecide": true,
+          "recommended": "platformer"
+        },
+        {
+          "id": "core-loop",
+          "text": "What does the player do again and again?",
+          "topic": "core-loop",
+          "kind": "free",
+          "options": [],
+          "multi": null,
+          "allowText": true,
+          "allowYouDecide": true
+        },
+        {
+          "id": "goal",
+          "text": "What is the player trying to achieve?",
+          "topic": "goal",
+          "kind": "free",
+          "options": [],
+          "multi": null,
+          "allowText": true,
+          "allowYouDecide": true
+        },
+        {
+          "id": "win-lose",
+          "text": "How do you win, and how do you lose?",
+          "topic": "win-lose",
+          "kind": "free",
+          "options": [],
+          "multi": null,
+          "allowText": true,
+          "allowYouDecide": true
+        },
+        {
+          "id": "card-engine",
+          "text": "Which engine should the team build on? Phaser, PixiJS and Canvas make 2D games; Three.js makes 3D games.",
+          "topic": "engine",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "phaser",
+              "label": "Phaser",
+              "explain": "2D. A complete game framework with sprites, levels, physics and input built in. A safe choice for platformers, top-down and arcade games."
+            },
+            {
+              "value": "pixi",
+              "label": "PixiJS",
+              "explain": "2D. A fast drawing engine for sprites and effects; the team writes more of the game rules itself. Good for card, puzzle and very visual games."
+            },
+            {
+              "value": "canvas",
+              "label": "Canvas",
+              "explain": "2D. The browser's plain drawing surface with no framework: small and simple, best for tiny arcade or puzzle games."
+            },
+            {
+              "value": "three",
+              "label": "Three.js",
+              "explain": "3D. Real-time 3D scenes with a camera, lights and models. Pick it for a 3D game; it takes longer to build."
+            }
+          ],
+          "multi": null,
+          "allowText": false,
+          "allowYouDecide": false
+        },
+        {
+          "id": "card-art-source",
+          "text": "Where should the game's art come from?",
+          "topic": "art-source",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "code",
+              "label": "Drawn in code",
+              "explain": "Shapes, pixel art and effects the team draws in code."
+            },
+            {
+              "value": "uploads",
+              "label": "Your images",
+              "explain": "Pictures you add yourself."
+            }
+          ],
+          "multi": {
+            "min": 1,
+            "max": 2
+          },
+          "allowText": false,
+          "allowYouDecide": true,
+          "recommended": "code"
+        },
+        {
+          "id": "card-sound-source",
+          "text": "Where should the game's sound come from?",
+          "topic": "sound-source",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "procedural",
+              "label": "Made in code",
+              "explain": "Sound effects and music synthesised in code."
+            },
+            {
+              "value": "uploads",
+              "label": "Your sounds",
+              "explain": "Sound files you add yourself."
+            },
+            {
+              "value": "none",
+              "label": "No sound",
+              "explain": "A silent game."
+            }
+          ],
+          "multi": {
+            "min": 1,
+            "max": 3
+          },
+          "allowText": false,
+          "allowYouDecide": true,
+          "recommended": "procedural"
+        },
+        {
+          "id": "card-controls",
+          "text": "How will people play it?",
+          "topic": "controls",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "keyboard",
+              "label": "Keyboard"
+            },
+            {
+              "value": "mouse",
+              "label": "Mouse"
+            },
+            {
+              "value": "gamepad",
+              "label": "Gamepad"
+            }
+          ],
+          "multi": {
+            "min": 1,
+            "max": 3
+          },
+          "allowText": false,
+          "allowYouDecide": true,
+          "recommended": "keyboard"
+        }
+      ],
+      "answers": [
+        {
+          "questionId": "game-kind",
+          "answer": {
+            "kind": "options",
+            "values": [
+              "platformer"
+            ]
+          }
+        },
+        {
+          "questionId": "core-loop",
+          "answer": {
+            "kind": "text",
+            "value": "Run the rooftops and relight the lanterns."
+          }
+        },
+        {
+          "questionId": "goal",
+          "answer": {
+            "kind": "text",
+            "value": "Relight every lantern in the market."
+          }
+        },
+        {
+          "questionId": "win-lose",
+          "answer": {
+            "kind": "text",
+            "value": "Win by lighting the last lantern; lose to the fog or midnight."
+          }
+        },
+        {
+          "questionId": "card-engine",
+          "answer": {
+            "kind": "options",
+            "values": [
+              "phaser"
+            ]
+          }
+        },
+        {
+          "questionId": "card-art-source",
+          "answer": {
+            "kind": "options",
+            "values": [
+              "code"
+            ]
+          }
+        },
+        {
+          "questionId": "card-sound-source",
+          "answer": {
+            "kind": "options",
+            "values": [
+              "procedural"
+            ]
+          }
+        },
+        {
+          "questionId": "card-controls",
+          "answer": {
+            "kind": "options",
+            "values": [
+              "keyboard"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "questions": [
+        {
+          "id": "tone",
+          "text": "How should it feel?",
+          "topic": "tone",
+          "kind": "free",
+          "options": [],
+          "multi": null,
+          "allowText": true,
+          "allowYouDecide": true
+        },
+        {
+          "id": "card-length",
+          "text": "How long should one play-through take?",
+          "topic": "length",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "short",
+              "label": "Short",
+              "explain": "A few minutes."
+            },
+            {
+              "value": "medium",
+              "label": "Medium",
+              "explain": "Around ten to fifteen minutes."
+            },
+            {
+              "value": "long",
+              "label": "Long",
+              "explain": "Half an hour or more."
+            }
+          ],
+          "multi": null,
+          "allowText": false,
+          "allowYouDecide": true,
+          "recommended": "short"
+        },
+        {
+          "id": "card-difficulty",
+          "text": "How hard should it be?",
+          "topic": "difficulty",
+          "kind": "enum",
+          "options": [
+            {
+              "value": "easy",
+              "label": "Easy"
+            },
+            {
+              "value": "normal",
+              "label": "Normal"
+            },
+            {
+              "value": "hard",
+              "label": "Hard"
+            }
+          ],
+          "multi": null,
+          "allowText": false,
+          "allowYouDecide": true,
+          "recommended": "normal"
+        },
+        {
+          "id": "card-player-role",
+          "text": "Who does the player play?",
+          "topic": "player-role",
+          "kind": "picker",
+          "options": [
+            {
+              "value": "mira-vale",
+              "label": "Mira Vale"
+            },
+            {
+              "value": "old-tock",
+              "label": "Old Tock"
+            },
+            {
+              "value": "new",
+              "label": "Someone new",
+              "explain": "A new character made for this game."
+            }
+          ],
+          "multi": null,
+          "allowText": false,
+          "allowYouDecide": true
+        },
+        {
+          "id": "card-featured",
+          "text": "Which characters and places should the game feature?",
+          "topic": "featured",
+          "kind": "picker",
+          "options": [
+            {
+              "value": "mira-vale",
+              "label": "Mira Vale"
+            },
+            {
+              "value": "old-tock",
+              "label": "Old Tock"
+            },
+            {
+              "value": "lantern-market",
+              "label": "Lantern market"
+            },
+            {
+              "value": "clockwork-bridge",
+              "label": "Clockwork bridge"
+            }
+          ],
+          "multi": {
+            "min": 1,
+            "max": 4
+          },
+          "allowText": false,
+          "allowYouDecide": true
+        }
+      ],
+      "answers": [
+        {
+          "questionId": "tone",
+          "answer": {
+            "kind": "you-decide"
+          }
+        },
+        {
+          "questionId": "card-length",
+          "answer": {
+            "kind": "options",
+            "values": [
+              "short"
+            ]
+          }
+        },
+        {
+          "questionId": "card-difficulty",
+          "answer": {
+            "kind": "you-decide"
+          }
+        },
+        {
+          "questionId": "card-player-role",
+          "answer": {
+            "kind": "options",
+            "values": [
+              "mira-vale"
+            ]
+          }
+        },
+        {
+          "questionId": "card-featured",
+          "answer": {
+            "kind": "options",
+            "values": [
+              "lantern-market",
+              "mira-vale"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

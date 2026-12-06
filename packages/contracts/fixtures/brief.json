@@ -1,0 +1,24 @@
+{
+  "title": "Lanternfall Run",
+  "pitch": "Mira dashes across the rooftops of Lanternfall to relight the lanterns before the fog swallows the market. One night, one run.",
+  "coreLoop": {
+    "value": "Run along the rooftops, jump the gaps and touch each dark lantern to relight it before the fog rises.",
+    "decided": "user"
+  },
+  "goal": { "value": "Relight all seven lanterns of the night market.", "decided": "user" },
+  "win": { "value": "The seventh lantern is lit before the fog reaches the roofs.", "decided": "user" },
+  "lose": { "value": "Mira falls into the fog or the bell tower strikes midnight.", "decided": "user" },
+  "tone": { "value": "Cosy and a little spooky, like a bedtime story.", "decided": "director" },
+  "engine": { "value": "phaser", "decided": "user" },
+  "art": { "value": ["code"], "decided": "user" },
+  "sound": { "value": ["procedural"], "decided": "user" },
+  "controls": {
+    "value": { "schemes": ["keyboard"], "summary": "Arrow keys or A/D to run, Space to jump." },
+    "decided": "user"
+  },
+  "length": { "value": "short", "decided": "user" },
+  "difficulty": { "value": "normal", "decided": "director" },
+  "playerRole": { "value": { "kind": "character", "slug": "mira-vale" }, "decided": "user" },
+  "featured": { "value": ["mira-vale", "lantern-market"], "decided": "user" },
+  "userNotes": ["Keep the fog purple.", "No *enemies* - only the clock [really]."]
+}
