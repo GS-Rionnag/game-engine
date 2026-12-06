@@ -293,6 +293,18 @@ describe("afterWrite: case validation and the lock", () => {
     applyAll(wb, actions);
   });
 
+  it("a playerCharacter that is not a player in the merged cast: no lock, a bounce to the planner", async () => {
+    const wb = caseWb({ ...goodCase(), playerCharacter: "old-fern-character" });
+    const actions = await runner().afterWrite(wb, "case", "o-plan");
+    expect(of(actions, "slot.lock")).toEqual([]);
+    const [bounce] = of(actions, "message");
+    expect(bounce?.msg).toMatchObject({ to: "planner-1", kind: "bounce", from: "engine" });
+    expect(bounce?.msg.text).toContain(
+      'the player character "old-fern-character" has role none in the cast',
+    );
+    expect(of(actions, "order.create")).toHaveLength(1);
+  });
+
   it("a canon error in the case's claims blocks the lock and bounces", async () => {
     const value = goodCase();
     const clues = value.clues as Record<string, unknown>[];
@@ -336,6 +348,21 @@ describe("validateCase", () => {
       "the case file has 1 clue; at least 3 are needed",
       'clue "c1" references "ghost-object", which is not a slug in the dataset',
       'no clue implies the culprit "pip-character": there is no deduction path',
+    ]);
+  });
+
+  it("a playerCharacter must be a cast member with role player", () => {
+    const base = goodCase();
+    const cast = base.cast as { id: string; role?: string }[];
+    const player = cast.find((c) => c.role === "player")?.id as string;
+    expect(validateCase({ ...base, playerCharacter: player }, idx())).toEqual([]);
+
+    const suspect = cast.find((c) => c.role !== "player")?.id as string;
+    expect(validateCase({ ...base, playerCharacter: suspect }, idx())).toEqual([
+      `the player character "${suspect}" has role ${cast.find((c) => c.id === suspect)?.role ?? "none"} in the cast; it must have role player`,
+    ]);
+    expect(validateCase({ ...base, playerCharacter: "ghost-character" }, idx())).toEqual([
+      'the player character "ghost-character" is not in the cast',
     ]);
   });
 

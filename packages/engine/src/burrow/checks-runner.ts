@@ -121,7 +121,9 @@ function clueRefs(clue: Record<string, unknown>): string[] {
  *    without an unlock);
  * 4. every slug a clue references exists in the dataset (`clueRefs`); the claims in clues are canon
  *    v2's job, and its errors block the lock separately;
- * 5. a deduction path: at least one clue `implies` the culprit.
+ * 5. a deduction path: at least one clue `implies` the culprit;
+ * 6. a `playerCharacter`, when set, that is in the merged cast with role `player` (a re-plan can leave an earlier role
+ *    in place: `applyPatch` skips an appended cast member whose id already exists).
  * The tester's solver needs a whole Blueprint, so the full solve runs after assembly, not here.
  */
 export function validateCase(value: Record<string, unknown>, idx: DatasetIndex): string[] {
@@ -144,6 +146,19 @@ export function validateCase(value: Record<string, unknown>, idx: DatasetIndex):
   if (culprit === undefined || culprit === "") problems.push("the case file names no culprit");
   else if (!members.has(culprit)) problems.push(`the culprit "${culprit}" is not in the cast`);
   else if (members.get(culprit)) problems.push(`the culprit "${culprit}" is the player character`);
+
+  const player = str(value.playerCharacter);
+  if (player !== undefined && player !== "") {
+    if (!members.has(player)) problems.push(`the player character "${player}" is not in the cast`);
+    else if (members.get(player) === false) {
+      const role = cast
+        .map((c) => (c ?? {}) as Record<string, unknown>)
+        .find((c) => c.id === player)?.role;
+      problems.push(
+        `the player character "${player}" has role ${str(role) ?? "none"} in the cast; it must have role player`,
+      );
+    }
+  }
 
   const clues = (Array.isArray(value.clues) ? value.clues : []).map(
     (c) => (c ?? {}) as Record<string, unknown>,

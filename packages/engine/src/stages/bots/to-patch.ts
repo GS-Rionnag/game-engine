@@ -2,6 +2,11 @@
  * Patch mappers (WO11.B4-3): turn one Burrow bot's validated structured output into a workbench `Patch` on the order's
  * write slot, or say why it is not one. Pure: no I/O, inputs are never mutated.
  *
+ * Error boundary: a mistake by the CALLER (engine/executor: wrong bot type, an order with no slot, an unknown variant, a
+ * slot of the wrong kind) throws (`NotASlotWriterError`, `ToPatchCallerError`), because retrying the model cannot fix it.
+ * `{ kind: "invalid" }` is only for problems in the MODEL's output (fails its schema, repeats an id, `playerCharacter`
+ * not a player-role cast member of this output), which a retry with the reason can fix.
+ *
  * Mapping rules (the field names are the slot fields in `MERGE_RULES`; a field with no rule would make `applyPatch`
  * reject the patch, and `to-patch.test.ts` walks every schema shape to catch that):
  * - list fields become `append` ops. Their items carry the `id` the workbench dedupes by, taken from the schema (cast,
@@ -15,7 +20,9 @@
  * Per schema:
  * - PlannerCase (`case`): `title`, `logline`, `playerCharacter`, `culprit`, `motive`, `means`, `opportunity`,
  *   `whoIsWhere` set; `cast`, `clues`, `redHerrings` and the art requests `art` (only when non-empty) appended.
- *   `playerCharacter` must be a cast member of this output with role `player`.
+ *   `playerCharacter` must be a cast member of this output with role `player`
+ *   (only this output's cast is checked: toPatch is pure. After a re-plan `applyPatch` skips an appended cast id that
+ *   already exists, so the merged cast can keep an older role; `validateCase` checks the merged case).
  * - PlannerBoard (`board`): `rooms` appended, `layout` set.
  * - ScribeDialogue (`dialogue/<slug>`): `nodes` appended, `voice` set.
  * - InspectorReport (`report`): `verdict`, `summary` set; `rulings` set as `issues`; `suspicions` set (an empty list when
@@ -42,8 +49,8 @@ import {
 } from "./schemas";
 
 /**
- * What `toPatch` made of one output. `invalid` means the output cannot be applied as given (it fails its schema, repeats
- * an id, names the wrong player character, or does not fit the order's slot): the executor retries with `reason`.
+ * What `toPatch` made of one output. `invalid` means the MODEL's output cannot be applied as given (it fails its schema,
+ * repeats an id, names a player character that is not a player in this output's cast): the executor retries with `reason`.
  * @public
  */
 export type ToPatchResult =
@@ -65,6 +72,21 @@ export class NotASlotWriterError extends Error {
       }`,
     );
     this.name = "NotASlotWriterError";
+  }
+}
+
+/**
+ * `toPatch` was called with an order or variant that does not fit the run: the order writes no slot, the variant is not
+ * in the catalogue, or the slot is of another kind than the schema's. The model cannot fix any of these, so the executor
+ * must not retry it: it is thrown, never returned as `invalid`. @public
+ */
+export class ToPatchCallerError extends Error {
+  constructor(
+    readonly problem: "no-slot" | "unknown-variant" | "wrong-slot-kind",
+    message: string,
+  ) {
+    super(message);
+    this.name = "ToPatchCallerError";
   }
 }
 
@@ -212,7 +234,8 @@ function reasonField(output: unknown, field: "noop" | "decline"): string | undef
 /**
  * Maps one validated bot output onto a patch for `order`'s write slot. `variant` is the catalogue variant the run used
  * (planner `case`/`board`; none for the other writers) and picks the schema the output belongs to. Throws
- * `NotASlotWriterError` for `tinker` and `critic`. Everything else comes back as a result: see `ToPatchResult`.
+ * `NotASlotWriterError` for `tinker`, `critic` and `director`, and `ToPatchCallerError` for an order or variant that
+ * does not fit the run. Everything wrong with the model's output comes back as a result: see `ToPatchResult`.
  * @public
  */
 export function toPatch(
@@ -230,25 +253,28 @@ export function toPatch(
   const noop = reasonField(output, "noop");
   if (noop !== undefined) return { kind: "noop", reason: noop || "nothing to change" };
 
-  const bad = (reason: string): ToPatchResult => ({ kind: "invalid", reason });
-  if (order.slot === null) return bad(`order ${order.id} writes no slot`);
+  if (order.slot === null) {
+    throw new ToPatchCallerError("no-slot", `order ${order.id} writes no slot`);
+  }
 
   let schemaName: string;
   try {
     schemaName = type === "archivist" ? "LoreCards" : resolveRun(catalogue[type], variant).schema;
   } catch (e) {
-    return bad(e instanceof Error ? e.message : String(e));
+    throw new ToPatchCallerError("unknown-variant", e instanceof Error ? e.message : String(e));
   }
   const m = Object.hasOwn(MAPPINGS, schemaName) ? MAPPINGS[schemaName] : undefined;
   if (m === undefined) throw new NotASlotWriterError(type);
   const have = slotKind(order.slot);
   if (have !== m.kind) {
-    return bad(
+    throw new ToPatchCallerError(
+      "wrong-slot-kind",
       `${schemaName} output belongs in the ${m.kind} slot, order ${order.id} writes ${order.slot}`,
     );
   }
 
   const mapped = m.run(output);
+  const bad = (reason: string): ToPatchResult => ({ kind: "invalid", reason });
   if ("invalid" in mapped) return bad(mapped.invalid);
   if ("noop" in mapped) return { kind: "noop", reason: mapped.noop };
   const repeated = repeatedId(mapped.ops);
