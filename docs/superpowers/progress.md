@@ -151,3 +151,14 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - Privacy decision: fixtures, stories and e2e use the SYNTHETIC mystery world only. A3o2 re-records the dev replay
   log + e2e fake-CLI stage fixtures from a real build over the synthetic world; A3p points e2e at a synthetic worlds dir
   (`CE_WORLDS_DIR`) and flips the dataset pipeline on. The real-data game is only played/screenshotted (A3o3).
+| A3m drawer in Live Build / D5c controls + phase rail / load-robust spawn tests | done 58a0fdd, 830b1a8, c4bb1d0 |
+| B2a4-fix consumedCustomer / D5a peek panel | done 70fdc18, 70ced49 |
+| B2b4 Director runner + wake / B3b consult / per-call cost + CLI paths / D5b critics' corner | done 0f8b0b4, 6ee58e2, 894deeb, 63dab60 |
+| A3o2 synthetic real build → dataset replay log + stage fixtures (105 s, $0.23) | done 92fecf1 |
+| dedupe heuristic / B2b5a checks-runner + `slot.lock` (check-gated; e2e confirmed in the next batch) | done 03885e7, 3b8050e |
+| B5 live JSON / D6a view model (+ contract gaps, work-counting perf test) / Storybook robustness | done cf2815c, 45d6177, c3ba2b4 |
+| **A3p dataset pipeline default; e2e on a synthetic world** (`CE_DATASET_PIPELINE=0` = legacy until deleted) | done 8de1ecf |
+| **B2b5 Burrow engine shell** (journaled loop end to end under a fake clock) | done 193569c |
+| Running: B2c3 resume/kill-9, B2 seams (quota ms, build.completed title/pitch), A3q1a stage legacy removal, 10.3c accounts store, D6b Burrow screen, B4–B10 planning pass | dispatched |
+
+  world sits under that folder name) — fix with D6. Inspector verdict format to be defined in B4.
