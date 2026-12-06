@@ -305,3 +305,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
    free default. The owner supplies the key in Phase P.
 3. Priority: Claude-only work first (Phase N/W/T/K/R/Q/U, usage meter wiring, accounts e2e); S4 and the Phase P
    Codex/audio orders later.
+- U4a review carry-forwards: usage probes still running at host shutdown are abandoned (their CLIs exit on stdin close)
+  — register probe children in the PID ledger when it is wired to the host; main must never request usage for the
+  `discovery` pseudo-account (dedupe keys on accountId); the host should replace `unavailable.message` with fixed
+  per-reason text (U4b).
