@@ -529,18 +529,13 @@ describe("schema fields line up with the slot merge rules", () => {
   const ruleKeys = (kind: keyof typeof MERGE_RULES) => Object.keys(MERGE_RULES[kind]);
   /** Fields a schema carries that are not slot fields (to-patch routes them elsewhere), and slot fields it fills under another name. */
   const cases = [
-    {
-      schema: PlannerCase,
-      kind: "case",
-      extra: ["title", "logline", "playerCharacter", "art"],
-      alias: {},
-    },
+    { schema: PlannerCase, kind: "case", extra: [], alias: {} },
     { schema: PlannerBoard, kind: "board", extra: [], alias: {} },
     { schema: ScribeDialogue, kind: "dialogue", extra: [], alias: {} },
     {
       schema: InspectorReport,
       kind: "report",
-      extra: ["rulings", "suspicions"],
+      extra: [],
       alias: { rulings: "issues" },
     },
     { schema: ArtistArt, kind: "art", extra: [], alias: {} },
@@ -561,7 +556,10 @@ describe("schema fields line up with the slot merge rules", () => {
 
   it("append fields hold items with an id (the workbench dedupes by id)", () => {
     const itemKeys = (schema: z.ZodObject, field: string) => {
-      const list = schema.shape[field] as unknown as z.ZodArray<z.ZodObject>;
+      const shape = schema.shape[field] as unknown as z.ZodType;
+      const list = (
+        shape instanceof z.ZodOptional ? shape.unwrap() : shape
+      ) as z.ZodArray<z.ZodObject>;
       return Object.keys(list.element.shape);
     };
     for (const { schema, kind } of cases) {

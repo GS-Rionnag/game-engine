@@ -26,14 +26,15 @@ import type {
  * | kind      | append                    | owned                                                   |
  * |-----------|---------------------------|---------------------------------------------------------|
  * | lore      | cards                     | —                                                       |
- * | case      | cast, clues, redHerrings  | culprit, motive, means, opportunity, whoIsWhere         |
+ * | case      | cast, clues, redHerrings, | title, logline, playerCharacter, culprit, motive,       |
+ * |           | art (art requests)        | means, opportunity, whoIsWhere                          |
  * | board     | rooms                     | layout                                                  |
  * | dialogue  | nodes                     | voice                                                   |
  * | art       | —                         | prompt, style, palette, asset                           |
  * | blueprint | —                         | gameType, meta, cast, places, objects, dialogue, logic, |
  * |           |                           | art, mystery, explore (the Blueprint's top-level keys)  |
  * | tuning    | —                         | difficulty, hints, params                               |
- * | report    | —                         | verdict, summary, issues                                |
+ * | report    | —                         | verdict, summary, issues, suspicions                    |
  *
  * `locked` is not a field: `{op:"set", field:"locked", value:boolean}` is the lock op (see `LOCK_FIELD`).
  */
@@ -43,6 +44,10 @@ export const MERGE_RULES: Record<SlotKind, Record<string, MergeRule>> = {
     cast: "append",
     clues: "append",
     redHerrings: "append",
+    art: "append",
+    title: "owned",
+    logline: "owned",
+    playerCharacter: "owned",
     culprit: "owned",
     motive: "owned",
     means: "owned",
@@ -65,7 +70,7 @@ export const MERGE_RULES: Record<SlotKind, Record<string, MergeRule>> = {
     explore: "owned",
   },
   tuning: { difficulty: "owned", hints: "owned", params: "owned" },
-  report: { verdict: "owned", summary: "owned", issues: "owned" },
+  report: { verdict: "owned", summary: "owned", issues: "owned", suspicions: "owned" },
 };
 
 /**
