@@ -236,6 +236,24 @@ describe("ClaudeProvider.run", () => {
     });
   });
 
+  it("streams the structured output's string fields to onProgress (B0 fixture), batched per field", async () => {
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "b0", "structured-output-stream.jsonl") });
+    const progress: Array<[string, string]> = [];
+    const r = await new ClaudeProvider().run({
+      ...base,
+      prompt: "x",
+      output: z.object({ title: z.string(), paragraphs: z.array(z.string()) }),
+      onProgress: (path, text) => progress.push([path, text]),
+    });
+    const byField: Record<string, string> = {};
+    for (const [path, text] of progress) byField[path] = (byField[path] ?? "") + text;
+    expect(byField).toEqual({
+      title: r.output.title,
+      ...Object.fromEntries(r.output.paragraphs.map((p, i) => [`paragraphs[${i}]`, p])),
+    });
+    expect(progress.some(([path]) => path === "")).toBe(false); // no retry, no reset signal
+  });
+
   it("rejects files that escape the temp dir", async () => {
     useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl") });
     await expect(

@@ -72,6 +72,16 @@ export interface AgentRunRequest<T> {
   onActivity?: () => void;
   /** Additive: called once, as soon as the child process has a pid (`startedAt` is epoch ms). */
   onSpawn?: (pid: number, startedAt: number) => void;
+  /**
+   * Additive: live content. Called with the growth of each STRING field of the structured output as the model
+   * writes it (`fieldPath` like `dialogue.nodes[2].text`; keys, numbers and booleans never appear). Batched to at
+   * most one call per field per `progressIntervalMs`. The text is provisional: the CLI retries invalid output as a
+   * new attempt, which is signalled by `onProgress("", "")` (empty `fieldPath`): clear everything received so far.
+   * Only the Claude provider emits progress; the final result is still the validated `output`.
+   */
+  onProgress?: (fieldPath: string, textDelta: string) => void;
+  /** Additive: minimum ms between `onProgress` calls for one field (default 50). */
+  progressIntervalMs?: number;
   /** Additive: per-run cap on agent turns (`--max-turns`). */
   maxTurns?: number;
   /** Additive: per-run spend cap in USD (`--max-budget-usd`). */

@@ -25,6 +25,7 @@ import {
   runSignOut,
   type SignInUpdate,
 } from "./auth";
+import { createLiveJson } from "./live-json";
 import { type ClaudeExecutable, resolveClaudeExecutable } from "./resolve";
 import { toCliJsonSchema } from "./schema";
 import { parseClaudeStream } from "./stream";
@@ -176,12 +177,164 @@ async function stableDir(workKey: string): Promise<string> {
   return dir;
 }
 
-/** Passes lines through, calling `tap` for each non-blank one (any stdout line is a sign of life). */
-async function* tapLines(lines: AsyncIterable<string>, tap: () => void): AsyncGenerator<string> {
-  for await (const line of lines) {
-    if (line.trim() !== "") tap();
-    yield line;
+/**
+ * Passes lines through, calling `tap` for each non-blank one (any stdout line is a sign of life) and `onLine`
+ * for each line. `onEnd` runs once the lines are exhausted.
+ */
+async function* tapLines(
+  lines: AsyncIterable<string>,
+  tap: () => void,
+  onLine?: (line: string) => void,
+  onEnd?: () => void,
+): AsyncGenerator<string> {
+  try {
+    for await (const line of lines) {
+      if (line.trim() !== "") tap();
+      onLine?.(line);
+      yield line;
+    }
+  } finally {
+    onEnd?.();
   }
+}
+
+const DEFAULT_PROGRESS_INTERVAL_MS = 50;
+
+export interface ProgressFeed {
+  /** Feeds one stdout line of the CLI's stream-json output. Never throws. */
+  line(raw: string): void;
+  /** The stream is over: sends text still waiting for its interval, then stops. */
+  end(): void;
+  /** Stops without sending what is waiting (cancelled or failed run). */
+  dispose(): void;
+}
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Turns `input_json_delta` stream events of the StructuredOutput tool into `onProgress(fieldPath, textDelta)`
+ * calls. Deltas are keyed by message id + content-block index; the first StructuredOutput block of a new
+ * message/index is a new attempt (the CLI retries output that fails the schema), which resets the reader and,
+ * if the earlier attempt sent anything, signals `onProgress("", "")`. Per field, calls are at least
+ * `intervalMs` apart (the first delta goes out at once, later ones are merged); `intervalMs <= 0` disables
+ * batching.
+ */
+export function createProgressFeed(
+  onProgress: (fieldPath: string, textDelta: string) => void,
+  intervalMs: number = DEFAULT_PROGRESS_INTERVAL_MS,
+): ProgressFeed {
+  const reader = createLiveJson();
+  const pending = new Map<string, string>();
+  const lastSent = new Map<string, number>();
+  let timer: NodeJS.Timeout | undefined;
+  let activeKey: string | undefined;
+  let messageId = "";
+  let sentAny = false;
+
+  const send = (fieldPath: string, textDelta: string): void => {
+    sentAny = true;
+    try {
+      onProgress(fieldPath, textDelta);
+    } catch {
+      // a throwing consumer must not stop the stream
+    }
+  };
+
+  const stopTimer = (): void => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+
+  const schedule = (): void => {
+    if (timer !== undefined || pending.size === 0) return;
+    let due = Number.POSITIVE_INFINITY;
+    for (const path of pending.keys()) due = Math.min(due, (lastSent.get(path) ?? 0) + intervalMs);
+    timer = setTimeout(
+      () => {
+        timer = undefined;
+        const now = Date.now();
+        for (const [path, text] of [...pending]) {
+          if (now - (lastSent.get(path) ?? Number.NEGATIVE_INFINITY) < intervalMs) continue;
+          pending.delete(path);
+          lastSent.set(path, now);
+          send(path, text);
+        }
+        schedule();
+      },
+      Math.max(0, due - Date.now()),
+    );
+    timer.unref();
+  };
+
+  const delta = (path: string, text: string): void => {
+    if (intervalMs <= 0) {
+      send(path, text);
+      return;
+    }
+    const waiting = pending.get(path);
+    const now = Date.now();
+    if (
+      waiting === undefined &&
+      now - (lastSent.get(path) ?? Number.NEGATIVE_INFINITY) >= intervalMs
+    ) {
+      lastSent.set(path, now);
+      send(path, text);
+      return;
+    }
+    pending.set(path, (waiting ?? "") + text);
+    schedule();
+  };
+
+  const newAttempt = (key: string): void => {
+    const earlier = activeKey !== undefined;
+    activeKey = key;
+    reader.reset();
+    stopTimer();
+    pending.clear();
+    lastSent.clear();
+    if (earlier && sentAny) send("", "");
+    sentAny = false;
+  };
+
+  const event = (ev: Json): void => {
+    if (ev.type === "message_start") {
+      messageId = isObj(ev.message) && typeof ev.message.id === "string" ? ev.message.id : "";
+    } else if (ev.type === "content_block_start") {
+      const block = ev.content_block;
+      if (isObj(block) && block.type === "tool_use" && block.name === "StructuredOutput") {
+        const key = `${messageId}:${String(ev.index)}`;
+        if (key !== activeKey) newAttempt(key);
+      }
+    } else if (ev.type === "content_block_delta") {
+      const d = ev.delta;
+      if (!isObj(d) || d.type !== "input_json_delta" || typeof d.partial_json !== "string") return;
+      if (`${messageId}:${String(ev.index)}` !== activeKey) return;
+      for (const f of reader.push(d.partial_json)) delta(f.fieldPath, f.textDelta);
+    }
+  };
+
+  return {
+    line(raw) {
+      // Cheap pre-filter: most lines are not stream events.
+      if (!raw.includes('"stream_event"')) return;
+      try {
+        const msg: unknown = JSON.parse(raw);
+        if (isObj(msg) && msg.type === "stream_event" && isObj(msg.event)) event(msg.event);
+      } catch {
+        // garbled line: the stream parser reports a missing result
+      }
+    },
+    end() {
+      stopTimer();
+      for (const [path, text] of [...pending]) send(path, text);
+      pending.clear();
+    },
+    dispose() {
+      stopTimer();
+      pending.clear();
+    },
+  };
 }
 
 function execute(
@@ -194,8 +347,10 @@ function execute(
   return new Promise<Parsed>((resolve, reject) => {
     let settled = false;
     let timer: NodeJS.Timeout | undefined;
+    let progress: ProgressFeed | undefined;
     const cleanup = () => {
       if (timer !== undefined) clearTimeout(timer);
+      progress?.dispose();
       req.signal?.removeEventListener("abort", onAbort);
     };
     const fail = (err: unknown) => {
@@ -296,9 +451,22 @@ function execute(
       const onSpawn = req.onSpawn;
       if (onSpawn !== undefined) notify(() => onSpawn(pid, startedAt));
     }
+    const onProgress = req.onProgress;
+    if (onProgress !== undefined) {
+      progress = createProgressFeed(
+        (path, text) => notify(() => onProgress(path, text)),
+        req.progressIntervalMs,
+      );
+    }
+    const feed = progress;
     const lines = createInterface({ input: stdout, crlfDelay: Number.POSITIVE_INFINITY });
     const parsed = parseClaudeStream(
-      tapLines(lines, () => notify(req.onActivity)),
+      tapLines(
+        lines,
+        () => notify(req.onActivity),
+        feed && ((line) => feed.line(line)),
+        feed && (() => feed.end()),
+      ),
       onEvent,
     ).then(
       (value) => ({ ok: true as const, value }),
