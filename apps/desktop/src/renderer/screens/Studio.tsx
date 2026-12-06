@@ -1,4 +1,4 @@
-import { Blueprint, type ListGamesResponse } from "@ce/contracts";
+import { Blueprint, type DatasetWorld, type ListGamesResponse } from "@ce/contracts";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import tinyBlueprintJson from "../../../../../packages/contracts/fixtures/tiny-blueprint.json";
 import { Button } from "../components/Button";
@@ -19,6 +19,7 @@ import {
 import { type ClaudeStatus, describeClaudeStatus } from "../lib/status";
 import { PlayerFrame } from "../player-frame";
 import { BuildReveal, ipcBookSource, LiveBuild } from "./LiveBuild";
+import { LiveBuildDatasetContext } from "./LiveBuild/LiveBuild";
 
 const MAX_PROMPT = 2000;
 const devFixture = import.meta.env.DEV ? Blueprint.parse(tinyBlueprintJson) : null;
@@ -144,6 +145,8 @@ export function Studio() {
   const [submitting, setSubmitting] = useState(false);
   const [games, setGames] = useState<ListGamesResponse["games"]>([]);
 
+  // The world's dataset, fetched once a build starts. A world without one leaves the book-pane screen as it was.
+  const [dataset, setDataset] = useState<DatasetWorld | undefined>();
   const [replay, setReplay] = useState<ReplayController | null>(null);
   const playRef = useRef<HTMLElement>(null);
   const promptBox = useRef<HTMLDivElement>(null);
@@ -168,6 +171,21 @@ export function Studio() {
   useEffect(() => {
     if (build.phase === "idle" || build.phase === "failed") refreshGames();
   }, [build.phase, refreshGames]);
+
+  const building = build.phase === "starting" || build.phase === "building";
+  useEffect(() => {
+    if (!building || dataset) return;
+    let cancelled = false;
+    window.ce
+      .getDataset(book.worldId)
+      .then((r) => {
+        if (!cancelled) setDataset(r.world);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [building, dataset, book.worldId]);
 
   // Focus follows the screen: back at the prompt (after Stop build, a failure or New game) the prompt
   // takes it; on a failure the way out does, since the Stop button it came from is gone.
@@ -338,6 +356,7 @@ export function Studio() {
         <LiveBuild
           build={build}
           book={book}
+          dataset={dataset}
           onCancel={cancelBuild}
           failure={phase === "failed" ? errorBox : undefined}
         />
@@ -376,15 +395,17 @@ export function Studio() {
           </div>
         </main>
         {revealing ? (
-          <BuildReveal
-            build={build}
-            book={book}
-            playRef={playRef}
-            onDone={() => {
-              setRevealing(false);
-              setReplay(null);
-            }}
-          />
+          <LiveBuildDatasetContext.Provider value={dataset}>
+            <BuildReveal
+              build={build}
+              book={book}
+              playRef={playRef}
+              onDone={() => {
+                setRevealing(false);
+                setReplay(null);
+              }}
+            />
+          </LiveBuildDatasetContext.Provider>
         ) : null}
         {revealing ? replayPanel : null}
       </div>
