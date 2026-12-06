@@ -1,4 +1,6 @@
-# The Studio, rev. 3 — bots write real games (2026-12-06, DRAFT for owner approval)
+# The Studio, rev. 3 — bots write real games (2026-12-06, APPROVED)
+
+**Approved by the owner on 2026-12-06, including every [C] call listed in §9.** Plan: `plans/2026-12-06-m12-studio.md`.
 
 Supersedes every genre-specific part of `2026-12-06-burrow-design.md` (the Burrow spec, "B") and of the v1 spec's
 game model (Mystery / Explore & Collect, the blueprint, the player core). What B says about the engine core still holds

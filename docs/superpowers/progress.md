@@ -175,3 +175,16 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   against `~/.claude`. Legacy pack leftovers for the A3q1 world-pack order: `build/builder.ts` (`world?`, `namesOf`),
   `pipeline/machine.ts` (`sourceOf`), `pipeline/focus.ts` (`char.` branch); A3q1c (done) removed the legacy-pack
   env hatch and made `RunBuildOptions.dataset` required.
+| B4-1 engine hooks (+fix: lookup answers kept whole) / B4-2-fix / B4-3 patch mappers (+fix) | done b5f8639, b961fac, 30cdd91, 4de3caf |
+| A3q1a+b stages, run-build, CLI dataset-only (+ test restore) / A3q1c escape hatch removed / 10.3c-fix | done 75d4d69, 704b5cf, fba1fdc |
+| B2c3 resume + kill-9 (+ spawn log, ledger spawn gap) / B8a1 blueprint playtest | done db0617a, 232d2f6 |
+| B2c4 PID tune (done, unreviewed) · B6-1 fake CLI v2 (rejected: schema-invalid fault ends wrong) · D6b Burrow screen (rejected: layout) | uncommitted in their worktrees |
+- Check 2451 tests; e2e 10/10 after A3q1c.
+
+## 2026-12-06 — redirect: any game, bots write code (M12)
+- Owner: no fixed game types. Bots write real game code; any genre incl. real-time and 3D; the user picks the engine
+  (Phaser / PixiJS / Three.js / Canvas); the Director asks question rounds and gets a brief approved; canon on strings in
+  code; tester bots prove the game with tester-only functions; play / export / source / remix; delete the old system.
+- **All M11 work stopped** (D6b-fix and B4-4 cancelled mid-run; B4-5…B4-10, B8a1-fix, B8a2… not started). Spec rev. 3
+  approved: `specs/2026-12-06-studio-any-game-design.md`; plan: `plans/2026-12-06-m12-studio.md`; studio-kit research:
+  `research/2026-12-06-studio-kit-skills-mcps.md`. Execution moves to a new orchestrator chat.
