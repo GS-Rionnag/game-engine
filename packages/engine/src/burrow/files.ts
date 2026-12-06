@@ -15,10 +15,12 @@ import {
   foldKey,
   globCovers,
   type PathGlob,
+  PathGlob as PathGlobSchema,
   type PathRefusalCode,
   PROJECT_ROOTS,
   ProjectPath,
   READ_ONLY_FOR_BOTS,
+  ROLE_WRITE_ROOTS,
   refusePath,
   type Sha256,
 } from "@ce/contracts";
@@ -53,6 +55,7 @@ export type FileTable = Readonly<Record<string, FileRecord>>;
 export type FileRefusalCode =
   | PathRefusalCode
   | "read-only"
+  | "outside-role"
   | "not-leased"
   | "folded-duplicate"
   | "not-found"
@@ -107,7 +110,7 @@ function live(files: FileTable, key: string): FileRecord | undefined {
 /**
  * Stage one change. A put replaces any earlier change to the same folded path; deleting a file the order staged but
  * that was never committed just drops it. Path policy is the caller's (Phase W's `checkBotWrite` at stage time, the
- * commit check at `order.complete`); this only guards the write cap and deleting nothing.
+ * commit check at `order.complete`); this only guards the write cap (puts and deletes alike) and deleting nothing.
  */
 export function stage(files: FileTable, overlay: Overlay, w: FileWrite): OverlayResult {
   const key = foldKey(w.path);
@@ -117,6 +120,9 @@ export function stage(files: FileTable, overlay: Overlay, w: FileWrite): Overlay
     const committed = live(files, key);
     if (!committed && !(had && !isDelete(staged[key] as FileWrite))) {
       return refuse("not-found", `"${w.path}" does not exist`, w.path);
+    }
+    if (committed && !had && Object.keys(staged).length >= MAX_WRITES) {
+      return refuse("too-many-writes", `An order may change at most ${MAX_WRITES} files`, w.path);
     }
     if (committed) staged[key] = { path: committed.path, deleted: true };
     else delete staged[key];
@@ -173,10 +179,11 @@ function liveVersion(files: FileTable, path: string): number {
 
 /** The tree entry `fs.list`/`fs.search` record for `glob` on committed files: tombstones count toward `maxVersion`. */
 export function treeEntry(files: FileTable, glob: PathGlob): ReadEntry {
+  const g = parseGlob(glob);
   let maxVersion = 0;
   let count = 0;
   for (const r of Object.values(files)) {
-    if (!covers(glob, r.path)) continue;
+    if (!g || !matches(g, foldKey(r.path))) continue;
     maxVersion = Math.max(maxVersion, r.version);
     if (!r.deleted) count++;
   }
@@ -276,6 +283,7 @@ export function liveTotals(files: FileTable, overlay?: Overlay): { files: number
 /**
  * The read entries that moved since they were recorded, as paths (deduped, in read order): a file whose live version
  * changed (0 = missing), or every file under a tree whose version now exceeds its `maxVersion` (tombstones included).
+ * Each glob is parsed once and each path folded once (it runs at every commit and again on replay).
  */
 export function staleReads(files: FileTable, reads: readonly ReadEntry[]): string[] {
   const out: string[] = [];
@@ -287,16 +295,20 @@ export function staleReads(files: FileTable, reads: readonly ReadEntry[]): strin
       out.push(p);
     }
   };
+  let records: { key: string; r: FileRecord }[] | undefined;
   for (const e of reads) {
     if (e.kind === "file") {
       if (liveVersion(files, e.path) !== e.version) add(e.path);
       continue;
     }
-    const moved = Object.values(files)
-      .filter((r) => r.version > e.maxVersion && covers(e.glob, r.path))
-      .map((r) => r.path)
-      .sort((a, b) => (foldKey(a) < foldKey(b) ? -1 : 1));
-    for (const p of moved) add(p);
+    const g = parseGlob(e.glob);
+    if (!g) continue;
+    records ??= Object.values(files)
+      .map((r) => ({ key: foldKey(r.path), r }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    for (const { key, r } of records) {
+      if (r.version > e.maxVersion && matches(g, key)) add(r.path);
+    }
   }
   return out;
 }
@@ -375,6 +387,27 @@ export function checkCommit(input: CommitInput): CommitResult {
     );
   }
   return apply(input.files, input.version, writes, input.by, false);
+}
+
+/**
+ * The role check `checkCommit` leaves to its caller (it takes no role): every write lies inside the role's
+ * `ROLE_WRITE_ROOTS` (a role with none, or a legacy role not in the table, may write nothing). The read-only and
+ * lease checks stay in `checkCommit`.
+ */
+export function checkRole(role: string, writes: readonly FileWrite[]): FileRefusal | null {
+  const roots: readonly PathGlob[] = Object.hasOwn(ROLE_WRITE_ROOTS, role)
+    ? ROLE_WRITE_ROOTS[role as keyof typeof ROLE_WRITE_ROOTS]
+    : [];
+  for (const w of writes) {
+    if (!roots.some((g) => covers(g, w.path))) {
+      return {
+        code: "outside-role",
+        message: `A ${role} may not change "${w.path}"`,
+        path: w.path,
+      };
+    }
+  }
+  return null;
 }
 
 /** @public */
@@ -514,6 +547,25 @@ export function projectView(files: FileTable, only?: readonly string[]): FileRec
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────────────────────────
+
+/** A glob parsed once: its folded base and whether it is a whole subtree. Null when it is not a valid glob. */
+interface ParsedGlob {
+  key: string;
+  subtree: boolean;
+}
+
+function parseGlob(g: string): ParsedGlob | null {
+  if (!PathGlobSchema.safeParse(g).success) return null;
+  return g.endsWith("/**")
+    ? { key: foldKey(g.slice(0, -3)), subtree: true }
+    : { key: foldKey(g), subtree: false };
+}
+
+/** `globCovers(g, path)` for a parsed glob and a folded, valid path. */
+function matches(g: ParsedGlob, key: string): boolean {
+  if (!g.subtree) return key === g.key;
+  return key === g.key || key.startsWith(`${g.key}/`);
+}
 
 /** `globCovers` that answers false instead of throwing on a malformed glob or path. */
 function covers(glob: string, path: string): boolean {
