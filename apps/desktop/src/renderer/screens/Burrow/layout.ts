@@ -12,6 +12,7 @@
    Board placement: "beside" the Director's corner (top of the stage, right of the Director, pill and crowd strip)
    when that leaves the board its minimum width, else "below" the corner. */
 import type { Rect, Vec, World } from "../../burrow/crowd/crowd-sim";
+import type { Reach, WanderField } from "../../burrow/crowd/wander";
 import { panelPlacement } from "../../burrow/director/chat-model";
 
 /** The drawer at rest: full width open, the spine alone closed (DatasetDrawer's DRAWER_W / SPINE_W). */
@@ -672,4 +673,39 @@ export function sideOf(p: Vec, board: Rect): Side {
   if (p.y < board.y) return "n";
   if (p.y > board.y + board.h) return "s";
   return p.x > board.x + board.w / 2 ? "e" : "w";
+}
+
+/* ---------- idle wandering (U7) ---------- */
+
+/** How far a Dot's drawing reaches from its centre: the wander cells keep this whole box clear of everything. */
+export const DOT_REACH: Reach = { l: DOT_BOX.w / 2, r: DOT_BOX.w / 2, u: DOT_UP, d: DOT_DOWN };
+/** A three-line work bubble, the tallest it gets. */
+const BUBBLE_MAX_H = bubbleHeight("x".repeat(300));
+
+/**
+ * Where idle Dots may drift (see crowd/wander.ts): inside the crowd's bounds, a Dot's whole box clear of the board
+ * (and the critics' strip under it), the Director's corner (its pill, status line and crowd strip), an open chat
+ * thread, and every working Dot: its box and the first two sides its bubble prefers. `bubbles` are the bubbles as
+ * placed right now (so a bubble that fell back to another side is kept clear too); `used` are the work spots with
+ * someone working at them.
+ */
+export function wanderField(
+  l: StageLayout,
+  used: Iterable<number>,
+  bubbles: readonly Rect[] = [],
+): WanderField {
+  const keepOut: Rect[] = [
+    l.criticsStrip ? { ...l.board, h: l.criticsStrip.y + l.criticsStrip.h - l.board.y } : l.board,
+    l.zone,
+    ...(l.chat ? [l.chat] : []),
+    ...bubbles,
+  ];
+  for (const i of used) {
+    const spot = l.workSpots[i];
+    if (!spot) continue;
+    keepOut.push(dotBoxAt(spot));
+    for (const side of PREFER[spot.side].slice(0, 2))
+      keepOut.push(bubbleRect(side, { x: spot.x, y: spot.y - DOT_BOX_DY }, DOT_BOX, BUBBLE_MAX_H));
+  }
+  return { bounds: l.world.bounds, keepOut };
 }

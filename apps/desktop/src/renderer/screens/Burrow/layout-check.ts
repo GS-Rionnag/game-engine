@@ -180,3 +180,51 @@ export function checkBurrowLayout(root: HTMLElement): string[] {
   }
   return problems;
 }
+
+/* --- over time: Dots drift while idle (U7), so one glance is not enough --- */
+
+export interface FrameCheck {
+  /** Every problem any sampled frame had, each said once, prefixed with the first frame it showed in. */
+  problems: string[];
+  /** The furthest any Dot's drawn box moved between the first frame and any later one, px. */
+  moved: number;
+  frames: number;
+}
+
+/** Each Dot's drawn box on the main stage right now, by Dot id (the stage publishes it a few times a second). */
+function stageDotBoxes(root: HTMLElement): Record<string, [number, number, number, number]> {
+  const host = root.querySelector<HTMLElement>(
+    "[data-testid=burrow-stage] > [data-testid=dot-stage]",
+  );
+  return host?.dataset.boxes ? JSON.parse(host.dataset.boxes) : {};
+}
+
+/**
+ * `checkBurrowLayout` on `frames` frames `everyMs` apart (the stage publishes Dot boxes every 300 ms, so keep it
+ * above that), so a Dot that drifts into the board, a bubble, the status line or another Dot fails the check even when
+ * the first frame was tidy. Also measures how far the Dots moved, so a story can insist the wandering really happened.
+ */
+export async function checkBurrowLayoutOverFrames(
+  root: HTMLElement,
+  { frames = 8, everyMs = 450 }: { frames?: number; everyMs?: number } = {},
+): Promise<FrameCheck> {
+  const seen = new Set<string>();
+  const problems: string[] = [];
+  const first = stageDotBoxes(root);
+  let moved = 0;
+  for (let k = 0; k < frames; k++) {
+    if (k > 0) await new Promise((r) => setTimeout(r, everyMs));
+    for (const p of checkBurrowLayout(root)) {
+      // The same overlap shifts by a pixel from frame to frame: key it by its words with the numbers dropped.
+      const key = p.replace(/[-\d.]+/g, "#");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      problems.push(`frame ${k + 1}: ${p}`);
+    }
+    for (const [id, b] of Object.entries(stageDotBoxes(root))) {
+      const was = first[id];
+      if (was) moved = Math.max(moved, Math.hypot(b[0] - was[0], b[1] - was[1]));
+    }
+  }
+  return { problems, moved, frames };
+}

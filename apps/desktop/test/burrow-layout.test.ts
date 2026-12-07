@@ -1,16 +1,24 @@
 import { describe, expect, it } from "vitest";
-import type { Rect } from "../src/renderer/burrow/crowd/crowd-sim";
+import { createRng, type Rect } from "../src/renderer/burrow/crowd/crowd-sim";
+import {
+  planWanderCells,
+  stepWander,
+  syncWanderers,
+  type WanderDot,
+} from "../src/renderer/burrow/crowd/wander";
 import {
   assignRest,
   assignSpots,
   boardMinWidth,
   bubbleRect,
+  DOT_REACH,
   dotBoxAt,
   type PanelKind,
   type PanelsInput,
   placeBubbles,
   placeOf,
   resolveStage,
+  wanderField,
 } from "../src/renderer/screens/Burrow/layout";
 
 /* The Burrow's stage layout: the board has first claim on the space. */
@@ -281,5 +289,89 @@ describe("rest places for idle and queued Dots", () => {
     const b = assignRest(new Map([["i2", "500,500"]]), [], ["i1", "i2"], places, director);
     expect(b.get("i2")?.key).toBe("500,500");
     expect(b.get("i1")?.key).toBe("100,200");
+  });
+});
+
+describe("idle Dots wander only in free space (U7)", () => {
+  /** The rest places in the order the screen hands them out (open space first, then the unused work spots). */
+  const crowd = (w: number, h: number, criticsOn: boolean, working: number, idle: number) => {
+    const l = resolveStage({ ...base(w, h), criticsOn }).layout;
+    const used = Array.from({ length: Math.min(working, l.workSpots.length) }, (_, i) => i);
+    const open = (p: { x: number; y: number }) =>
+      p.y > l.board.y + l.board.h || p.x > l.board.x + l.board.w;
+    const free = l.workSpots.filter((_, i) => !used.includes(i));
+    const places = [
+      ...l.restSpots.filter(open).map(placeOf),
+      ...free.map(placeOf),
+      ...l.restSpots.filter((p) => !open(p)).map(placeOf),
+    ];
+    const ids = Array.from({ length: idle }, (_, i) => `i${i}`);
+    const rest = assignRest(new Map(), [], ids, places, l.director);
+    const dots: WanderDot[] = ids.flatMap((id, i) => {
+      const p = rest.get(id);
+      return p
+        ? [{ id, home: p.at, mood: i % 3 === 2 ? ("nap" as const) : ("idle" as const) }]
+        : [];
+    });
+    return { l, used, dots };
+  };
+
+  for (const { name, w, h } of STAGES)
+    for (const criticsOn of [false, true])
+      it(`${name}, critics ${criticsOn ? "on" : "off"}: 12 idle Dots drift for 10 minutes and never touch the board, status line, critics strip, working Dots or each other`, () => {
+        const { l, used, dots } = crowd(w, h, criticsOn, 4, 12);
+        expect(dots.length).toBeGreaterThanOrEqual(8);
+        const field = wanderField(l, used);
+        const cells = planWanderCells(dots, field, DOT_REACH);
+        const rng = createRng(31);
+        let cur = syncWanderers([], dots, cells, rng);
+        const status = { x: l.zone.x, y: 0, w: l.zone.w, h: l.zone.h };
+        const working = used.map((i) => dotBoxAt(l.workSpots[i] as { x: number; y: number }));
+        const avoid = [l.board, status, ...(l.criticsStrip ? [l.criticsStrip] : []), ...working];
+        let moved = 0;
+        for (let t = 0; t < 10 * 60_000; t += 1000 / 20) {
+          cur = stepWander(cur, cells, 1000 / 20, rng);
+          const boxes = cur.map((c) => dotBoxAt(c.pos));
+          boxes.forEach((b, i) => {
+            if (b.x < 0 || b.y < 0 || b.x + b.w > w || b.y + b.h > h)
+              throw new Error(`Dot ${i} left the stage at ${t} ms`);
+            for (const o of avoid)
+              if (hit(b, o)) throw new Error(`Dot ${i} touched ${JSON.stringify(o)} at ${t} ms`);
+            for (const o of boxes.slice(i + 1))
+              if (hit(b, o)) throw new Error(`Dots ${i} touched at ${t} ms`);
+          });
+          cur.forEach((c, i) => {
+            const home = dots[i]?.home ?? c.pos;
+            moved = Math.max(moved, Math.hypot(c.pos.x - home.x, c.pos.y - home.y));
+          });
+        }
+        // They really do drift away from their rest places.
+        expect(moved).toBeGreaterThan(20);
+      });
+
+  it("keeps a working Dot's box and the bubble sides it prefers clear, and every placed bubble", () => {
+    const { l } = crowd(1280, 692, false, 4, 0);
+    const bubble = { x: 100, y: 300, w: 172, h: 54 };
+    const f = wanderField(l, [0, 1], [bubble]);
+    expect(f.bounds).toEqual(l.world.bounds);
+    expect(f.keepOut).toContainEqual(bubble);
+    expect(f.keepOut).toContainEqual(l.zone);
+    expect(f.keepOut).toContainEqual(l.board);
+    for (const i of [0, 1]) {
+      const box = dotBoxAt(l.workSpots[i] as { x: number; y: number });
+      expect(f.keepOut).toContainEqual(box);
+    }
+    // A spot nobody works at stays open.
+    expect(f.keepOut).not.toContainEqual(dotBoxAt(l.workSpots[3] as { x: number; y: number }));
+  });
+
+  it("the critics' strip under the board is kept clear too", () => {
+    const { l } = crowd(1280, 692, true, 2, 0);
+    expect(l.criticsStrip).not.toBeNull();
+    const f = wanderField(l, []);
+    const block = f.keepOut[0] as { y: number; h: number };
+    expect(block.y + block.h).toBeGreaterThanOrEqual(
+      (l.criticsStrip?.y ?? 0) + (l.criticsStrip?.h ?? 0),
+    );
   });
 });
