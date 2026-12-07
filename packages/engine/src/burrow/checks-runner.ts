@@ -29,15 +29,39 @@
  * brief, not cut to the Director's 1,200-character task limit); the critics, one order per live critic.
  * With no live bot of the type the engine hires one (`bot.spawn`). With `missing` given, only checks for
  * those gates are scheduled.
+ *
+ * Studio builds (`config.studio`, WO12.B7a, Phase N §2.4/§2.6, W+T A3): the checks are the injected `BuildChecks`.
+ * - `afterOrder(wb, orderId, changed)` (the order's commit is already reduced into `wb`): a completed Inspector
+ *   order → `gate.result` inspector at the inspector key (a noop is never a pass); when `changed` touches a project
+ *   input (`src/ assets/ sounds/ game.json`) and the test build isn't at the project key → `buildCheck("test")` →
+ *   `build.result`, and its error diagnostics bounce to each file's last writer (`bounceDiagnostics`).
+ * - `onFinishRefused` runs `studioMissingChecks` at fresh keys after every run: build; the re-check of the last
+ *   passed route (`replayProof` → `proof.result { recheckOf }`) or, only after a failed re-check, a tester order;
+ *   `fuzz`; `extractStrings` paired with the proof's captured text; `canon(strings, captured)` (canon requires the
+ *   captured entries: without them it doesn't run); the Inspector order (`composeStudioInspectorBrief`); the critics.
+ *   A missing optional check function means that check never runs here.
  */
-import type {
-  BotId,
-  CanonClaim,
-  DatasetWorld,
-  MakerBotType,
-  OrderId,
-  PlaytestResult,
-  Slot,
+import {
+  type BotId,
+  type BuildMode,
+  type BuildResult,
+  type CanonClaim,
+  type DatasetWorld,
+  type Diagnostic,
+  type FuzzResult,
+  foldKey,
+  globCovers,
+  type MakerBotType,
+  MODULE_OWNERS,
+  type OrderId,
+  type PlaytestResult,
+  type ProjectPath,
+  type ProofResult,
+  type RouteId,
+  type Sha256,
+  type Slot,
+  type StringsReport,
+  type TextEntry,
 } from "@ce/contracts";
 import {
   type DatasetIndex as CanonIndex,
@@ -49,12 +73,15 @@ import {
 import { MAX_BOUNCES_PER_SLOT, slotKind } from "./constants";
 import {
   composeInspectorBrief,
+  type GateKeys,
   type GateMiss,
   MIN_CLUES,
   missingChecks,
   type ScheduledCheck,
+  type StudioCheck,
+  studioMissingChecks,
 } from "./gates";
-import { isTerminal } from "./order-machine";
+import { isTerminal, workKey } from "./order-machine";
 import { resolveReads } from "./slots";
 import { reduce } from "./state";
 import type {
@@ -82,10 +109,18 @@ export interface ChecksRunnerDeps {
   assemble?: (wb: Workbench) => Assembled | { error: string };
   /** The deterministic playtest; without it the playtest gate is never run here. */
   playtest?: (built: Assembled) => Promise<PlaytestResult>;
+  /** Studio: the injected build checks (A3); without them no studio check runs here. */
+  build?: BuildChecks;
 }
 
 export interface ChecksRunner {
   afterWrite(wb: Workbench, slot: Slot, byOrder: OrderId): Promise<BurrowAction[]>;
+  /** Studio: after an order's commit (already reduced into `wb`), `changed` = the paths it wrote. */
+  afterOrder(
+    wb: Workbench,
+    orderId: OrderId,
+    changed: readonly ProjectPath[],
+  ): Promise<BurrowAction[]>;
   onFinishRefused(
     wb: Workbench,
     missing?: readonly GateMiss[],
@@ -393,6 +428,257 @@ function bounce(
   ];
 }
 
+// ── Studio checks (WO12.B7a, Phase N §2.4, §2.6, Phase W+T A3) ──────────────────────────────────
+
+/**
+ * The studio build's deterministic checks, injected (A3; T13/T15/T16 implement them, Phase R binds them). The keys
+ * hash files, the dist and the dataset with `node:crypto`, so they are computed here, outside the pure gates.
+ * `replayProof`, `fuzz` and `capturedText` are optional: a check whose function is missing never runs here.
+ * @public
+ */
+export interface BuildChecks {
+  buildCheck(mode: BuildMode): Promise<BuildResult>;
+  extractStrings(): Promise<StringsReport>;
+  /** Canon over the extracted strings and the text the proof replay captured (canon-strings: never without it). */
+  canon(s: StringsReport, captured: readonly TextEntry[]): CanonV2Report;
+  /** The project's current input keys (§2.4). */
+  keys(wb: Workbench): Promise<GateKeys>;
+  /** Replays a passed route on the current test dist (replay + control, same seed); the result carries `recheckOf`. */
+  replayProof?(route: ProvenRoute, recheckOf: RouteId): Promise<ProofResult>;
+  /** Random play on the current test dist. */
+  fuzz?(): Promise<FuzzResult>;
+  /** The entries of a proof replay's captured text, by its hash (absent when the store lost them). */
+  capturedText?(hash: Sha256): Promise<readonly TextEntry[] | undefined>;
+}
+
+/** The route of a passed proof, as a re-check replays it. @public */
+export type ProvenRoute = NonNullable<ProofResult["route"]>;
+
+/** Paths whose change moves the project key (§2.4): a write anywhere else needs no build. */
+const PROJECT_INPUTS = ["src/**", "assets/**", "sounds/**", "game.json"];
+const isProjectInput = (p: string): boolean =>
+  PROJECT_INPUTS.some((g) => {
+    try {
+      return globCovers(g, p);
+    } catch {
+      return false;
+    }
+  });
+
+/** The most diagnostics one bounce quotes. */
+const BOUNCE_LINES = 20;
+
+const diagLine = (d: Diagnostic): string => {
+  const at =
+    d.file === undefined
+      ? ""
+      : `${d.file}${d.line !== undefined ? `:${d.line}${d.col !== undefined ? `:${d.col}` : ""}` : ""} `;
+  const tag = d.rule ?? d.code;
+  return `- ${at}[${d.source}${tag !== undefined ? ` ${tag}` : ""}] ${oneLine(d.message, 300)}`;
+};
+
+const oneLine = (s: string, n: number): string => clip(s.replace(/\s+/g, " ").trim(), n);
+
+const MODULE_ROLES: ReadonlySet<string> = new Set(MODULE_OWNERS);
+
+/** A studio engine-origin order (slot-free; leases resolved at admission). */
+function studioEngineOrder(
+  wb: Workbench,
+  id: OrderId,
+  bot: { id: BotId; type: MakerBotType },
+  task: string,
+  now: number,
+  w: { module?: string; writes?: string[] } = {},
+): OrderRecord {
+  return {
+    id,
+    spec: {
+      id,
+      to: bot.id,
+      task: clip(task, TASK_MAX),
+      ...(w.module !== undefined ? { module: w.module } : {}),
+      ...(w.writes !== undefined ? { writes: w.writes } : {}),
+    },
+    botId: bot.id,
+    botType: bot.type,
+    origin: "engine",
+    slot: null,
+    reads: [],
+    state: "queued",
+    attempt: 0,
+    createdSeq: wb.seq + 1,
+    queuedAt: now,
+    costUsd: 0,
+    prefixKey: bot.type,
+    ...(w.module !== undefined ? { module: w.module } : {}),
+  };
+}
+
+/** Earlier engine bounces to a bot about orders on work key `key` (escalations to the Director don't count). */
+function bouncesOnWork(wb: Workbench, key: string, director: BotId): number {
+  return wb.messages.filter((m) => {
+    if (m.from !== "engine" || m.kind !== "bounce" || m.to === director) return false;
+    const o = m.orderId === undefined ? undefined : wb.orders[m.orderId];
+    return o !== undefined && workKey(wb, o) === key;
+  }).length;
+}
+
+/**
+ * The error diagnostics of a failed build, bounced to each file's last writer (§2.6): one `bounce` message per
+ * writing order with its errors verbatim, plus an engine-origin fix order to that bot on the same work (its module;
+ * the Builder: the diagnosed files) — unless the work already failed or bounced `MAX_BOUNCES_PER_SLOT` times, a live
+ * order already works it, or the writer is the engine, the customer, unknown or retired: then one escalation to the
+ * Director. Errors without a file, or in a file no order wrote, go to the Director too.
+ */
+function bounceDiagnostics(wb: Workbench, result: BuildResult, now: number): BurrowAction[] {
+  const errors = result.diagnostics.filter((d) => d.severity === "error");
+  if (errors.length === 0) return [];
+  const director = directorId(wb);
+  const byWriter = new Map<string, Diagnostic[]>();
+  const orphans: Diagnostic[] = [];
+  for (const d of errors) {
+    const by = d.file === undefined ? undefined : wb.files?.[foldKey(d.file)]?.by;
+    const writer = by === undefined ? undefined : wb.orders[by];
+    if (!writer) orphans.push(d);
+    else byWriter.set(writer.id, [...(byWriter.get(writer.id) ?? []), d]);
+  }
+  const out: BurrowAction[] = [];
+  const escalate = (why: string, ds: readonly Diagnostic[], orderId?: OrderId) =>
+    out.push({
+      t: "message",
+      msg: {
+        from: "engine",
+        to: director,
+        kind: "bounce",
+        text: clip(
+          [`Escalation: ${why}`, ...ds.slice(0, BOUNCE_LINES).map(diagLine)].join("\n"),
+          2000,
+        ),
+        ...(orderId !== undefined ? { orderId } : {}),
+      },
+    });
+  const taken = new Set<string>();
+  let cur = wb;
+  for (const [writerId, ds] of [...byWriter.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const writer = wb.orders[writerId] as OrderRecord;
+    const bot = wb.bots[writer.botId];
+    const key = workKey(wb, writer);
+    const body = [
+      `The test build failed with ${plural(ds.length, "error")} in files you wrote (order ${writer.id}):`,
+      ...ds.slice(0, BOUNCE_LINES).map(diagLine),
+      ...(ds.length > BOUNCE_LINES ? [`- … and ${ds.length - BOUNCE_LINES} more`] : []),
+    ].join("\n");
+    const used =
+      key === undefined ? 0 : bouncesOnWork(wb, key, director) + (wb.failuresByWork?.[key] ?? 0);
+    const canFix = MODULE_ROLES.has(writer.botType)
+      ? writer.module !== undefined
+      : writer.botType === "builder";
+    const why =
+      key === undefined || !canFix
+        ? `the build errors in files of order ${writer.id} (${writer.botType}) have no work the engine can re-order.`
+        : used >= MAX_BOUNCES_PER_SLOT
+          ? `work ${key} has been bounced or failed ${used} times (limit ${MAX_BOUNCES_PER_SLOT}); the engine won't bounce it again. Re-plan it.`
+          : !bot || bot.type === "director"
+            ? `the writer of order ${writer.id} is unknown, so the engine can't bounce it.`
+            : !bot.alive
+              ? `${bot.id}, who wrote these files, is retired, so the engine can't bounce it.`
+              : undefined;
+    if (why !== undefined || !bot || key === undefined) {
+      escalate(why ?? "", ds, writer.id);
+      continue;
+    }
+    out.push({
+      t: "message",
+      msg: {
+        from: "engine",
+        to: bot.id,
+        kind: "bounce",
+        text: clip(body, 2000),
+        orderId: writer.id,
+      },
+    });
+    const live = Object.values(cur.orders).some(
+      (o) => !isTerminal(o.state) && o.attachedTo === undefined && workKey(cur, o) === key,
+    );
+    if (live) continue; // the live order on this work gets the message; no second order
+    const n = used + 1;
+    const id = freshId(cur, `fix-${writer.module ?? "build"}-${n}`, taken);
+    taken.add(id);
+    const files = [...new Set(ds.flatMap((d) => (d.file === undefined ? [] : [d.file])))];
+    const order = studioEngineOrder(
+      cur,
+      id,
+      { id: bot.id, type: writer.botType },
+      `Fix the test build (bounce ${n} of ${MAX_BOUNCES_PER_SLOT}): correct exactly these errors and keep everything else.\n${body}`,
+      now,
+      writer.botType === "builder" ? { writes: files } : { module: writer.module as string },
+    );
+    out.push({ t: "order.create", order });
+    cur = { ...cur, orders: { ...cur.orders, [id]: order } };
+  }
+  if (orphans.length > 0) {
+    escalate(
+      "the test build has errors in no file a bot wrote; route them (the Builder, or the template).",
+      orphans,
+    );
+  }
+  return out;
+}
+
+const SUMMARY_MAX = 400;
+
+/**
+ * The Inspector's brief in a studio build: the canon report's warnings to rule on by issue id, its errors for
+ * context (not waivable), and the Director's non-binding hint. @public (B10 / Phase R may show it)
+ */
+export function composeStudioInspectorBrief(wb: Workbench, directorHint?: string): string {
+  const out = [
+    `# Inspector brief (composed by the engine) for build ${wb.buildId}`,
+    "",
+    "Rule on the game's text against the dataset. Adjudicate every canon warning below by its issue id: uphold",
+    "it (it must be fixed) or dismiss it, with a reason. Canon errors are not yours to rule on.",
+  ];
+  const c = wb.canon;
+  if (!c) out.push("", "Canon has not run yet.");
+  else {
+    const line = (i: CanonV2Issue) =>
+      `- ${i.issueId} [${i.code}] @ ${i.path}: ${oneLine(i.message, 300)} (slugs: ${i.slugs.join(", ") || "-"})`;
+    out.push("", `## Warnings to adjudicate (${c.report.warnings.length})`);
+    out.push(...(c.report.warnings.length > 0 ? c.report.warnings.map(line) : ["(none)"]));
+    out.push("", `## Errors (${c.report.errors.length}; no waiver, listed for context)`);
+    out.push(...(c.report.errors.length > 0 ? c.report.errors.map(line) : ["(none)"]));
+  }
+  const hint = directorHint === undefined ? "" : oneLine(directorHint, SUMMARY_MAX);
+  if (hint !== "") {
+    out.push("", "## Director's hint (non-binding)", `> ${hint}`);
+  }
+  return out.join("\n");
+}
+
+/**
+ * The Inspector's ruling as a gate record (§2.4: keyed by the canon report it ruled on). A noop has no verdict and
+ * is never a pass; nor is a report without `verdict: "pass"`; nor a ruling on a report older than the current one
+ * (a `canon.result` that arrived after the order was created: the ruling was on other text).
+ */
+function inspectorGate(wb: Workbench, o: OrderRecord, keys: GateKeys): BurrowAction {
+  const verdict = o.noop === undefined ? o.report?.verdict : undefined;
+  const canonSeq = wb.canon?.seq;
+  const stale = canonSeq !== undefined && canonSeq > o.createdSeq;
+  const passed = verdict === "pass" && !stale && wb.canon !== undefined;
+  return {
+    t: "gate.result",
+    gate: "inspector",
+    atVersion: wb.version,
+    passed,
+    detail: {
+      verdict: typeof verdict === "string" ? verdict : "none",
+      ...(o.noop !== undefined ? { noop: oneLine(o.noop, 200) } : {}),
+      ...(stale ? { stale: "canon re-ran on new text after this Inspector was ordered" } : {}),
+    },
+    ...(keys.inspector !== undefined ? { key: keys.inspector } : {}),
+  };
+}
+
 // ── The runner ──────────────────────────────────────────────────────────────────────────────────
 
 const isAssemblyError = (r: Assembled | { error: string }): r is { error: string } =>
@@ -414,7 +700,7 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
       ? (ds as CanonIndex)
       : indexDataset(ds as DatasetWorld);
   const canon = deps.canon ?? checkCanonV2;
-  const { tester } = deps;
+  const { tester, build } = deps;
   const assemble = deps.assemble ?? blueprintSlotValue;
 
   /** Canon over the claims of the content slots. */
@@ -552,13 +838,187 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     return out;
   }
 
+  // ── studio (WO12.B7a) ──
+
+  /** The test build and its bounces; nothing when the build checks aren't injected. */
+  async function runBuild(wb: Workbench, now: number): Promise<BurrowAction[]> {
+    if (!build) return [];
+    const result = await build.buildCheck("test");
+    const out: BurrowAction[] = [{ t: "build.result", result }];
+    const after = reduceAll(wb, out);
+    return [...out, ...bounceDiagnostics(after, result, now)];
+  }
+
+  async function afterOrder(
+    wb: Workbench,
+    orderId: OrderId,
+    changed: readonly ProjectPath[],
+  ): Promise<BurrowAction[]> {
+    if (!wb.config.studio || wb.status !== "running" || !build) return [];
+    const o = wb.orders[orderId];
+    if (!o) return [];
+    const now = deps.clock.now();
+    const keys = await build.keys(wb);
+    const out: BurrowAction[] = [];
+    if (o.botType === "inspector" && o.state === "completed") out.push(inspectorGate(wb, o, keys));
+    const stale = keys.project === undefined || wb.build?.test?.key !== keys.project;
+    if (stale && changed.some(isProjectInput)) out.push(...(await runBuild(wb, now)));
+    return out;
+  }
+
+  /** One live bot of `type` gets an engine order (none while an order of that type is live). */
+  function orderOne(
+    wb: Workbench,
+    type: MakerBotType,
+    base: string,
+    task: string,
+    now: number,
+  ): BurrowAction[] {
+    if (Object.values(wb.orders).some((x) => x.botType === type && LIVE_STATES(x))) return [];
+    const { bots, spawn } = botsOf(wb, type);
+    const bot = bots[0] as BotRecord;
+    return [
+      ...(spawn ? [{ t: "bot.spawn", bot: spawn } as const] : []),
+      {
+        t: "order.create",
+        order: studioEngineOrder(wb, freshId(wb, base), { id: bot.id, type }, task, now),
+      },
+    ];
+  }
+
+  async function runStudioCheck(
+    wb: Workbench,
+    c: StudioCheck,
+    keys: GateKeys,
+    now: number,
+  ): Promise<BurrowAction[]> {
+    if (!build) return [];
+    switch (c.check) {
+      case "build":
+        return runBuild(wb, now);
+      case "proof": {
+        const route = wb.passedProof?.route;
+        if (!build.replayProof || !route || c.recheckOf === undefined) return [];
+        const result = await build.replayProof(route, c.recheckOf);
+        return [{ t: "proof.result", result: { ...result, recheckOf: c.recheckOf } }];
+      }
+      case "fuzz":
+        return build.fuzz ? [{ t: "fuzz.result", result: await build.fuzz() }] : [];
+      case "strings": {
+        const capturedHash = wb.proof?.capturedText?.hash;
+        if (capturedHash === undefined) return [];
+        return [{ t: "strings.result", report: await build.extractStrings(), capturedHash }];
+      }
+      case "canon": {
+        // Canon needs the captured text itself: without it (or the store lost it) canon can't run here.
+        const hash = wb.strings?.capturedHash;
+        const captured =
+          hash === undefined || !build.capturedText ? undefined : await build.capturedText(hash);
+        if (!wb.strings || captured === undefined) return [];
+        const report = build.canon(wb.strings.extracted, captured);
+        return [
+          {
+            t: "canon.result",
+            atVersion: wb.version,
+            ...(keys.canon !== undefined ? { key: keys.canon } : {}),
+            report,
+          },
+        ];
+      }
+      default:
+        return [];
+    }
+  }
+
+  function orderStudioCheck(
+    wb: Workbench,
+    c: StudioCheck,
+    hint: string | undefined,
+    now: number,
+  ): BurrowAction[] {
+    const tag = wb.build?.test?.dist?.key.slice(0, 8) ?? "build";
+    if (c.check === "proof") {
+      return orderOne(
+        wb,
+        "tester",
+        `test-${tag}`,
+        `Play the test build and win it: record a route the engine can replay (${c.reason}).`,
+        now,
+      );
+    }
+    if (c.check === "inspector") {
+      return orderOne(
+        wb,
+        "inspector",
+        `inspect-${tag}`,
+        composeStudioInspectorBrief(wb, hint),
+        now,
+      );
+    }
+    if (c.check !== "critics") return [];
+    if (Object.values(wb.orders).some((x) => x.botType === "critic" && LIVE_STATES(x))) return [];
+    const { bots, spawn } = botsOf(wb, "critic");
+    const personas = c.personas?.length
+      ? ` Re-check the findings of: ${c.personas.join(", ")}.`
+      : "";
+    const task = `Play the game and file your findings (${c.reason}).${personas}`;
+    const out: BurrowAction[] = spawn ? [{ t: "bot.spawn", bot: spawn }] : [];
+    const taken = new Set<string>();
+    for (const bot of bots) {
+      const id = freshId(wb, `critique-${tag}-${bot.id}`, taken);
+      taken.add(id);
+      out.push({
+        t: "order.create",
+        order: studioEngineOrder(wb, id, { id: bot.id, type: "critic" }, task, now),
+      });
+    }
+    return out;
+  }
+
+  /** The studio `onFinishRefused`: `studioMissingChecks` at fresh keys after every run, until nothing new runs. */
+  async function studioFinishRefused(
+    wb: Workbench,
+    allowed: ReadonlySet<string> | undefined,
+    hint: string | undefined,
+  ): Promise<BurrowAction[]> {
+    if (!build) return [];
+    const now = deps.clock.now();
+    const out: BurrowAction[] = [];
+    const done = new Set<string>();
+    let cur = wb;
+    for (let progressed = true; progressed; ) {
+      progressed = false;
+      const keys = await build.keys(cur);
+      for (const c of studioMissingChecks(cur, keys)) {
+        const gate = c.check === "strings" ? "canon" : c.check;
+        if (allowed && !allowed.has(gate)) continue;
+        const key = `${c.check}/${c.via}@${JSON.stringify(keys)}`;
+        if (done.has(key)) continue;
+        done.add(key);
+        const acts =
+          c.via === "run"
+            ? await runStudioCheck(cur, c, keys, now)
+            : orderStudioCheck(cur, c, hint, now);
+        if (acts.length === 0) continue;
+        out.push(...acts);
+        cur = reduceAll(cur, acts);
+        if (c.via === "run") {
+          progressed = true;
+          break; // re-plan at fresh keys: the next check depends on this result
+        }
+      }
+    }
+    return out;
+  }
+
   async function onFinishRefused(
     wb: Workbench,
     missing?: readonly GateMiss[],
     directorHint?: string,
   ): Promise<BurrowAction[]> {
     if (wb.status !== "running") return [];
-    const allowed = missing ? new Set(missing.map((m) => m.gate)) : undefined;
+    const allowed = missing ? new Set<string>(missing.map((m) => m.gate)) : undefined;
+    if (wb.config.studio) return studioFinishRefused(wb, allowed, directorHint);
     const now = deps.clock.now();
     const out: BurrowAction[] = [];
     const ordered = new Set<string>();
@@ -590,5 +1050,5 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     return out;
   }
 
-  return { afterWrite, onFinishRefused };
+  return { afterWrite, afterOrder, onFinishRefused };
 }

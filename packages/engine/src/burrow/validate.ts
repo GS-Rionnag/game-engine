@@ -15,6 +15,9 @@
  * the tester a clean test build, a critic a passed proof. A studio order can't be met by a dependency: the Director
  * orders it once its inputs exist. The ask takes `studio` only in a studio build and the legacy list only otherwise;
  * a turn's `brief` is checked with `canPropose`. Mystery-only roles (planner, tinker, tuner) are refused.
+ * With the current input keys (`GateKeys`, WO12.B6) readiness is judged at them: the tester needs a clean test build
+ * of the current files, a critic a passed proof of the current dist, the Inspector captured text from a proof of the
+ * current dist — a stale `test.ok` or proof satisfies none of them. Without keys only the records' own links count.
  */
 import {
   type BotId,
@@ -42,6 +45,7 @@ import {
 } from "./brief-gate";
 import { budgetLimits } from "./budgets";
 import { CREW_CAPS, MAX_QUESTION_CARDS, slotKind } from "./constants";
+import { FUZZ_PERSONA, type GateKeys } from "./gates";
 import { isTerminal } from "./order-machine";
 import { checkWrites, type WriteRefusalCode, type WriteSpec } from "./paths-leases";
 import { deriveSlot, hasRole, resolveReads, UnknownRoleError } from "./slots";
@@ -294,8 +298,8 @@ export function designProblems(
 
 const MODULE_ROLES: ReadonlySet<string> = new Set(MODULE_OWNERS);
 
-/** The role's own readiness once the gate and the write check passed; null when ready. */
-function readiness(type: string, wb: Workbench): StudioProblem | null {
+/** The role's own readiness once the gate and the write check passed, at `keys` when given; null when ready. */
+function readiness(type: string, wb: Workbench, keys?: GateKeys): StudioProblem | null {
   if (MODULE_ROLES.has(type)) {
     const brief = approvedBrief(wb)?.brief;
     const bad = wb.design && brief ? designProblems(wb.design, brief)[0] : undefined;
@@ -307,25 +311,34 @@ function readiness(type: string, wb: Workbench): StudioProblem | null {
       : null;
   }
   const test = wb.build?.test;
+  const staleBuild = keys?.project !== undefined && test !== undefined && test.key !== keys.project;
   switch (type) {
     case "inspector":
-      return wb.proof?.capturedText
+      if (!wb.proof?.capturedText) {
+        return problem(
+          "no-captured-text",
+          "The Inspector needs the captured text of a proof replay; there is none yet (a tester's proof first)",
+        );
+      }
+      return keys?.dist === undefined || wb.proof.key === keys.dist
         ? null
         : problem(
             "no-captured-text",
-            "The Inspector needs the captured text of a proof replay; there is none yet (a tester's proof first)",
+            "The Inspector needs text captured on the current build; the latest proof ran on an older one (a re-check first)",
           );
     case "tester":
-      if (test?.ok) return null;
+      if (test?.ok && !staleBuild) return null;
       return problem(
         "no-clean-build",
-        test
-          ? `The tester needs a clean test build; the latest has ${test.counts.errors} error(s) (the Builder first)`
-          : "The tester needs a clean test build; there is none yet",
+        !test
+          ? "The tester needs a clean test build; there is none yet"
+          : staleBuild
+            ? "The tester needs a clean test build of the current files; the latest is for older files (a build first)"
+            : `The tester needs a clean test build; the latest has ${test.counts.errors} error(s) (the Builder first)`,
       );
     case "critic": {
       // The proof must have run on the current test dist: a proof of an older dist doesn't count.
-      const dist = test?.dist?.key;
+      const dist = keys?.dist ?? (staleBuild ? undefined : test?.dist?.key);
       if (wb.proof?.passed && dist !== undefined && wb.proof.key === dist) return null;
       return problem(
         "no-passed-proof",
@@ -352,6 +365,7 @@ function studioOrder(
   spec: WriteSpec,
   wb: Workbench,
   pending?: "this-turn",
+  keys?: GateKeys,
 ): StudioOrder {
   const gate = orderGateProblem(wb, type, pending);
   if (gate) return { ok: false, ...gate };
@@ -366,7 +380,7 @@ function studioOrder(
   }
   const w = checkWrites(type, spec, wb);
   if (!w.ok) return { ok: false, code: w.code, message: w.message };
-  const notReady = readiness(type, wb);
+  const notReady = readiness(type, wb, keys);
   if (notReady) return { ok: false, ...notReady };
   // The Builder's files follow the failing build at admission; the others are fixed by the spec or the module.
   const pin = type !== "builder" || spec.writes !== undefined;
@@ -385,21 +399,24 @@ export function studioOrderProblem(
   type: string,
   spec: WriteSpec,
   wb: Workbench,
+  keys?: GateKeys,
 ): StudioProblem | null {
-  const r = studioOrder(type, spec, wb);
+  const r = studioOrder(type, spec, wb, undefined, keys);
   return r.ok ? null : { code: r.code, message: r.message };
 }
 
 /**
  * Validate a Director turn against the workbench at `now`. Deterministic. Rejections come grouped by
  * field (ask, brief, spawn, retire, orders, cancel, mute, waive), each in item order, one per item.
- * `say`, `lookup`, `finish` and the assessment pass through (finish gates are checked elsewhere).
+ * `say`, `lookup`, `finish` and the assessment pass through (finish gates are checked elsewhere). `keys`: a studio
+ * build's current input keys (§2.4), so stale records don't make a role ready.
  */
 export function validateTurn(
   turn: DirectorTurn,
   wb: Workbench,
   idx: DatasetIndex,
   now: number,
+  keys?: GateKeys,
 ): TurnValidation {
   const rej: Record<string, Rejection[]> = {};
   const studio = wb.config.studio === true;
@@ -489,7 +506,7 @@ export function validateTurn(
     records,
     acceptedIdx,
     rejections: orderRej,
-  } = validateOrders(turn, wb, idx, now, bots, brief !== undefined);
+  } = validateOrders(turn, wb, idx, now, bots, brief !== undefined, keys);
   if (orderRej.length > 0) rej.orders = orderRej;
 
   // mute: the thread has messages; the bot(s) exist.
@@ -526,12 +543,15 @@ export function validateTurn(
     ask = undefined;
   }
 
-  // waive: a known finding that isn't about lore.
+  // waive: a known finding that isn't about lore, and not a fuzz win (only the customer waives one, §2.4).
   const waived = sift("waive", turn.waive, (w) => {
     const f = wb.findings.find((x) => x.id === w.findingId);
     if (!f) return bad("", `there is no finding ${w.findingId}`);
     if (f.category === "lore")
       return bad("", `finding ${f.id} is about lore; lore can't be waived`);
+    if (f.persona === FUZZ_PERSONA) {
+      return bad("", `finding ${f.id} is a fuzz win; only the customer can waive it`);
+    }
     return null;
   });
 
@@ -617,6 +637,7 @@ function validateOrders(
   now: number,
   bots: ReadonlyMap<BotId, BotRecord>,
   briefThisTurn: boolean,
+  keys?: GateKeys,
 ): { records: OrderRecord[]; acceptedIdx: Set<number>; rejections: Rejection[] } {
   const specs = turn.orders ?? [];
   const byIdx = new Map<number, Rejection>();
@@ -656,7 +677,7 @@ function validateOrders(
   for (let next = [...cands.values()].filter(open); next.length > 0; ) {
     // Cycles are gone, so some open order is always ready; `next[0]` only satisfies the type checker.
     const c = next.find(ready) ?? (next[0] as Cand);
-    const p = decide(c, wb, accepted, records.length, briefThisTurn);
+    const p = decide(c, wb, accepted, records.length, briefThisTurn, keys);
     if ("reason" in p) reject(c.i, p);
     else {
       accepted.set(c.spec.id, c);
@@ -694,6 +715,7 @@ function decide(
   accepted: ReadonlyMap<OrderId, Cand>,
   acceptedCount: number,
   briefThisTurn: boolean,
+  keys?: GateKeys,
 ): Problem | Granted {
   const deps = c.spec.dependsOn ?? [];
   // Item checks made every dependency existing or same-turn; a same-turn one not accepted was rejected.
@@ -714,7 +736,7 @@ function decide(
     );
   }
   if (wb.config.studio) {
-    const r = studioOrder(c.type, c.spec, wb, briefThisTurn ? "this-turn" : undefined);
+    const r = studioOrder(c.type, c.spec, wb, briefThisTurn ? "this-turn" : undefined, keys);
     if (!r.ok) return bad("", r.message);
     const { ok: _ok, ...granted } = r;
     return granted;

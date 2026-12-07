@@ -332,7 +332,8 @@ export interface Workbench {
   leases: LeaseTable;
   gates: Partial<Record<GateId, GateRecord>>;
   /** `key`: the studio canon key (§2.4) the report was computed for. */
-  canon?: { atVersion: number; key?: Sha256; report: CanonV2Report };
+  /** `seq` (studio): the journal seq the report arrived at (an Inspector ordered before it can't pass it). */
+  canon?: { atVersion: number; key?: Sha256; seq?: number; report: CanonV2Report };
   tester?: { atVersion: number; result: TestResult };
   playtest?: { atVersion: number; result: PlaytestResult };
   /** Critic findings: an engine-owned store, never a slot (decision 6). */
@@ -380,6 +381,11 @@ export interface Workbench {
   strings?: StringsRecord;
   /** The latest proof (a tester's, or a re-check of the last passed route). */
   proof?: ProofResult;
+  /**
+   * The last proof that passed with a route (WO12.B6): what a re-check replays on a new dist. Kept when a later proof
+   * or re-check fails (`proof` holds only the latest).
+   */
+  passedProof?: ProofResult;
   fuzz?: FuzzResult;
   /** Tester order → its report. */
   testerReports?: Record<OrderId, TesterReport>;
@@ -387,6 +393,18 @@ export interface Workbench {
   failuresByWork?: Record<string, number>;
   /** A remix: the parent project `project.import` copied (absent for a new game). */
   importedFrom?: ProjectRef;
+  /**
+   * The budget limits in force once a "continue" or a host `budget.raise` lifted one (WO12.B9b); absent = the
+   * config's hard cap and the constants. Read through `budgetLimits(wb)`.
+   */
+  limits?: BudgetLimits;
+}
+
+/** The limits a budget pause is about, and that a "continue" or a `budget.raise` lifts (§2.5). @public */
+export interface BudgetLimits {
+  hardCapUsd: number;
+  maxOrders: number;
+  maxDirectorTurns: number;
 }
 
 export interface BurrowConfig {

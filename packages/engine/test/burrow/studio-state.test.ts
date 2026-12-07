@@ -536,7 +536,8 @@ describe("records and their events", () => {
       passed: false,
       detail: "no win",
     });
-    expect(wb.canon).toEqual({ atVersion: 6, key: KEY2, report: canonReport });
+    // A studio canon record also stamps the seq it arrived at (WO12.B7a-fix).
+    expect(wb.canon).toEqual({ atVersion: 6, key: KEY2, seq: wb.seq, report: canonReport });
   });
 });
 

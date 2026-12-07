@@ -37,8 +37,13 @@
  *   A refused one throws `IllegalAction`: the engine builds it and must not journal it.
  * - **Records.** `design.set`, `game.write`, `build.result`, `strings.result`, `proof.result`, `fuzz.result` and
  *   `tester.report` store their record and emit its event (`tester.report` has none: `proof.result` carries the run).
+ *   A passed proof with a route is also kept as `passedProof` (a re-check replays it, WO12.B6); a fuzz's random wins
+ *   become one fuzz `FindingRecord` (`fuzzFindings`), dropped as fixed by a later fuzz without a win.
  *   `gate.result` / `canon.result` store `key`.
- * - **Host-only.** `budget.raise` is refused unless the record's origin is "host".
+ * - **Budgets (WO12.B9b).** `budget.raise` is refused unless the record's origin is "host", then goes through
+ *   `applyRaise` into `wb.limits` (a refused raise throws). In every build, a `crew.resume` that ends a budget pause is
+ *   the player's "continue": the paused limit goes up one step (`continueStep`) into `wb.limits`. The engine's
+ *   "Budget limit …" heads-up is display text only.
  * - **Glob leases (WO12.B3a).** `order.admit` resolves the order's write globs with `checkWrites` (its `writes`, else
  *   its spec's, else its module's paths; a refusal throws `IllegalAction` with the reason code) and leases them
  *   (`PathLeaseHeld` when one overlaps another order's glob, folded); the order keeps them as `writes`. `order.start`
@@ -90,6 +95,7 @@ import {
   orderGateProblem,
   roundProblems,
 } from "./brief-gate";
+import { applyRaise, budgetLimits, continueStep } from "./budgets";
 import {
   applyEngineWrites,
   type CommitResult,
@@ -101,7 +107,8 @@ import {
   MAX_STALE_PATHS,
   MAX_WRITES,
 } from "./files";
-import { checkCompletion, dupGuard, transition } from "./order-machine";
+import { FUZZ_PERSONA, fuzzFindings } from "./gates";
+import { checkCompletion, dupGuard, transition, workKey } from "./order-machine";
 import {
   acquire as acquireGlobs,
   checkWrites,
@@ -292,7 +299,19 @@ function directorTurn(d: Draft, a: Extract<BurrowAction, { t: "director.turn" }>
   }
   for (const id of t.retire ?? []) retire(d, id, a.t);
   if (t.mute?.length) d.wb.mutes = [...d.wb.mutes, ...t.mute];
-  if (t.waive?.length) d.wb.waivers = [...d.wb.waivers, ...t.waive];
+  if (t.waive?.length) {
+    // Only the customer waives a fuzz win (§2.4): a Director turn may not, whatever validate let through.
+    const fuzz = t.waive.find((w) =>
+      d.wb.findings.some((f) => f.id === w.findingId && f.persona === FUZZ_PERSONA),
+    );
+    if (fuzz && d.origin !== "host") {
+      throw new IllegalAction(
+        a.t,
+        `not-host: only the customer waives fuzz finding ${fuzz.findingId}`,
+      );
+    }
+    d.wb.waivers = [...d.wb.waivers, ...t.waive];
+  }
   // Legacy (mystery) questions only: a studio round has no legacy card (B2 adds `questions.ask`; D1e drops this).
   const legacyQuestions = t.ask?.questions ?? [];
   if (legacyQuestions.length > 0) {
@@ -321,7 +340,8 @@ function createOrder(d: Draft, a: Extract<BurrowAction, { t: "order.create" }>):
   // The brief gate (§2.3) holds for every origin: engine orders never pass through validate (WO12.B4-fix).
   const gate = d.wb.config.studio ? orderGateProblem(d.wb, given.botType) : null;
   if (gate) refuseIf(a.t, [gate]);
-  const guard = dupGuard(d.wb, given.slot);
+  // Studio: the duplicate key is the work key (module, else sorted folded writes); mystery: the slot.
+  const guard = dupGuard(d.wb, given.slot, given);
   const o = putOrder(d, {
     ...given,
     createdSeq: d.wb.seq,
@@ -335,7 +355,9 @@ function createOrder(d: Draft, a: Extract<BurrowAction, { t: "order.create" }>):
       d,
       o,
       "failed",
-      `escalated: slot ${o.slot} has failed ${guard.failures} times; re-plan it instead of retrying`,
+      d.wb.config.studio
+        ? `escalated: work ${workKey(d.wb, o) ?? o.id} has failed ${guard.failures} times; re-plan it instead of retrying`
+        : `escalated: slot ${o.slot} has failed ${guard.failures} times; re-plan it instead of retrying`,
       {},
       false, // refused, not run: the escalation itself is not another failure
     );
@@ -412,6 +434,8 @@ function canonResult(d: Draft, a: Extract<BurrowAction, { t: "canon.result" }>):
   d.wb.canon = {
     atVersion: a.atVersion,
     ...(a.key !== undefined ? { key: a.key } : {}),
+    // Studio: when the report arrived, so an Inspector ordered before it can't pass it (WO12.B7a-fix).
+    ...(d.wb.config.studio ? { seq: d.wb.seq } : {}),
     report: a.report,
   };
   d.events.push({
@@ -603,11 +627,20 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
         ...(a.resumesAt !== undefined ? { resumesAt: a.resumesAt } : {}),
       });
       return;
-    case "crew.resume":
-      if (!d.wb.crew.paused) throw new IllegalAction(a.t, "the crew is not paused");
+    case "crew.resume": {
+      const paused = d.wb.crew.paused;
+      if (!paused) throw new IllegalAction(a.t, "the crew is not paused");
+      // Only the customer continues past a budget pause. B10 passes origin; until then an absent one is allowed.
+      if (paused.reason === "budget" && d.origin !== undefined && d.origin !== "host") {
+        throw new IllegalAction(a.t, "not-host: only the customer continues past a budget pause");
+      }
+      // Resuming a budget pause is the player's "continue": the limit it is about goes up one step (WO12.B9b).
+      const step = paused.reason === "budget" ? continueStep(d.wb) : undefined;
+      if (step) d.wb.limits = step.limits;
       d.wb.crew = {};
       d.events.push({ type: "crew.resumed" });
       return;
+    }
     case "build.finish":
     case "build.fail":
       buildEnd(d, a);
@@ -622,15 +655,9 @@ export const MAX_RERUNS = 3;
 
 const LIVE_STATES: readonly OrderState[] = ["admitted", "running", "input-required"];
 
-/** The duplicate-work key (§2.2): the module id, else the sorted folded writes; none for orders that write nothing. */
-function workKey(o: OrderRecord): string | undefined {
-  if (o.module !== undefined) return o.module;
-  if (!o.writes?.length) return undefined;
-  return o.writes.map(foldKey).sort().join(",");
-}
-
+/** One more failure on the order's work key (order-machine's `workKey`, the one `dupGuard` reads). */
 function bounceWork(d: Draft, o: OrderRecord): void {
-  const key = workKey(o);
+  const key = workKey(d.wb, o);
   if (key === undefined) return;
   const failures = d.wb.failuresByWork ?? {};
   d.wb.failuresByWork = { ...failures, [key]: (failures[key] ?? 0) + 1 };
@@ -778,17 +805,22 @@ function studioComplete(d: Draft, a: Extract<BurrowAction, { t: "order.complete"
 type EngineReason = Extract<BurrowAction, { t: "files.engine" }>["reason"];
 
 /**
- * Where each `files.engine` reason may write (Phase W+T A1). Besides these, `template` may create (never overwrite
- * or delete) paths outside ENGINE_OWNED that bots may write. The credits files join ENGINE_OWNED at A4. W11 and T24
- * build their actions to fit it. @public
+ * Where each `files.engine` reason may write (Phase W+T A1, narrowed in WO12.B9b). Besides these, `template` may
+ * create (never overwrite or delete) bot-writable paths under `TEMPLATE_CREATES` (`src/**`: never `design.md` or
+ * `assets/**`), and only in a new game: after a `project.import` the remix keeps the parent's code, so a template
+ * write outside `src/ce/**` is refused. The credits files join ENGINE_OWNED at A4. W11 and T24 build their actions
+ * to fit it. @public
  */
 export const ENGINE_WRITE_PATHS: Readonly<Record<EngineReason, readonly string[]>> = {
   brief: ["brief.md", "game.json"],
   template: ["src/ce/**"],
-  world: ["src/ce/**"],
+  world: ["src/ce/world-data.ts"],
   lore: ["lore/**"],
   credits: ["assets/CREDITS.json", "sounds/CREDITS.json"],
 };
+
+/** Where a `template` write may create bot-writable files (create-only, never in a remix). @public */
+export const TEMPLATE_CREATES = "src/**";
 
 const coversSafe = (g: string, p: string): boolean => {
   try {
@@ -803,7 +835,12 @@ function engineWriteRefusal(d: Draft, reason: EngineReason, w: FileWrite): strin
   const p = w.path;
   if (!ENGINE_WRITE_PATHS[reason].some((g) => coversSafe(g, p))) {
     const botWritable = !READ_ONLY_FOR_BOTS.some((g) => coversSafe(g, p));
-    if (reason !== "template" || !botWritable) return `a ${reason} write may not touch "${p}"`;
+    if (reason !== "template" || !botWritable || !coversSafe(TEMPLATE_CREATES, p)) {
+      return `a ${reason} write may not touch "${p}"`;
+    }
+    if (d.wb.importedFrom !== undefined) {
+      return `a remix keeps its parent's code: a template may not create "${p}"`;
+    }
     if ("deleted" in w) return `a template may not delete "${p}"`;
     const cur = d.wb.files?.[foldKey(p)];
     if (cur && !cur.deleted) return `a template may not overwrite "${p}"`;
@@ -1201,23 +1238,32 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     }
     case "proof.result":
       d.wb.proof = a.result;
+      // The last passed route survives a failed re-check: the next re-check replays it (WO12.B6).
+      if (a.result.passed && a.result.route) d.wb.passedProof = a.result;
       d.events.push({ type: "proof.result", result: a.result });
       return true;
-    case "fuzz.result":
+    case "fuzz.result": {
       d.wb.fuzz = a.result;
+      // A random win is a fuzz finding that blocks `finish` until fixed or waived (§2.4, WO12.B6).
+      const findings = fuzzFindings(d.wb, a.result);
+      if (findings !== d.wb.findings) d.wb.findings = findings;
       d.events.push({ type: "fuzz.result", result: a.result });
       return true;
+    }
     case "tester.report":
       orderOf(d, a.orderId, a.t);
       d.wb.testerReports = { ...d.wb.testerReports, [a.orderId]: a.report };
       return true;
-    case "budget.raise":
+    case "budget.raise": {
       if (d.origin !== "host") {
         throw new IllegalAction(a.t, "only the customer raises a budget (host origin)");
       }
-      // TODO(B9): apply B9's pure `applyRaise` (each value strictly above the current one, at least one given).
-      // B9 had not merged when B1b landed: a host raise is accepted and changes nothing yet.
+      const { t: _t, ...raise } = a;
+      const r = applyRaise(budgetLimits(d.wb), raise);
+      if (!r.ok) throw new IllegalAction(a.t, r.reason);
+      d.wb.limits = r.limits;
       return true;
+    }
     default:
       return false;
   }

@@ -349,15 +349,8 @@ describe("applyRaise", () => {
   });
 });
 
-describe("continued limits", () => {
+describe("continued limits (stored in wb.limits, WO12.B9b)", () => {
   const cfg = makeConfig({ softCapUsd: 5, hardCapUsd: 10 });
-  const note = (text: string, seq: number) => ({
-    seq,
-    from: "engine" as const,
-    to: "director",
-    kind: "heads-up" as const,
-    text,
-  });
 
   it.each([
     ["cost", { costUsd: 10 }, "Budget limit cost: 15.00.", { hardCapUsd: 15 }],
@@ -376,13 +369,9 @@ describe("continued limits", () => {
   ] as const)("continueStep lifts the %s limit one step", (which, over, text, lifted) => {
     const wb = makeWb({ config: cfg, ...over });
     const step = continueStep(wb);
-    expect(step).toMatchObject({ which });
+    expect(step).toMatchObject({ which, limits: lifted });
     expect(step?.text.startsWith(text)).toBe(true);
-    const next = makeWb({
-      config: cfg,
-      ...over,
-      messages: [note(step?.text ?? "", 1)],
-    });
+    const next = makeWb({ config: cfg, ...over, limits: step?.limits });
     expect(budgetLimits(next)).toMatchObject(lifted);
     expect(decideBudget(next)).not.toHaveProperty("pause");
   });
@@ -391,33 +380,47 @@ describe("continued limits", () => {
     expect(continueStep(makeWb({ config: cfg }))).toBeUndefined();
   });
 
+  it("an overshoot steps from what was used, not from the limit", () => {
+    // Limit $10, spent $16: the next pause is at $21, not at $15 (which would re-pause at once).
+    const cost = continueStep(makeWb({ config: cfg, costUsd: 16 }));
+    expect(cost).toMatchObject({ which: "cost", limit: 21, limits: { hardCapUsd: 21 } });
+    const many = continueStep(makeWb({ config: cfg, orders: orders(MAX_ORDERS + 7) }));
+    expect(many).toMatchObject({ which: "orders", limit: MAX_ORDERS + 7 + 50 });
+  });
+
   it("a continued limit does not hide the others", () => {
     const wb = makeWb({
       config: cfg,
       costUsd: 10,
       orders: orders(MAX_ORDERS),
-      messages: [note("Budget limit cost: 15.00. The player continued.", 1)],
+      limits: { hardCapUsd: 15, maxOrders: MAX_ORDERS, maxDirectorTurns: MAX_DIRECTOR_TURNS },
     });
     expect(decideBudget(wb)).toMatchObject({ pause: "budget", which: "orders" });
+    // The next continue lifts the orders and keeps the earlier cost step.
+    expect(continueStep(wb)?.limits).toEqual({
+      hardCapUsd: 15,
+      maxOrders: MAX_ORDERS + 50,
+      maxDirectorTurns: MAX_DIRECTOR_TURNS,
+    });
   });
 
-  it("steps stack: each continue lifts from the limit before it; the last note wins", () => {
+  it("engine messages no longer change the limits: they are display text only", () => {
     const wb = makeWb({
       config: cfg,
       messages: [
-        note("Budget limit orders: 250. x", 1),
-        note("Budget limit orders: 300. x", 2),
-        note("not a limit note", 3),
+        {
+          seq: 1,
+          from: "engine",
+          to: "director",
+          kind: "heads-up",
+          text: "Budget limit orders: 999. x",
+        },
       ],
     });
-    expect(budgetLimits(wb).maxOrders).toBe(300);
-  });
-
-  it("only the engine's heads-ups count", () => {
-    const wb = makeWb({
-      config: cfg,
-      messages: [{ ...note("Budget limit orders: 999. x", 1), from: "customer" as never }],
+    expect(budgetLimits(wb)).toEqual({
+      hardCapUsd: 10,
+      maxOrders: MAX_ORDERS,
+      maxDirectorTurns: MAX_DIRECTOR_TURNS,
     });
-    expect(budgetLimits(wb).maxOrders).toBe(MAX_ORDERS);
   });
 });

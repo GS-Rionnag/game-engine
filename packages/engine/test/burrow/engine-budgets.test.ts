@@ -63,6 +63,8 @@ function harness(opts: {
   turns: DirectorTurn[];
   script: Record<string, ScriptStep | ScriptStep[]>;
   config?: Partial<BurrowConfig>;
+  /** Resume from this journal instead of starting a build. */
+  resumeFrom?: readonly JournalRecord[];
 }): Harness {
   const clock = new FakeClock(0);
   const scripted = new ScriptedExecutor(opts.script, clock);
@@ -101,7 +103,12 @@ function harness(opts: {
     onEvent: (e) => events.push(e),
     config: { newBuildId: () => "b-1" },
   });
-  engine.start("a mystery at the old bridge", makeConfig({ critics: "off", ...opts.config }));
+  if (opts.resumeFrom) {
+    records.push(...opts.resumeFrom);
+    engine.resume(opts.resumeFrom);
+  } else {
+    engine.start("a mystery at the old bridge", makeConfig({ critics: "off", ...opts.config }));
+  }
   return { engine, clock, director, events, records };
 }
 
@@ -251,6 +258,38 @@ describe("budgets pause instead of failing (WO12.B9)", () => {
     expect(failedOrEnded(h)).toEqual([]);
     h.engine.cancel();
     await h.engine.done;
+  });
+
+  it("an engine resumed from the journal after a continue keeps the lifted limit (WO12.B9b)", async () => {
+    const h = harness({
+      turns: [T_LORE, T_SAY],
+      script: { "o-lore": { outcome: done(LORE_PATCH, 0.25) } },
+      config: { softCapUsd: 0.05, hardCapUsd: 0.2 },
+    });
+    await run(h, 30_000);
+    expect(ofType(h, "crew.paused")).toHaveLength(1);
+    h.engine.resumeCrew();
+    await run(h, 3_000);
+    const live = h.engine.workbench();
+    expect(live?.limits?.hardCapUsd).toBe(0.35); // max(0.25 spent, 0.2 cap) + 0.1
+    expect(live?.crew.paused).toBeUndefined();
+    const journal = h.records.slice();
+    h.engine.cancel();
+    await h.engine.done;
+
+    // A fresh engine (the app restarted) replays the journal: the limit is state, not a parsed message.
+    const again = harness({ turns: [T_SAY], script: {}, resumeFrom: journal });
+    await run(again, 3_000);
+    expect(again.engine.workbench()?.limits).toEqual(live?.limits);
+    expect(again.engine.workbench()?.crew.paused).toBeUndefined();
+    // Replay re-emits the old pause; the engine journals no new one (the cost stays under the lifted limit).
+    expect(ofType(again, "crew.paused")).toHaveLength(1);
+    const pauses = (rs: readonly JournalRecord[]) =>
+      rs.filter((r) => "a" in r && r.a.t === "crew.pause").length;
+    expect(pauses(again.records)).toBe(pauses(journal));
+    expect(fold(again.records)).toEqual(again.engine.workbench());
+    again.engine.cancel();
+    await again.engine.done;
   });
 
   it("the soft cap sends the Director exactly one notice", async () => {

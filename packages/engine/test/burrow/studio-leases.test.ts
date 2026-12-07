@@ -326,10 +326,6 @@ describe("replay", () => {
       { t: "design.set", design },
       { t: "order.create", order: queued("o-a", "coder", { module: "game-core" }) },
       { t: "order.create", order: queued("o-h", "coder", { module: "hud" }) },
-      {
-        t: "order.create",
-        order: queued("o-b", "coder", { module: "game-core", writes: ["src/main.ts"] }),
-      },
       admit("o-a"),
       admit("o-h"),
       start("o-a"),
@@ -339,6 +335,11 @@ describe("replay", () => {
         writes: [put("src/main.ts")],
         reads: [],
         costUsd: 0.1,
+      },
+      // Created after o-a ended: while o-a was live the same module would attach to it (dupGuard).
+      {
+        t: "order.create",
+        order: queued("o-b", "coder", { module: "game-core", writes: ["src/main.ts"] }),
       },
       admit("o-b"),
       { t: "order.end", orderId: "o-h", to: "canceled" },

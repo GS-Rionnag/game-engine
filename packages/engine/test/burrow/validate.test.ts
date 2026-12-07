@@ -393,11 +393,9 @@ describe("validateTurn orders", () => {
       ]),
     );
     const continued = {
-      seq: 1,
-      from: "engine" as const,
-      to: "director",
-      kind: "heads-up" as const,
-      text: `Budget limit orders: ${MAX_ORDERS + 50}. The player continued the build.`,
+      hardCapUsd: 10,
+      maxOrders: MAX_ORDERS + 50,
+      maxDirectorTurns: 150,
     };
     const blocked = validateTurn(
       turn({ orders: [order("o-next", "archivist-1")] }),
@@ -409,7 +407,7 @@ describe("validateTurn orders", () => {
 
     const r = validateTurn(
       turn({ orders: [order("o-next", "archivist-1")] }),
-      wbWith({ orders: existing, messages: [continued] }),
+      wbWith({ orders: existing, limits: continued }),
       idx,
       NOW,
     );
@@ -424,7 +422,7 @@ describe("validateTurn orders", () => {
     );
     const over = validateTurn(
       turn({ orders: [order("o-over", "archivist-1")] }),
-      wbWith({ orders: atStep, messages: [continued] }),
+      wbWith({ orders: atStep, limits: continued }),
       idx,
       NOW,
     );

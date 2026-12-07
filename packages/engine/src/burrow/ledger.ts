@@ -14,13 +14,8 @@
  * `keys` rather than by workbench version; the bounce table reads `failuresByWork`; and orders show their
  * module, else their writes, where a slot stood. Mystery builds render exactly as before.
  */
-import {
-  LEDGER_CAP_TOKENS,
-  MAX_BOUNCES_PER_SLOT,
-  MAX_DIRECTOR_TURNS,
-  MAX_ORDERS,
-  MAX_QUESTION_CARDS,
-} from "./constants";
+import { budgetLimits } from "./budgets";
+import { LEDGER_CAP_TOKENS, MAX_BOUNCES_PER_SLOT, MAX_QUESTION_CARDS } from "./constants";
 import type { DirectorSummary, LogMessage, OrderRecord, Workbench } from "./types";
 
 export interface DirectorSummaryOpts {
@@ -304,10 +299,11 @@ function workKeyLabel(key: string): string {
 
 function budgets(wb: Workbench): string[] {
   const cfg = wb.config;
+  const limits = budgetLimits(wb);
   const lines = [
-    `- turns: ${wb.turns.length}/${MAX_DIRECTOR_TURNS} used`,
-    `- orders: ${Object.keys(wb.orders).length}/${MAX_ORDERS} used`,
-    `- cost: $${wb.costUsd.toFixed(2)} spent (soft $${cfg.softCapUsd.toFixed(2)}, hard $${cfg.hardCapUsd.toFixed(2)})${
+    `- turns: ${wb.turns.length}/${limits.maxDirectorTurns} used`,
+    `- orders: ${Object.keys(wb.orders).length}/${limits.maxOrders} used`,
+    `- cost: $${wb.costUsd.toFixed(2)} spent (soft $${cfg.softCapUsd.toFixed(2)}, hard $${limits.hardCapUsd.toFixed(2)})${
       wb.costUsd >= cfg.softCapUsd ? " SOFT CAP REACHED" : ""
     }`,
     `- cards: ${wb.questionCards.used}/${MAX_QUESTION_CARDS} used${wb.questionCards.open ? ", one open" : ""}`,
