@@ -431,7 +431,7 @@ describe("validateTurn crew", () => {
       turn({
         spawn: [
           { type: "director" as "archivist", name: "Boss" },
-          { type: "planner", name: "Plotz" },
+          { type: "planner" as "archivist", name: "Plotz" },
           { type: "artist", name: "x".repeat(33) },
         ],
       }),
@@ -535,19 +535,8 @@ describe("validateTurn other items", () => {
     expect(r.accepted.mute).toEqual([{ thread: "t-1" }, { bot: "critic-2" }]);
   });
 
-  it("refuses a legacy question list (a build asks through a studio round)", () => {
-    const ask = {
-      questions: [{ id: "q1", text: "Which?", options: ["a", "b"], default: "a" }],
-    } as unknown as NonNullable<DirectorTurn["ask"]>;
-    const r = validateTurn(turn({ ask }), wbWith(), idx, NOW);
-    expect(r.rejections).toEqual([
-      { path: "ask.questions", reason: expect.stringMatching(/studio round/) },
-    ]);
-    expect(r.accepted.ask).toBeUndefined();
-  });
-
   it("refuses a lore waiver and an unknown finding, accepts a non-lore waiver", () => {
-    const wb = wbWith({ findings: [finding("f-1", "lore"), finding("f-2", "layout")] });
+    const wb = wbWith({ findings: [finding("f-1", "lore"), finding("f-2", "controls")] });
     const r = validateTurn(
       turn({
         waive: [

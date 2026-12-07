@@ -1,7 +1,7 @@
 /* <PeekPanel>: the per-bot side sheet of the Burrow (spec section 6, "Peek panel"; live content 4.7). Prop-driven:
    the parent (D6) feeds it from the order.* events. It shows one bot: the bot itself and its order state, the task
    note, the lore cards it used, its typed live output (provisional until the order completes, then reconciled),
-   a result / no-op / stale / failure notice, and, for a studio build's
+   a result / no-op / failure notice, and, for a studio build's
    file write, the file as a line diff, its text fetched through the injected `loadText`). Actions are Stop
    (inline confirm), Redo with note (inline textarea) and Ask (inline input; the Director gets it as a customer message
    tagged with this bot). Lay it over a positioned ancestor: the sheet docks to its right edge, at most 30 % wide, so
@@ -54,8 +54,6 @@ interface PeekOrder {
   waitReason?: string;
   /** Completed with nothing to write: the bot's reason. */
   noop?: string;
-  /** Finished, but something it read has changed since. */
-  stale?: boolean;
   /** Failed or rejected: why. */
   reason?: string;
 }
@@ -176,7 +174,7 @@ function ClockIcon() {
   );
 }
 
-function NoticeIcon({ kind }: { kind: "info" | "warn" | "fail" | "ok" }) {
+function NoticeIcon({ kind }: { kind: "info" | "fail" | "ok" }) {
   const path =
     kind === "ok"
       ? "M4.4 8.4 7 11 11.8 5.2"
@@ -198,8 +196,8 @@ function Notice({
   children,
   testId,
 }: {
-  tone: "ok" | "info" | "warn" | "fail";
-  icon: "info" | "warn" | "fail" | "ok";
+  tone: "ok" | "info" | "fail";
+  icon: "info" | "fail" | "ok";
   title: string;
   children?: ReactNode;
   testId: string;
@@ -207,7 +205,6 @@ function Notice({
   const color = {
     ok: "text-success",
     info: "text-muted",
-    warn: "text-warning",
     fail: "text-danger",
   }[tone];
   return (
@@ -231,9 +228,9 @@ function Notice({
   );
 }
 
-/** What happened to the order, in words. Several can stack (a stale, completed result). */
+/** What happened to the order, in words. */
 function Notices({ order }: { order: PeekOrder }) {
-  const { state, noop, stale, reason, writes } = order;
+  const { state, noop, reason, writes } = order;
   return (
     <>
       {state === "completed" && noop === undefined && (
@@ -266,11 +263,6 @@ function Notices({ order }: { order: PeekOrder }) {
           The app restarted mid-order. It goes back in the queue.
         </Notice>
       )}
-      {stale && (
-        <Notice tone="warn" icon="warn" title="Out of date" testId="peek-stale">
-          Something this bot read has changed since it finished, so the Director may redo it.
-        </Notice>
-      )}
     </>
   );
 }
@@ -291,7 +283,7 @@ function PeekBody({
   const streaming = groups.some((g) => g.provisional) || (order !== undefined && active);
   const total = groups.reduce((n, g) => n + g.text.length, 0);
   const { atBottom, scrollToLatest } = useSpringAutoScroll(scrollRef, {
-    deps: [groups.length, total, order?.state, order?.stale, file?.hash],
+    deps: [groups.length, total, order?.state, file?.hash],
   });
 
   // A finished order opens at the top (task, lore, then what it wrote); a live one follows the stream.

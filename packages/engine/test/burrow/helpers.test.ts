@@ -145,7 +145,7 @@ describe("ScriptedExecutor", () => {
       ],
     });
     const lore = makeRunRequest(makeOrder({ id: "o-lore" }));
-    const kase = makeRunRequest(makeOrder({ id: "o-case", botType: "planner" }));
+    const kase = makeRunRequest(makeOrder({ id: "o-case", botType: "designer" }));
     await expect(exec.run(lore)).resolves.toEqual({
       kind: "done",
       noop: "nothing to add",

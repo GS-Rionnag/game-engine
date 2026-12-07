@@ -200,8 +200,8 @@ describe("order.complete commits files (studio)", () => {
     expect(wb.version).toBe(6);
   });
 
-  it("refuses a role with no write roots any write (and a legacy role)", () => {
-    for (const botType of ["tester", "planner"] as const) {
+  it("refuses a role with no write roots any write", () => {
+    for (const botType of ["tester", "inspector"] as const) {
       const o = coder({ botType, writes: ["src/game/**"] });
       const { wb } = run(studio([o]), complete([put("src/game/x.ts")]));
       expect(wb.orders["o-code"]?.reason).toMatch(/^outside-role: /);
@@ -215,6 +215,19 @@ describe("order.complete commits files (studio)", () => {
         const { wb } = run(studio([o]), complete([put(path)]));
         expect(wb.orders["o-code"]?.reason).toMatch(/^read-only: /);
         expect(wb.files?.["src/ce/index.ts"]?.version).toBe(1);
+      }
+    }
+  });
+
+  it("refuses a bot writing the credits files, which only the engine renders (A4)", () => {
+    for (const [botType, root] of [
+      ["sound", "sounds"],
+      ["artist", "assets"],
+    ] as const) {
+      const o = coder({ botType, writes: [`${root}/**`] });
+      for (const path of [`${root}/CREDITS.json`, `${root}/credits.json`]) {
+        const { wb } = run(studio([o]), complete([put(path)]));
+        expect(wb.orders["o-code"]?.reason, path).toMatch(/^read-only: /);
       }
     }
   });

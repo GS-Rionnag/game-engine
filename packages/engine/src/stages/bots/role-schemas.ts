@@ -234,7 +234,7 @@ const SoundAsset = z
     path: vetted("Project path of the sound, e.g. sounds/jump.json."),
     kind: z.enum(SOUND_KINDS).describe("sfx for a sound effect, music for a track."),
     source: SoundAssetSource.describe(
-      "Where it came from: procedural (written in code), ai-audio or uploads. Only a source the brief approved.",
+      "Where it came from: procedural (written in code), ai-audio, internet or uploads. Only a source the brief approved.",
     ),
     loop: z.boolean().describe("Whether it plays on a loop."),
   })

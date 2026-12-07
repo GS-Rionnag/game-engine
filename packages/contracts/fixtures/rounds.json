@@ -148,6 +148,11 @@
               "explain": "Sound effects and music synthesised in code."
             },
             {
+              "value": "internet",
+              "label": "Free sounds online",
+              "explain": "Free public-domain (CC0) sound effects and music the app downloads for this game, with each file's source and licence kept in the game's credits."
+            },
+            {
               "value": "uploads",
               "label": "Your sounds",
               "explain": "Sound files you add yourself."

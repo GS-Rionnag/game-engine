@@ -73,10 +73,10 @@ describe("the phase rail", () => {
     expect(of("director", "brief")).toBe("brief");
   });
 
-  it("counts the retired mystery roles nowhere", () => {
-    for (const botType of ["planner", "tinker", "tuner"] as const)
+  it("counts a role it doesn't know (an older journal) nowhere", () => {
+    for (const botType of ["planner", "tinker", "tuner"] as string[] as BotType[])
       expect(studioPhaseOf({ botType })).toBeNull();
-    const rail = buildPhases([order("planner", undefined, "running")]);
+    const rail = buildPhases([order("planner" as BotType, undefined, "running")]);
     expect(rail.phases.every((p) => p.total === 0)).toBe(true);
     expect(rail.current).toBeNull();
   });

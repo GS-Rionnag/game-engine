@@ -144,7 +144,11 @@ export const PHYSICS_PINS = {
 
 export const ArtSource = z.enum(["code", "ai-image", "uploads"]);
 export type ArtSource = z.infer<typeof ArtSource>;
-export const SoundSource = z.enum(["procedural", "ai-audio", "uploads", "none"]);
+/**
+ * Where sound comes from. "internet": free CC0 / public-domain sounds the engine downloads (offered only when no AI-audio
+ * key is set); every such file carries an `AssetProvenance` record and a line in `sounds/CREDITS.json`.
+ */
+export const SoundSource = z.enum(["procedural", "ai-audio", "internet", "uploads", "none"]);
 export type SoundSource = z.infer<typeof SoundSource>;
 export const AiAudioProvider = z.enum(["elevenlabs", "stability"]);
 export type AiAudioProvider = z.infer<typeof AiAudioProvider>;
@@ -612,3 +616,158 @@ export const StringsReport = z.strictObject({
   truncated: z.boolean(),
 });
 export type StringsReport = z.infer<typeof StringsReport>;
+
+// ── provenance and credits (A4) ────────────────────────────────────────────────
+
+/** An https URL without credentials: where a downloaded file, its page or its licence lives. */
+const HttpsUrl = z
+  .url({ protocol: /^https$/ })
+  .max(2000)
+  .refine((u) => !/^https:\/\/[^/?#]*@/.test(u), { message: "A URL may not carry credentials" });
+
+/**
+ * Licences a downloaded file may have. CC0 and the Public Domain Mark need no credit; CC BY needs the author credited,
+ * so a CC BY file is accepted only when the user agreed to attribution terms (`approval.attribution`).
+ */
+export const ProvenanceLicence = z.enum(["CC0-1.0", "PDM-1.0", "CC-BY-4.0", "CC-BY-3.0"]);
+export type ProvenanceLicence = z.infer<typeof ProvenanceLicence>;
+
+const ATTRIBUTION_LICENCES: ReadonlySet<ProvenanceLicence> = new Set(["CC-BY-4.0", "CC-BY-3.0"]);
+
+/** File types a downloaded file may have, with their extensions and project root. */
+const PROVENANCE_MIME = {
+  "audio/ogg": { root: "sounds", exts: [".ogg"] },
+  "audio/mpeg": { root: "sounds", exts: [".mp3"] },
+  "audio/wav": { root: "sounds", exts: [".wav"] },
+  "image/png": { root: "assets", exts: [".png"] },
+  "image/webp": { root: "assets", exts: [".webp"] },
+  "image/jpeg": { root: "assets", exts: [".jpg", ".jpeg"] },
+} as const;
+type ProvenanceMime = keyof typeof PROVENANCE_MIME;
+const ProvenanceMime = z.enum(
+  Object.keys(PROVENANCE_MIME) as [ProvenanceMime, ...ProvenanceMime[]],
+);
+
+const Iso = z.iso.datetime();
+const Label = z.string().trim().min(1).max(200);
+
+/**
+ * Where one downloaded file came from (S6 §5): kept per file in the game's credits and carried by a remix's
+ * `project.import`. The engine downloads (never a bot or the game), checks the file like an upload, and records this.
+ * `sha256` is the stored file's hash; `sourceUrl` the page a person can read, `downloadUrl` the exact URL fetched.
+ */
+export const AssetProvenance = z
+  .strictObject({
+    path: ProjectPath,
+    sha256: Sha256,
+    bytes: z.int().min(1).max(FILE_LIMITS.binaryBytes),
+    mime: ProvenanceMime,
+    durationMs: z.int().min(0).max(3_600_000).optional(),
+    title: Label,
+    /** The creator as the source states it. */
+    author: Label,
+    authorUrl: HttpsUrl.optional(),
+    sourceUrl: HttpsUrl,
+    downloadUrl: HttpsUrl,
+    licence: ProvenanceLicence,
+    licenceUrl: HttpsUrl,
+    /** How the engine established the licence. */
+    licenceEvidence: z.strictObject({
+      kind: z.enum(["pack-licence-file", "api-field", "upstream-page"]),
+      url: HttpsUrl,
+      value: z.string().min(1).max(200),
+      checkedAt: Iso,
+    }),
+    origin: z.discriminatedUnion("kind", [
+      z.strictObject({
+        kind: z.literal("catalogue"),
+        catalogue: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+        packId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
+        packSha256: Sha256,
+        /** The file's path inside the pack. */
+        entryPath: z.string().min(1).max(300),
+      }),
+      z.strictObject({
+        kind: z.literal("openverse"),
+        itemId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
+        upstream: z.enum(["freesound", "wikimedia_audio", "jamendo"]),
+      }),
+    ]),
+    retrievedAt: Iso,
+    /**
+     * The user's per-game permission: the curated catalogue, or the catalogue plus the online fallback.
+     * `attribution`: the user agreed to credit authors, which a CC BY file needs.
+     */
+    approval: z.strictObject({
+      by: z.literal("user"),
+      at: Iso,
+      scope: z.enum(["catalogue", "catalogue+online"]),
+      attribution: z.literal(true).optional(),
+    }),
+    engineVersion: z.string().min(1).max(32),
+  })
+  .superRefine((p, ctx) => {
+    const key = foldKey(p.path);
+    const rule = PROVENANCE_MIME[p.mime];
+    if (!key.startsWith(`${rule.root}/`) || !rule.exts.some((e) => key.endsWith(e))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["path"],
+        message: `A ${p.mime} file lives under ${rule.root}/ as ${rule.exts.join(" or ")}`,
+      });
+    }
+    if (READ_ONLY_FOR_BOTS.some((g) => globCovers(g, p.path))) {
+      ctx.addIssue({ code: "custom", path: ["path"], message: "Not a downloaded file's path" });
+    }
+    if (ATTRIBUTION_LICENCES.has(p.licence) && p.approval.attribution !== true) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["licence"],
+        message: `${p.licence} needs credit; the user did not agree to attribution terms`,
+      });
+    }
+    if (p.origin.kind === "openverse" && p.approval.scope !== "catalogue+online") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["approval", "scope"],
+        message: "An online download needs the user's catalogue+online permission",
+      });
+    }
+  }, ONLY_IF_VALID);
+export type AssetProvenance = z.infer<typeof AssetProvenance>;
+
+/** Provenance records, one per file (folded path). */
+export const ProvenanceList = z
+  .array(AssetProvenance)
+  .max(FILE_LIMITS.files)
+  .refine((ps) => unique(ps.map((p) => foldKey(p.path))), {
+    message: "A file has two provenance records",
+    ...ONLY_IF_VALID,
+  });
+
+/** The line a game's credits must carry when any file came through Openverse (its terms). */
+export const OPENVERSE_NOTICE =
+  "Some sounds were found using Openverse, which does not endorse or certify them.";
+
+/**
+ * `assets/CREDITS.json` and `sounds/CREDITS.json` (ENGINE_OWNED): the engine renders each from the provenance of the
+ * files under its root, and the export keeps them.
+ */
+export const CreditsFile = z
+  .strictObject({
+    files: ProvenanceList,
+    notices: z.array(z.string().min(1).max(200)).max(4).optional(),
+  })
+  .superRefine((c, ctx) => {
+    if (
+      c.files.some((p) => p.origin.kind === "openverse") &&
+      !c.notices?.includes(OPENVERSE_NOTICE)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["notices"],
+        message: "Openverse files need its notice",
+      });
+    }
+  }, ONLY_IF_VALID);
+export type CreditsFile = z.infer<typeof CreditsFile>;

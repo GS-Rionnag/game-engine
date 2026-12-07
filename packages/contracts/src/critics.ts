@@ -16,16 +16,11 @@ export const SEVERITY_RANK: Record<Severity, number> = { blocker: 3, major: 2, m
 
 export const FindingCategory = z
   .enum([
-    "dialogue",
     "difficulty",
-    "clues",
-    "layout",
-    "structure",
     "lore",
     "visuals",
     "accessibility",
     "other",
-    // Studio categories (A1a). D3 removes dialogue, clues, layout and structure.
     "feel",
     "controls",
     "readability",
@@ -67,15 +62,12 @@ const EvidenceFrame = z.int().min(0).max(TESTER_LIMITS.frameMax);
 
 export const EvidenceRef = z
   .discriminatedUnion("kind", [
-    z.strictObject({ kind: z.literal("step"), stepId: ShortId }),
     z.strictObject({
       kind: z.literal("shot"),
       shotId: ShortId,
       region: ShotRegion.optional().describe("Zoomed pixel region of the screenshot, if any."),
     }),
-    z.strictObject({ kind: z.literal("line"), lineId: ShortId }),
     z.strictObject({ kind: z.literal("slug"), slug: DatasetSlug }),
-    // Studio evidence (A1a). D3 removes step and line.
     z.strictObject({ kind: z.literal("frame"), frame: EvidenceFrame }),
     z.strictObject({
       kind: z.literal("region"),
@@ -106,7 +98,7 @@ export const EvidenceRef = z
     z.strictObject({ kind: z.literal("text"), frame: EvidenceFrame, text: z.string().max(200) }),
   ])
   .describe(
-    "Pointer to proof: a playtest step, a screenshot (optionally a region), a dialogue line, a dataset slug, a replay frame, a region of a frame's shot, a state diff between frames, a route, a project file line, or text on screen at a frame.",
+    "Pointer to proof: a screenshot (optionally a region), a dataset slug, a replay frame, a region of a frame's shot, a state diff between frames, a route, a project file line, or text on screen at a frame.",
   );
 export type EvidenceRef = z.infer<typeof EvidenceRef>;
 
@@ -212,34 +204,3 @@ export const Critique = z.strictObject({
   dissent: z.array(z.string().max(200)).max(5).optional(),
 });
 export type Critique = z.infer<typeof Critique>;
-
-export const PlaytestFailure = z.strictObject({
-  kind: z.enum([
-    "throw",
-    "softlock",
-    "unreachable",
-    "dead-end",
-    "overflow",
-    "overlap",
-    "keyboard",
-    "contrast",
-    "other",
-  ]),
-  detail: z.string().max(300),
-  repro: z.array(z.string().max(80)).max(40).optional(),
-  shotId: ShortId.optional(),
-});
-export type PlaytestFailure = z.infer<typeof PlaytestFailure>;
-
-export const PlaytestResult = z.strictObject({
-  passed: z.boolean(),
-  failures: z.array(PlaytestFailure).max(50),
-  stats: z
-    .strictObject({
-      states: z.number().int().nonnegative().optional(),
-      sequences: z.number().int().nonnegative().optional(),
-      shortestWin: z.number().int().nonnegative().optional(),
-    })
-    .optional(),
-});
-export type PlaytestResult = z.infer<typeof PlaytestResult>;

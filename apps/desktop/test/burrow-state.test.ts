@@ -245,24 +245,6 @@ describe("burrow reducer: the mini build", () => {
     expect(chatMessages(s).at(-1)?.queued).toBeFalsy();
   });
 
-  it("the retired question event changes nothing but the seq", () => {
-    const before = run(cp1());
-    const after = run(
-      [
-        ev({
-          type: "build.awaiting-answers",
-          questions: [
-            { id: "tone", text: "Which tone?", options: ["cosy", "eerie"], default: "cosy" },
-          ],
-        }),
-      ],
-      before,
-    );
-    expect({ ...after, lastSeq: before.lastSeq }).toEqual(before);
-    expect(needsYouCount(after)).toBe(0);
-    expect(after.phase).toBe("building");
-  });
-
   it("a quota pause needs you and holds the queue; a customer pause is not a needs-you", () => {
     let s = s2();
     s = run([ev({ type: "crew.paused", reason: "quota", resumesAt: 1_800_000_000_000 })], s);
@@ -317,26 +299,6 @@ describe("burrow reducer: the mini build", () => {
     expect({ ...after, studio: before.studio, lastSeq: before.lastSeq }).toEqual(before);
     expect(after.studio).not.toBe(before.studio);
     expect(Object.keys(after.studio.files)).toEqual(["src/game/a.ts"]);
-  });
-
-  it("the retired blueprint and playtest events change nothing but the seq", () => {
-    const before = run(cp1());
-    const after = run(
-      [
-        ev({
-          type: "blueprint.patched",
-          stage: "builder",
-          path: "rooms.kitchen",
-          value: { name: "Kitchen" },
-          op: "add",
-        }),
-        ev({ type: "playtest.result", version: 3, result: { passed: true, failures: [] } }),
-      ],
-      before,
-    );
-    expect({ ...after, lastSeq: before.lastSeq }).toEqual(before);
-    expect(after.lastSeq).toBeGreaterThan(before.lastSeq);
-    expect(peekFor(after, "scribe-1")).toEqual(peekFor(before, "scribe-1"));
   });
 
   it("critics: a finding, votes and the critique summary; fixed findings drain the grumbles", () => {
@@ -552,7 +514,6 @@ describe("burrow reducer: the mini build", () => {
       [
         ev({ type: "order.started", orderId: "o-case", attempt: 1 }),
         ev({ type: "order.failed", orderId: "o-case", reason: "bad output" }),
-        ev({ type: "order.stale", orderId: "o-lore", version: 5 }),
       ],
       s,
     );
@@ -560,7 +521,6 @@ describe("burrow reducer: the mini build", () => {
       state: "failed",
       reason: "bad output",
     });
-    expect(peekFor(s, "archivist-1")?.order?.stale).toBe(true);
   });
 });
 

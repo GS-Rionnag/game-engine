@@ -87,8 +87,6 @@ export interface OrderRec {
   noop?: string;
   /** Failed or rejected: why. */
   reason?: string;
-  /** Finished, but something it read changed since. */
-  stale: boolean;
   stalled: boolean;
   retry?: { kind: string; delayMs: number };
   result?: string;
@@ -452,7 +450,6 @@ const blankOrder = (s: BurrowState, id: OrderId, botId: BotId): OrderRec => ({
   botType: typeOfBot(s, botId),
   state: "queued",
   attempt: 0,
-  stale: false,
   stalled: false,
   output: [],
   reruns: 0,
@@ -901,7 +898,6 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
           state: "running",
           attempt: e.attempt,
           stalled: false,
-          stale: false,
           output: [],
         };
       });
@@ -944,8 +940,6 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
           output: settle(o.output),
         };
       });
-    case "order.stale":
-      return withOrder(s, e.orderId, (o) => ({ ...o, stale: true }));
     case "order.stalled":
       return withOrder(s, e.orderId, (o) => ({ ...o, stalled: true }));
     case "order.retrying":
@@ -1099,7 +1093,7 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
       return withStudio(s, addAsset(s.studio, e));
 
     default:
-      return s; // the old stage pipeline, and anything newer than this file
+      return s; // anything newer than this file
   }
 }
 

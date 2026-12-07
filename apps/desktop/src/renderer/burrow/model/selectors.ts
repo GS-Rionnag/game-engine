@@ -275,7 +275,6 @@ export interface PeekView {
     writes?: readonly string[];
     waitReason?: string;
     noop?: string;
-    stale: boolean;
     reason?: string;
     attempt: number;
     version?: number;
@@ -315,7 +314,6 @@ export function peekFor(s: BurrowState, botId: string): PeekView | null {
             id: o.id,
             state: o.state,
             attempt: o.attempt,
-            stale: o.stale,
             stalled: o.stalled,
             ...(o.task !== undefined ? { task: o.task } : {}),
             ...(o.writes?.length ? { writes: o.writes } : {}),

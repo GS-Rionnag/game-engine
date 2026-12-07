@@ -352,6 +352,12 @@ const SOUND_OPTIONS: Readonly<Record<SoundSource, Option>> = {
     label: "AI audio",
     explain: "Sounds generated with your audio provider key.",
   },
+  internet: {
+    value: "internet",
+    label: "Free sounds online",
+    explain:
+      "Free public-domain (CC0) sound effects and music the app downloads for this game, with each file's source and licence kept in the game's credits.",
+  },
   uploads: { value: "uploads", label: "Your sounds", explain: "Sound files you add yourself." },
   none: { value: "none", label: "No sound", explain: "A silent game." },
 };
@@ -388,8 +394,8 @@ function multiUpTo(topic: EnumTopic, count: number): { min: number; max: number 
 
 /**
  * The engine-built card for an enum topic: deterministic for a given context, machine values only. "ai-image" is
- * offered only with a Codex sign-in and "ai-audio" only with an AI-audio key; the engine card never offers "you
- * decide". Validate `ctx` with `CardContext` first.
+ * offered only with a Codex sign-in; "ai-audio" only with an AI-audio key and "internet" only without one. The engine
+ * card never offers "you decide". Validate `ctx` with `CardContext` first.
  */
 export function buildEnumCard(topic: EnumTopic, ctx: CardContext): StudioQuestion {
   switch (topic) {
@@ -415,7 +421,9 @@ export function buildEnumCard(topic: EnumTopic, ctx: CardContext): StudioQuestio
       );
     }
     case "sound-source": {
-      const sources = SoundSource.options.filter((s) => s !== "ai-audio" || ctx.aiAudioKeySet);
+      const sources = SoundSource.options.filter((s) =>
+        s === "ai-audio" ? ctx.aiAudioKeySet : s === "internet" ? !ctx.aiAudioKeySet : true,
+      );
       return card(
         topic,
         "Where should the game's sound come from?",

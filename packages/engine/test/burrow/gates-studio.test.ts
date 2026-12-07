@@ -112,7 +112,7 @@ describe("evaluateFinish: critics, canon and the Inspector (ported from the myst
     severity: "blocker",
     category: "difficulty",
     claim: "Too easy.",
-    evidence: [{ kind: "step", stepId: "s-1" }],
+    evidence: [{ kind: "frame", frame: 12 }],
     fixHint: "Harder.",
     quip: "Yawn.",
     ...over,

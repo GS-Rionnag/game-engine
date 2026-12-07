@@ -366,7 +366,7 @@ interface Plate {
 }
 
 /** What a finding pins to the table. A screenshot that exists wins (a `shot`, or a `region` of one, with its ring);
- *  else the studio evidence that reads best as a caption; else nothing (older kinds without a picture get no card). */
+ *  else the evidence that reads best as a caption; else nothing (a slug or a missing shot gets no card). */
 function plateOf(f: FindingRecord, shots: Readonly<Record<string, string>>): Plate | null {
   for (const e of f.evidence) {
     if ((e.kind === "shot" || e.kind === "region") && shots[e.shotId]) {
@@ -557,23 +557,14 @@ export function describeEvidence(e: EvidenceRef): EvidenceNote {
       };
     case "shot":
       return { caption: "Screenshot" };
-    case "step":
-      return { caption: `Step ${quoteSafely(e.stepId, 40)}` };
-    case "line":
-      return { caption: `Line ${quoteSafely(e.lineId, 40)}` };
     case "slug":
       return { caption: e.slug };
   }
 }
 
-/** The handwritten word for a finding's category. The studio's own words are plain English; the older ones keep
- *  their name. */
+/** The handwritten word for a finding's category, in plain English. */
 const CATEGORY_LABEL: Record<FindingCategory, string> = {
-  dialogue: "dialogue",
   difficulty: "difficulty",
-  clues: "clues",
-  layout: "layout",
-  structure: "structure",
   lore: "lore",
   visuals: "visuals",
   accessibility: "accessibility",

@@ -199,7 +199,7 @@ describe("runDirectorTurn", () => {
       severity: "blocker",
       category: "difficulty",
       claim: "Too easy.",
-      evidence: [{ kind: "step", stepId: "s-1" }],
+      evidence: [{ kind: "frame", frame: 12 }],
       fixHint: "Harder.",
       quip: "Yawn.",
     };

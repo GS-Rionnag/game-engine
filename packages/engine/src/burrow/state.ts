@@ -72,6 +72,7 @@ import {
   BriefRecord as BriefRecordSchema,
   BuildFailReason,
   briefDiff,
+  CREDITS_FILES,
   DesignMeta,
   FILE_LIMITS,
   foldKey,
@@ -80,6 +81,7 @@ import {
   type OrderId,
   type OrderState,
   ProjectRef,
+  ProvenanceList,
   READ_ONLY_FOR_BOTS,
   ROLE_WRITE_ROOTS,
 } from "@ce/contracts";
@@ -657,7 +659,7 @@ type EngineReason = Extract<BurrowAction, { t: "files.engine" }>["reason"];
  * Where each `files.engine` reason may write (Phase W+T A1, narrowed in WO12.B9b). Besides these, `template` may
  * create (never overwrite or delete) bot-writable paths under `TEMPLATE_CREATES` (`src/**`: never `design.md` or
  * `assets/**`), and only in a new game: after a `project.import` the remix keeps the parent's code, so a template
- * write outside `src/ce/**` is refused. The credits files join ENGINE_OWNED at A4. W11 and T24 build their actions
+ * write outside `src/ce/**` is refused. The credits files are ENGINE_OWNED (A4). W11 and T24 build their actions
  * to fit it. @public
  */
 export const ENGINE_WRITE_PATHS: Readonly<Record<EngineReason, readonly string[]>> = {
@@ -665,7 +667,7 @@ export const ENGINE_WRITE_PATHS: Readonly<Record<EngineReason, readonly string[]
   template: ["src/ce/**"],
   world: ["src/ce/world-data.ts"],
   lore: ["lore/**"],
-  credits: ["assets/CREDITS.json", "sounds/CREDITS.json"],
+  credits: CREDITS_FILES,
 };
 
 /** Where a `template` write may create bot-writable files (create-only, never in a remix). @public */
@@ -912,6 +914,7 @@ function untouched(wb: Workbench): boolean {
     wb.questions === undefined &&
     wb.brief === undefined &&
     wb.importedFrom === undefined &&
+    wb.provenance === undefined &&
     Object.keys(wb.orders).length === 0 &&
     wb.turns.length === 0
   );
@@ -977,6 +980,23 @@ function importFiles(d: Draft, a: Extract<BurrowAction, { t: "project.import" }>
   emitChanges(d, changes);
 }
 
+/** The parent's provenance records (A4): valid, one per file, each naming an imported file by path and hash. */
+function importedProvenance(a: Extract<BurrowAction, { t: "project.import" }>) {
+  if (a.provenance === undefined) return [];
+  const list = ProvenanceList.safeParse(a.provenance);
+  if (!list.success) throw new IllegalAction(a.t, "the parent's provenance is not valid");
+  const hashes = new Map(a.files.map((f) => [foldKey(f.path), "hash" in f ? f.hash : undefined]));
+  for (const p of list.data) {
+    if (hashes.get(foldKey(p.path)) !== p.sha256) {
+      throw new IllegalAction(
+        a.t,
+        `provenance for "${p.path}" names no imported file with its hash`,
+      );
+    }
+  }
+  return list.data;
+}
+
 function importProject(d: Draft, a: Extract<BurrowAction, { t: "project.import" }>): void {
   requireHost(d, a.t, "remixes a game");
   if (!untouched(d.wb)) {
@@ -993,8 +1013,10 @@ function importProject(d: Draft, a: Extract<BurrowAction, { t: "project.import" 
   }
   if (!game.success) throw new IllegalAction(a.t, "the parent's game.json is not valid");
   if (design && !design.success) throw new IllegalAction(a.t, "the parent's design is not valid");
+  const provenance = importedProvenance(a);
   importFiles(d, a);
   d.wb.importedFrom = from.data;
+  if (provenance.length > 0) d.wb.provenance = provenance;
   d.wb.game = game.data;
   d.events.push({ type: "game.updated", game: game.data });
   if (design?.success) {

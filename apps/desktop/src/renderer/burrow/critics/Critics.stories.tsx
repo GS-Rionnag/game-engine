@@ -81,7 +81,7 @@ function finding(f: Partial<FindingRecord> & Pick<FindingRecord, "id" | "persona
     severity: "minor",
     category: "other",
     claim: "Something is off.",
-    evidence: [{ kind: "step", stepId: "s-1" }],
+
     fixHint: "Look at it.",
     quip: "Hm.",
     status: "verified",
@@ -103,7 +103,7 @@ const FINDINGS: FindingRecord[] = [
   finding({
     id: "f-2",
     persona: "confused-newcomer",
-    category: "clues",
+    category: "readability",
     severity: "blocker",
     claim: "No visible cue says the table can be inspected; the clue is unreachable.",
     evidence: [{ kind: "shot", shotId: "shot-table", region: { x: 150, y: 104, w: 112, h: 26 } }],
@@ -115,7 +115,7 @@ const FINDINGS: FindingRecord[] = [
     category: "difficulty",
     severity: "minor",
     claim: "The shortest win is 7 steps; the accusation unlocks before any clue is read.",
-    evidence: [{ kind: "step", stepId: "s-7" }],
+
     quip: "Won in 41 seconds. That is not a mystery, that is a coupon.",
   }),
   finding({
@@ -133,13 +133,13 @@ const FINDINGS: FindingRecord[] = [
     category: "lore",
     severity: "nit",
 
-    evidence: [{ kind: "line", lineId: "l-12" }],
+
 
   }),
   finding({
     id: "f-6",
     persona: "grumpy-art-critic",
-    category: "layout",
+    category: "visuals",
     severity: "minor",
     claim: "The lawn's hedge overlaps the notebook button.",
     evidence: [{ kind: "shot", shotId: "shot-lawn", region: { x: 250, y: 20, w: 56, h: 40 } }],

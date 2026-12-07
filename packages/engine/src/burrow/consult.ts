@@ -221,7 +221,7 @@ function buildPrompt(input: ConsultInput, deps: ConsultDeps): string {
 async function askModel(input: ConsultInput, deps: ConsultDeps): Promise<ConsultAnswer> {
   try {
     const run = await deps.provider.run({
-      stage: "lorekeeper",
+      stage: "bot",
       systemPrompt: SYSTEM_PROMPT,
       prompt: buildPrompt(input, deps),
       output: AnswerOutput,

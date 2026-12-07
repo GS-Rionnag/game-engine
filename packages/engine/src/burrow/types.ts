@@ -7,6 +7,7 @@
  * Files and records replace slots (WO12.B0, Phase N §2.2–§2.5; the slots went at D1e).
  */
 import type {
+  AssetProvenance,
   BotId,
   BotName,
   BotType,
@@ -312,6 +313,11 @@ export interface Workbench {
   /** A remix: the parent project `project.import` copied (absent for a new game). */
   importedFrom?: ProjectRef;
   /**
+   * Provenance of the downloaded files (A4): one record per file, by folded path. A remix imports the parent's; the
+   * credits files are rendered from it.
+   */
+  provenance?: AssetProvenance[];
+  /**
    * The budget limits in force once a "continue" or a host `budget.raise` lifted one (WO12.B9b); absent = the
    * config's hard cap and the constants. Read through `budgetLimits(wb)`.
    */
@@ -418,7 +424,8 @@ export type BurrowAction =
   | { t: "tester.report"; orderId: OrderId; report: TesterReport }
   /**
    * Remix: the first action after `build.start`. The parent's blobs are copied (never hard-linked) before it is
-   * journaled; never the parent's journal.
+   * journaled; never the parent's journal. `provenance`: the parent's records for its downloaded files (A4), each
+   * naming an imported file by path and hash.
    */
   | {
       t: "project.import";
@@ -427,6 +434,7 @@ export type BurrowAction =
       brief: BriefRecord;
       design?: DesignMeta;
       game: GameJson;
+      provenance?: AssetProvenance[];
     }
   /**
    * Engine file writes (≤ 200): the template, world SDK data, `brief.md`, rendered lore, credits. The only action

@@ -3,8 +3,6 @@ import type { ProviderErrorKind, ProviderErrorShape } from "./errors";
 
 export { ProviderErrorKind, ProviderErrorShape } from "./errors";
 
-import type { StageId } from "./events";
-
 export const ProviderId = z.enum(["claude", "codex"]);
 export type ProviderId = z.infer<typeof ProviderId>;
 
@@ -77,12 +75,8 @@ export interface ProviderInit {
 }
 
 export interface AgentRunRequest<T> {
-  /**
-   * The stage a run is reported under. `"bot"` is for Burrow bot runs (the bot type travels in `workKey`,
-   * `bot-<type>`). It is deliberately not a `StageId`: adding it there would break the exhaustive
-   * `StageId` records and switches in the build pipeline and the live-build view.
-   */
-  stage: StageId | "bot";
+  /** Every run is a Burrow bot run (the bot type travels in `workKey`, `bot-<type>`). */
+  stage: "bot";
   systemPrompt: string;
   prompt: string;
   files?: Record<string, string>;

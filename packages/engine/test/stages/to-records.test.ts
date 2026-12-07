@@ -241,7 +241,7 @@ describe("toRecords", () => {
   });
 
   describe("caller mistakes", () => {
-    it.each(["director", "critic", "planner", "tinker", "tuner"] as const)("%s throws", (role) => {
+    it.each<BotType>(["director", "critic", "planner" as BotType])("%s throws", (role) => {
       expect(() => toRecords(run(role, head))).toThrow(ToRecordsCallerError);
     });
   });

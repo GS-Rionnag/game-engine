@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { AssetSource, EngineEvent, StageId } from "../src/events";
+import { AssetSource, EngineEvent } from "../src/events";
 import { ArtSource, SoundSource } from "../src/project";
 import { ProviderError, ProviderErrorShape, ProviderEvent, ProviderStatus } from "../src/provider";
 
@@ -17,8 +17,6 @@ const samples = [
     hash: "a".repeat(64),
     bytes: 2048,
   },
-
-  { type: "test.result", ok: true, details: "all good" },
   {
     type: "usage.updated",
     status: "allowed",
@@ -31,71 +29,7 @@ const samples = [
   { type: "build.completed", gameId: "g1", title: "Moon Hop", pitch: "Hop across the moon." },
   { type: "build.failed", reason: "cancelled" },
   { type: "build.failed", reason: "engine-crashed" },
-  {
-    type: "build.awaiting-answers",
-    questions: ["q1", "q2", "q3"].map((id) => ({
-      id,
-      text: "Tone?",
-      options: ["dark", "light"],
-      default: "dark",
-    })),
-  },
 ].map((s, i) => ({ ...base, seq: i, ...s }));
-
-const extras = [
-  {
-    type: "blueprint.patched",
-    stage: "builder",
-    path: "/rooms/0",
-    value: {},
-    op: "add",
-    element: { kind: "room", id: "r1", placeId: "place.garden", tile: { x: 1, y: 2 } },
-    provenance: { kind: "canon", facts: ["place.garden"] },
-  },
-  { type: "test.result", ok: false, details: "d", check: "reachable" },
-].map((s, i) => ({ ...base, seq: 100 + i, ...s }));
-
-describe("EngineEvent additions", () => {
-  it.each(extras)("round-trips extended $type", (sample) => {
-    expect(EngineEvent.parse(sample)).toEqual(sample);
-  });
-  it("rejects invalid additions", () => {
-    const b = { ...base, seq: 1 };
-    const bad = [
-      { type: "blueprint.patched", stage: "writer", path: "/a", value: 1, op: "mutate" },
-      {
-        type: "blueprint.patched",
-        stage: "writer",
-        path: "/a",
-        value: 1,
-        element: { kind: "wall", id: "x" },
-      },
-      { type: "test.result", ok: true, details: "d", check: 3 },
-    ];
-    for (const e of bad) expect(EngineEvent.safeParse({ ...b, ...e }).success, e.type).toBe(false);
-  });
-});
-
-describe("build.awaiting-answers", () => {
-  const q = (id: string, def: string) => ({
-    id,
-    text: "Tone?",
-    options: ["dark", "light"],
-    default: def,
-  });
-  const ev = (defaults: string[]) => ({
-    ...base,
-    seq: 1,
-    type: "build.awaiting-answers",
-    questions: defaults.map((d, i) => q(`q${i}`, d)),
-  });
-  it("accepts questions whose default is one of the options", () => {
-    expect(EngineEvent.safeParse(ev(["dark", "light", "dark"])).success).toBe(true);
-  });
-  it("rejects a default that is not among the options", () => {
-    expect(EngineEvent.safeParse(ev(["dark", "grim", "dark"])).success).toBe(false);
-  });
-});
 
 describe("EngineEvent", () => {
   it.each(samples)("round-trips $type", (sample) => {
@@ -103,7 +37,7 @@ describe("EngineEvent", () => {
   });
   it("covers every variant", () => {
     const types = new Set(samples.map((s) => s.type));
-    expect(types.size).toBe(8);
+    expect(types.size).toBe(5);
   });
   it("accepts optional detail and resetsAt on build.failed", () => {
     const e = { buildId: "b", seq: 1, at: "2026-12-05T00:00:00.000Z", type: "build.failed" };
@@ -152,9 +86,6 @@ describe("EngineEvent", () => {
       }).success,
     ).toBe(false);
   });
-  it("rejects unknown stage", () => {
-    expect(StageId.safeParse("janitor").success).toBe(false);
-  });
 });
 
 describe("provider", () => {
@@ -191,30 +122,6 @@ describe("provider", () => {
   });
 });
 
-describe("EngineEvent world refs accept dataset slugs", () => {
-  const b = { ...base, seq: 1 };
-  const withId = (id: string) => [
-    {
-      type: "blueprint.patched",
-      stage: "builder",
-      path: "/rooms/0",
-      value: {},
-      element: { kind: "room", id: "r1", placeId: id },
-    },
-  ];
-
-    for (const e of withId(id)) {
-      const r = EngineEvent.safeParse({ ...b, ...e });
-      expect(r.success, e.type).toBe(true);
-    }
-  });
-  it.each(["Bad Id", "", "../x", "char_x", "rule!x"])("rejects garbage id %j", (id) => {
-    for (const e of withId(id)) {
-      expect(EngineEvent.safeParse({ ...b, ...e }).success, e.type).toBe(false);
-    }
-  });
-});
-
 describe("Burrow events", () => {
   const finding = {
     id: "f-1",
@@ -224,7 +131,7 @@ describe("Burrow events", () => {
     severity: "major",
     category: "other",
     claim: "Door is stuck",
-    evidence: [{ kind: "step", stepId: "s1" }],
+    evidence: [{ kind: "frame", frame: 1 }],
     fixHint: "Fix it",
     quip: "Ugh.",
   };
@@ -250,7 +157,7 @@ describe("Burrow events", () => {
     },
     { type: "director.said", text: "ok" },
     { type: "customer.message", text: "hello", botId: "scribe-1" },
-    { type: "order.queued", orderId: "o-1", botId: "scribe-1", slot: "lore", waitReason: "quota" },
+    { type: "order.queued", orderId: "o-1", botId: "scribe-1", waitReason: "quota" },
     { type: "order.admitted", orderId: "o-1" },
     { type: "order.started", orderId: "o-1", attempt: 1 },
     { type: "order.progress", orderId: "o-1", fieldPath: "/a", textDelta: "t" },
@@ -259,10 +166,9 @@ describe("Burrow events", () => {
     { type: "order.rejected", orderId: "o-1", reason: "r" },
     { type: "order.canceled", orderId: "o-1" },
     { type: "order.interrupted", orderId: "o-1" },
-    { type: "order.stale", orderId: "o-1", version: 2 },
     { type: "order.stalled", orderId: "o-1", attempt: 1 },
     { type: "order.retrying", orderId: "o-1", kind: "watchdog", delayMs: 0 },
-    { type: "workbench.versioned", version: 3, slot: "dialogue/intro" },
+    { type: "workbench.versioned", version: 3 },
 
     {
       type: "lore.check",
@@ -272,7 +178,6 @@ describe("Burrow events", () => {
       warnings: 0,
       issues: [{ issueId: "i1", severity: "error", code: "X", message: "m" }],
     },
-    { type: "playtest.result", version: 1, result: { passed: true, failures: [] } },
     { type: "critic.finding", finding },
     { type: "critic.vote", findingId: "f-1", persona: "skeptic", severity: "minor" },
     { type: "critique.summary", critique: { items: [] } },
@@ -317,7 +222,7 @@ describe("Burrow events", () => {
     const types = EngineEvent.options.map((o) => o.shape.type.value);
     expect(new Set(types).size).toBe(types.length);
     // asset.created is in both lists; the studio adds 14 events (§3).
-    expect(types.length).toBe(8 + burrow.length - 1 + STUDIO_TYPES.length);
+    expect(types.length).toBe(5 + burrow.length - 1 + STUDIO_TYPES.length);
   });
   it("usage.updated parses with and without cache fields", () => {
     const b = { ...base, seq: 1, type: "usage.updated", status: "allowed" };
@@ -356,11 +261,30 @@ describe("Burrow events", () => {
     expect(EngineEvent.safeParse(b).success).toBe(true);
     expect(EngineEvent.safeParse({ ...b, persona: "Not A Persona" }).success).toBe(false);
   });
-  it("usage.updated parses costUsd and stage, and rejects a negative cost", () => {
+  it("usage.updated parses costUsd and role, and rejects a negative cost or an unknown role", () => {
     const b = { ...base, seq: 1, type: "usage.updated", status: "ok" };
-    expect(EngineEvent.safeParse({ ...b, costUsd: 0.12, stage: "writer" }).success).toBe(true);
+    expect(EngineEvent.safeParse({ ...b, costUsd: 0.12, role: "coder" }).success).toBe(true);
     expect(EngineEvent.safeParse({ ...b, costUsd: -1 }).success).toBe(false);
-    expect(EngineEvent.safeParse({ ...b, stage: "nope" }).success).toBe(false);
+    expect(EngineEvent.safeParse({ ...b, role: "nope" }).success).toBe(false);
+  });
+  it("drops the mystery events and the slot and stage fields (D3)", () => {
+    const types = EngineEvent.options.map((o) => o.shape.type.value as string);
+    for (const t of [
+      "playtest.result",
+      "test.result",
+      "blueprint.patched",
+      "build.awaiting-answers",
+      "order.stale",
+    ]) {
+      expect(types).not.toContain(t);
+    }
+    const b = { ...base, seq: 1 };
+    const usage = { ...b, type: "usage.updated", status: "ok", costUsd: 0.1 };
+    expect(EngineEvent.parse({ ...usage, stage: "writer" })).not.toHaveProperty("stage");
+    const queued = { ...b, type: "order.queued", orderId: "o-1", botId: "coder-1" };
+    expect(EngineEvent.parse({ ...queued, slot: "lore" })).not.toHaveProperty("slot");
+    const versioned = { ...b, type: "workbench.versioned", version: 1 };
+    expect(EngineEvent.parse({ ...versioned, slot: "lore" })).not.toHaveProperty("slot");
   });
 });
 
@@ -474,10 +398,6 @@ const studio: Record<string, unknown>[] = [
   },
   { type: "order.queued", orderId: "o-8", botId: "coder-1", writes: many20() },
   { type: "workbench.versioned", version: 4, paths: ["src/game/player.ts", "design.md"] },
-  {
-    type: "build.awaiting-answers",
-    questions: [{ id: "tone", text: "Tone?", options: ["dark", "light"], default: "dark" }],
-  },
 ].map((s, i) => ({ ...base, seq: 400 + i, ...s }));
 
 describe("studio events", () => {
@@ -493,7 +413,6 @@ describe("studio events", () => {
         "crew.paused",
         "order.queued",
         "workbench.versioned",
-        "build.awaiting-answers",
       ]),
     );
     const types = EngineEvent.options.map((o) => o.shape.type.value as string);
@@ -506,7 +425,6 @@ describe("studio events", () => {
     if (!s) throw new Error(type);
     return s;
   };
-  const q = (id: string) => ({ id, text: "Tone?", options: ["a", "b"], default: "a" });
   const many = <T>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
   const fileWritten = valid("file.written");
   const asked = valid("questions.asked");
@@ -627,11 +545,6 @@ describe("studio events", () => {
     [
       "workbench.versioned: 21 paths",
       { type: "workbench.versioned", version: 1, paths: many(21, (i) => `src/f${i}.ts`) },
-    ],
-    ["build.awaiting-answers: no questions", { type: "build.awaiting-answers", questions: [] }],
-    [
-      "build.awaiting-answers: six questions",
-      { type: "build.awaiting-answers", questions: many(6, (i) => q(`q${i}`)) },
     ],
   ])("rejects %s", (_name, e) => {
     expect(EngineEvent.safeParse({ ...e, ...b }).success).toBe(false);
@@ -754,6 +667,30 @@ describe("studio events", () => {
         }
       }
       expect(() => EngineEvent.safeParse({ ...b, type })).not.toThrow();
+    }
+  });
+});
+
+describe("asset.created and the internet sound source (A4)", () => {
+  const asset = {
+    ...base,
+    seq: 1,
+    type: "asset.created",
+    path: "sounds/coin.ogg",
+    by: "o-1",
+    hash: "a".repeat(64),
+    bytes: 10,
+  };
+  it("accepts internet for sfx and music, never for art", () => {
+    expect(AssetSource.options).toContain("internet");
+    for (const kind of ["sfx", "music"]) {
+      expect(EngineEvent.safeParse({ ...asset, kind, source: "internet" }).success, kind).toBe(
+        true,
+      );
+    }
+    for (const kind of ["image", "sheet", "model", "font"]) {
+      const e = { ...asset, path: "assets/a.png", kind, source: "internet" };
+      expect(EngineEvent.safeParse(e).success, kind).toBe(false);
     }
   });
 });

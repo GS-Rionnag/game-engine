@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { BuildMode, GameJson, Sha256 } from "@ce/contracts";
+import { type BuildMode, CREDITS_FILES, type GameJson, type Sha256 } from "@ce/contracts";
 import { KIT_BRIDGE_FILE } from "@ce/game-kit";
 import type { FileMap } from "./file-map";
 import { distKey } from "./keys";
@@ -30,8 +30,6 @@ export const EXPORT_CSP = [
   "base-uri 'none'",
   "form-action 'none'",
 ].join("; ");
-
-const CREDITS = ["assets/CREDITS.json", "sounds/CREDITS.json"];
 
 export interface DistOutput {
   key: Sha256;
@@ -92,7 +90,7 @@ export function makeDist(i: DistInput): DistOutput {
   files.set(PAGE_FILE, new TextEncoder().encode(renderPage(i.game.title, i.scripts, i.mode)));
   for (const s of scripts) files.set(s.name, s.bytes);
   if (i.mode === "export") {
-    for (const c of CREDITS) {
+    for (const c of CREDITS_FILES) {
       const b = i.map.get(c);
       if (b) files.set(c, b);
     }

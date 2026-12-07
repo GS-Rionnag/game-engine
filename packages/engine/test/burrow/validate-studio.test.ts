@@ -1,15 +1,17 @@
 /**
- * WO12.B4 — studio validation (Phase N §2.1, §2.3, §2.6, §8): the brief gate, the ask legacy/studio rule, per-role
+ * WO12.B4 — studio validation (Phase N §2.1, §2.3, §2.6, §8): the brief gate, the studio ask rule, per-role
  * preconditions, `checkWrites` at order creation and the design's fit to the approved brief.
  */
 import { readFileSync } from "node:fs";
 import {
+  type BotType,
   Brief,
   type BriefRecord,
   type BuildResult,
   BuildResult as BuildResultSchema,
   DesignMeta,
   type DirectorTurn,
+  type MakerBotType,
   type OrderSpec,
   ProofResult,
   type QuestionRound,
@@ -238,19 +240,8 @@ describe("the reducer enforces the gate too (engine-origin orders bypass validat
   });
 });
 
-describe("the ask legacy/studio rule (§2.3, A1a)", () => {
+describe("the studio ask rule (§2.3)", () => {
   const studioAsk = { studio: { questions: [], cards: ["engine" as const] } };
-  const legacyAsk = {
-    questions: [{ id: "q1", text: "Who?", kind: "text" as const }],
-  } as unknown as DirectorTurn["ask"];
-
-  it("refuses a legacy ask during a studio build", () => {
-    const v = validateTurn(turn({ ask: legacyAsk }), studio(), idx, NOW);
-    expect(v.rejections).toEqual([
-      { path: "ask.questions", reason: expect.stringMatching(/ask\.studio/) },
-    ]);
-    expect(v.accepted.ask).toBeUndefined();
-  });
 
   it("accepts a studio ask", () => {
     const wb = studio();
@@ -375,10 +366,14 @@ describe("role preconditions (§2.6) and checkWrites at creation (§8 B3a)", () 
     );
   });
 
-  it("refuses mystery-only roles in a studio build, for spawns and orders", () => {
-    const wb = studio({ bots: { ...crew(), "planner-1": makeBot({ type: "planner" }) } });
+  it("refuses a role that isn't a studio role (an old journal), for spawns and orders", () => {
+    const planner = makeBot({ type: "planner" as BotType });
+    const wb = studio({ bots: { ...crew(), "planner-1": planner } });
     const v = validateTurn(
-      turn({ spawn: [{ type: "tinker", name: "Tink" }], orders: [order("o1", "planner-1")] }),
+      turn({
+        spawn: [{ type: "tinker" as MakerBotType, name: "Tink" }],
+        orders: [order("o1", "planner-1")],
+      }),
       wb,
       idx,
       NOW,

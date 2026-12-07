@@ -260,20 +260,6 @@ export const FailedOrder: Story = {
   },
 };
 
-/** Finished, but a file it read has since changed; and a no-op completion for comparison. */
-export const DoneButStale: Story = {
-  args: {
-    order: { ...SCRIBE_ORDER, state: "completed", stale: true },
-    bot: { ...PIP, state: "idle" },
-    loreCards: LORE,
-    output: [{ fieldPath: "nodes[0].line", text: FINAL_LINE, provisional: false }],
-  },
-  play: async ({ canvas }) => {
-    await canvas.findByRole("dialog");
-    await expect(canvas.getByTestId("peek-stale")).toHaveTextContent("Out of date");
-  },
-};
-
 export const NothingToChange: Story = {
   args: {
     order: {

@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import {
+  type AssetProvenance,
   Brief,
   type BriefRecord,
   BuildResult,
@@ -455,6 +456,38 @@ describe("project.import", () => {
       difficulty: { value: "hard" as const, decided: "director" as const },
     };
     expect(() => reduce(imported, propose(drift))).toThrow(/mismatch/);
+  });
+
+  describe("provenance (A4)", () => {
+    const credits = fixture("provenance.json") as { files: AssetProvenance[] };
+    const [cc0] = credits.files as [AssetProvenance];
+    const sound = { path: cc0.path, hash: cc0.sha256, bytes: cc0.bytes };
+    const withSound = (provenance: unknown[], files = [sound]) =>
+      importAction({ files, provenance: provenance as AssetProvenance[] });
+
+    it("carries the parent's provenance records into the workbench, and the credits file", () => {
+      const creditsFile = { path: "sounds/CREDITS.json", hash: h(9), bytes: 400 };
+      const { wb } = run(studio(), [withSound([cc0], [sound, creditsFile]), HOST]);
+      expect(wb.provenance).toEqual([cc0]);
+      expect(wb.files?.["sounds/credits.json"]?.by).toBe("engine");
+      expect(run(studio(), [importAction(), HOST]).wb.provenance).toBeUndefined();
+    });
+
+    it("refuses a record that names no imported file with its hash", () => {
+      expect(() => reduce(studio(), withSound([cc0], []), HOST)).toThrow(/no imported file/);
+      const other = [{ ...sound, hash: h(7) }];
+      expect(() => reduce(studio(), withSound([cc0], other), HOST)).toThrow(/no imported file/);
+      const folded = [{ ...sound, path: "sounds/Coin-Pickup.ogg" }];
+      expect(run(studio(), [withSound([cc0], folded), HOST]).wb.provenance).toEqual([cc0]);
+    });
+
+    it("refuses invalid records: a CC BY file without consent, duplicates, hostile shapes", () => {
+      const { attribution: _a, ...approval } = credits.files[1]?.approval ?? {};
+      const ccby = { ...credits.files[1], approval };
+      for (const bad of [[ccby], [cc0, cc0], [null], [{ ...cc0, licence: "CC-BY-SA-4.0" }]]) {
+        expect(() => reduce(studio(), withSound(bad), HOST)).toThrow(/provenance is not valid/);
+      }
+    });
   });
 });
 

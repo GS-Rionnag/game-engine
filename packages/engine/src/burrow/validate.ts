@@ -13,8 +13,8 @@
  * design module; designer/Builder/archivist may not name one; the Builder only while the test build fails), and the
  * role's readiness: makers need the design to fit the approved brief (`designProblems`), the Inspector captured text,
  * the tester a clean test build, a critic a passed proof. A studio order can't be met by a dependency: the Director
- * orders it once its inputs exist. The ask takes a studio round (`ask.studio`); the legacy list is refused. A turn's
- * `brief` is checked with `canPropose`. Roles outside `STUDIO_ROLES` (planner, tinker, tuner) are refused.
+ * orders it once its inputs exist. The ask takes a studio round (`ask.studio`). A turn's
+ * `brief` is checked with `canPropose`.
  * With the current input keys (`GateKeys`, WO12.B6) readiness is judged at them: the tester needs a clean test build
  * of the current files, a critic a passed proof of the current dist, the Inspector captured text from a proof of the
  * current dist — a stale `test.ok` or proof satisfies none of them. Without keys only the records' own links count.
@@ -388,13 +388,9 @@ export function validateTurn(
     return j === -1 ? null : bad(`.pair[${j}]`, `there is no bot ${m.pair?.[j]}`);
   });
 
-  // ask: a studio round only (§2.3, A1a); the legacy question list is refused.
+  // ask: a studio round (§2.3).
   let ask = turn.ask;
-  if (ask?.questions !== undefined) {
-    const reason = "A build asks through a studio round (ask.studio), not legacy questions";
-    rej.ask = [{ path: "ask.questions", reason }];
-    ask = undefined;
-  } else if (ask?.studio !== undefined) {
+  if (ask !== undefined) {
     const why = studioAskProblems(wb, ask.studio);
     if (why.length > 0) {
       rej.ask = [{ path: "ask.studio", reason: why.map((r) => r.message).join("; ") }];

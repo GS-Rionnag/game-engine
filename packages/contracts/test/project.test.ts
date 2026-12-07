@@ -690,3 +690,100 @@ describe("review fixes", () => {
     }
   });
 });
+
+// ── A4: the internet sound source, provenance and credits ────────────────────────
+
+describe("provenance and credits (A4)", () => {
+  const credits = fixture("provenance.json") as { files: Record<string, unknown>[] };
+  const [cc0, ccby] = credits.files as [Record<string, unknown>, Record<string, unknown>];
+  const ok = (p: unknown) => contracts.AssetProvenance.safeParse(p).success;
+
+  it("adds the internet sound source", () => {
+    expect(contracts.SoundSource.options).toContain("internet");
+    expect(contracts.ArtSource.options).not.toContain("internet");
+  });
+
+  it("the credits fixture parses: CC0, and a consented CC BY file with the Openverse notice", () => {
+    expect(contracts.CreditsFile.parse(credits)).toEqual(credits);
+    expect(ok(cc0)).toBe(true);
+    expect(ok(ccby)).toBe(true);
+  });
+
+  it("refuses a CC BY file without the user's agreement to attribution terms", () => {
+    const { attribution: _a, ...approval } = ccby.approval as Record<string, unknown>;
+    expect(ok({ ...ccby, approval })).toBe(false);
+    expect(ok({ ...cc0, licence: "CC-BY-3.0" })).toBe(false);
+    expect(ok({ ...cc0, licence: "CC-BY-SA-4.0" })).toBe(false);
+    expect(ok({ ...cc0, licence: "PDM-1.0" })).toBe(true);
+  });
+
+  it("refuses an online download without the catalogue+online permission", () => {
+    const approval = { ...(ccby.approval as object), scope: "catalogue" };
+    expect(ok({ ...ccby, approval })).toBe(false);
+  });
+
+  it("refuses http, credentials, scripts and over-long URLs", () => {
+    for (const url of [
+      "http://kenney.nl/x",
+      "https://user:pw@kenney.nl/x",
+      "javascript:alert(1)",
+      "file:///C:/x.ogg",
+      `https://kenney.nl/${"a".repeat(2000)}`,
+      "",
+    ]) {
+      expect(ok({ ...cc0, sourceUrl: url }), url).toBe(false);
+      expect(ok({ ...cc0, downloadUrl: url }), url).toBe(false);
+    }
+  });
+
+  it("ties the file type to its root and extension, and refuses read-only paths", () => {
+    expect(ok({ ...cc0, path: "assets/coin.ogg" })).toBe(false);
+    expect(ok({ ...cc0, path: "sounds/coin.mp3" })).toBe(false);
+    expect(ok({ ...cc0, path: "sounds/COIN.OGG" })).toBe(true);
+    expect(ok({ ...cc0, path: "sounds/uploads/coin.ogg" })).toBe(false);
+    expect(ok({ ...cc0, path: "src/audio/coin.ogg" })).toBe(false);
+    expect(ok({ ...cc0, path: "assets/props/lamp.png", mime: "image/png" })).toBe(true);
+    expect(ok({ ...cc0, path: "../coin.ogg" })).toBe(false);
+  });
+
+  it("is strict and bounded", () => {
+    expect(ok({ ...cc0, extra: 1 })).toBe(false);
+    expect(ok({ ...cc0, author: "" })).toBe(false);
+    expect(ok({ ...cc0, sha256: "nope" })).toBe(false);
+    expect(ok({ ...cc0, bytes: FILE_LIMITS.binaryBytes + 1 })).toBe(false);
+    expect(ok({ ...cc0, retrievedAt: "yesterday" })).toBe(false);
+    expect(ok({ ...cc0, approval: { ...(cc0.approval as object), by: "director" } })).toBe(false);
+    expect(ok({ ...cc0, origin: { kind: "freesound", id: "1" } })).toBe(false);
+  });
+
+  it("keeps one record per file, folded", () => {
+    const twice = { files: [cc0, { ...cc0, path: "sounds/Coin-Pickup.ogg" }] };
+    expect(contracts.CreditsFile.safeParse(twice).success).toBe(false);
+  });
+
+  it("needs the Openverse notice when a file came through Openverse", () => {
+    expect(contracts.CreditsFile.safeParse({ files: [ccby] }).success).toBe(false);
+    expect(contracts.CreditsFile.safeParse({ files: [cc0] }).success).toBe(true);
+    expect(contracts.CreditsFile.safeParse({ files: [] }).success).toBe(true);
+  });
+
+  it("never throws on hostile input", () => {
+    for (const bad of [null, 1, "x", [], { files: null }, { files: [null, 1, {}] }]) {
+      expect(() => contracts.CreditsFile.safeParse(bad)).not.toThrow();
+      expect(() => contracts.AssetProvenance.safeParse(bad)).not.toThrow();
+    }
+  });
+
+  it("makes the credits files read-only for bots, so no module can claim them", () => {
+    for (const p of ["assets/CREDITS.json", "sounds/credits.json", "Sounds/CREDITS.JSON"]) {
+      expect(
+        READ_ONLY_FOR_BOTS.some((g) => globCovers(g, p)),
+        p,
+      ).toBe(true);
+    }
+    const sound = (paths: string[]) =>
+      withModules([CORE, { id: "sfx", owner: "sound", paths, purpose: "x", dependsOn: [] }]);
+    expect(DesignMeta.safeParse(sound(["sounds/sfx/**"])).success).toBe(true);
+    expect(DesignMeta.safeParse(sound(["sounds/CREDITS.json"])).success).toBe(false);
+  });
+});

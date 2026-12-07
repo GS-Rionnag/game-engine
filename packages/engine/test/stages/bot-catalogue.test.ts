@@ -221,7 +221,7 @@ describe("a role with no catalogue entry", () => {
     expect(entryOf(cat, "designer").type).toBe("designer");
     expect(() => entryOf(cat, coder)).toThrow(UnknownRoleError);
     expect(() => entryOf(cat, coder)).toThrow(/role not available yet: coder/);
-    expect(() => entryOf(cat, "planner")).toThrow(UnknownRoleError);
+    expect(() => entryOf(cat, "planner" as BotType)).toThrow(UnknownRoleError);
     expect(() => entryOf(cat, "toString" as BotType)).toThrow(UnknownRoleError);
   });
 

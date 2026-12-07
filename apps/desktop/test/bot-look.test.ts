@@ -56,8 +56,8 @@ describe("bot looks", () => {
     expect(unitPx("scribe", 112)).toBeCloseTo(2);
   });
 
-  it("has no look for the retired mystery roles: they fall back like any unknown role", () => {
-    for (const t of ["planner", "tinker", "tuner"] as const) {
+  it("has no look for a role it doesn't know (an older journal): it falls back like any unknown role", () => {
+    for (const t of ["planner", "tinker", "tuner"] as string[] as BotType[]) {
       expect(LOOKS[t]).toBeUndefined();
       expect(lookOf(t).role).toBe(t.charAt(0).toUpperCase() + t.slice(1));
     }

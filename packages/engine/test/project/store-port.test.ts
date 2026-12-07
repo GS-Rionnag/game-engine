@@ -2,7 +2,7 @@
  * WO12.W9: FsPort over the live workbench — B3a's held leases bound writes, `wb.files` is re-read on every call (an
  * engine write stales a reader), the Builder writes only diagnosed files, and the outcome commits through the reducer.
  */
-import type { BuildResult } from "@ce/contracts";
+import type { BuildResult, MakerBotType } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import { type BurrowAction, reduce, type Workbench } from "../../src/burrow";
 import { applyEngineWrites } from "../../src/burrow/files";
@@ -112,7 +112,7 @@ describe("openStorePort", () => {
     const wb = makeWb({
       orders: {
         q: makeOrder({ id: "q", botType: "coder", state: "queued" }),
-        p: makeOrder({ id: "p", botType: "planner", state: "running" }),
+        p: makeOrder({ id: "p", botType: "planner" as MakerBotType, state: "running" }),
       },
     });
     const open = (orderId: string) => () => openStorePort({ wb: () => wb, orderId, blobs });
