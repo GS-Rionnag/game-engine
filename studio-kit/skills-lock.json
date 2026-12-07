@@ -57,6 +57,16 @@
         }
       }
     },
+    "skills/ours/build-fix": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "2f0ea1983350803e443aff18fbee1a5f92a4b5e82ab78b16bec1e1c469aebed1"
+        }
+      }
+    },
     "skills/ours/canon-adjudication": {
       "source": {
         "type": "ours"
@@ -120,6 +130,46 @@
       "files": {
         "SKILL.md": {
           "sha256": "755ceb606635b248752c4b8316d2212a9821090853601ba2437ac26b90be7488"
+        }
+      }
+    },
+    "skills/ours/game-template-canvas": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "9e518451b3335446fdfed54150716e4efd716284b9b914f33649acdad5a43e5f"
+        }
+      }
+    },
+    "skills/ours/game-template-phaser": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "cc1ba9ee12fd859aedf6c7d0462976ffa08bb2732fb1e579c3644c25d0137433"
+        }
+      }
+    },
+    "skills/ours/game-template-pixi": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "8ec7d9ffe1bd2f9dab9c4186e8ea8a68643c669b7b3a799c350511fa842fc5f4"
+        }
+      }
+    },
+    "skills/ours/game-template-three": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "fc4108bd5ce4b94071ff715dd29592db525a386449d6ac9cf773be328cc7917d"
         }
       }
     },
@@ -273,6 +323,16 @@
         }
       }
     },
+    "skills/ours/sandbox-rules": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "a7f00ad5eaed96385e74440cb45051727f6ce5b3b2fbcb80b310eca1ff6c30ae"
+        }
+      }
+    },
     "skills/ours/sound-design": {
       "source": {
         "type": "ours"
@@ -283,6 +343,26 @@
         },
         "references/zzfx-recipes.md": {
           "sha256": "b2e30c58c6a9d158132d8c4f9addeb5c5e6e76be91fc265bb1cf4343a7965384"
+        }
+      }
+    },
+    "skills/ours/tester-api": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "ef5d943e366ae1b15391b19167f1383e313edfcf6cf10fde0b0672cfa37eaa93"
+        }
+      }
+    },
+    "skills/ours/world-sdk": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "bcb4c1dc9274827c625935108a0b00a3f3a07dfbcabfe2cc7ca7e723eed96e6f"
         }
       }
     },

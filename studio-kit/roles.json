@@ -9,11 +9,40 @@
         "ours/genre-top-down",
         "ours/genre-puzzle",
         "ours/genre-physics",
-        "ours/genre-3d-explore"
+        "ours/genre-3d-explore",
+        "ours/tester-api",
+        "ours/world-sdk"
       ]
     },
+    "coder": {
+      "core": ["ours/sandbox-rules", "ours/tester-api", "ours/game-template-{engine}"],
+      "onDemand": [
+        "ours/world-sdk",
+        "ours/input-camera-loop",
+        "ours/game-feel-web",
+        "ours/perf-budget",
+        "ours/build-fix"
+      ],
+      "byEngine": {
+        "phaser": { "onDemand": ["phaser/*"] },
+        "pixi": { "onDemand": ["pixijs"] },
+        "three": { "onDemand": ["three", "three-core/*"] },
+        "canvas": {}
+      }
+    },
+    "builder": {
+      "core": ["ours/sandbox-rules", "ours/build-fix"],
+      "onDemand": ["ours/game-template-{engine}", "ours/tester-api", "ours/world-sdk"],
+      "byEngine": {
+        "phaser": { "onDemand": ["phaser/*"] },
+        "pixi": { "onDemand": ["pixijs"] },
+        "three": { "onDemand": ["three", "three-core/*"] },
+        "canvas": {}
+      }
+    },
     "artist": {
-      "core": ["ours/art-direction"],
+      "core": ["ours/art-direction", "ours/sandbox-rules"],
+      "onDemand": ["ours/game-template-{engine}", "ours/perf-budget"],
       "byEngine": {
         "phaser": {
           "onDemand": ["phaser/graphics-and-shapes", "phaser/render-textures", "phaser/sprites-and-images"]
@@ -23,16 +52,16 @@
         "canvas": {}
       }
     },
-    "sound": { "core": ["ours/sound-design"] },
+    "sound": { "core": ["ours/sound-design"], "onDemand": ["ours/sandbox-rules"] },
     "scribe": {
-      "core": ["ours/in-character-lines"],
+      "core": ["ours/in-character-lines", "ours/world-sdk"],
       "onDemand": ["ours/dialogue-data", "ours/cognitive-a11y"]
     },
-    "inspector": { "core": ["ours/canon-adjudication"] },
-    "tester": { "core": ["ours/playtest-bot"] },
+    "inspector": { "core": ["ours/canon-adjudication"], "onDemand": ["ours/world-sdk"] },
+    "tester": { "core": ["ours/playtest-bot"], "onDemand": ["ours/tester-api"] },
     "critic": {
       "core": ["ours/playtest-bot"],
-      "onDemand": ["ours/game-a11y-audit"],
+      "onDemand": ["ours/game-a11y-audit", "ours/tester-api"],
       "byPersona": {
         "confused-newcomer": { "core": ["ours/persona-newcomer"] },
         "newcomer": { "core": ["ours/persona-newcomer"] },

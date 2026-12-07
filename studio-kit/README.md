@@ -18,7 +18,7 @@ app-toolset skills (`skills-lock.json` at the repo root) into `studio-kit/`. See
 | `skills/pixijs/` | `pixijs/pixijs-skills@93784384269b1d8677fb2ae166c81d750cba4281`, the `pixijs` skill only (MIT) | pixi.js 8.23.0 |
 | `skills/three/` | `docs/llms-full.txt` of `mrdoob/three.js` at tag `r187` (commit `7e89746a687bb88271253698fa108b1dd59825d0`; MIT), split into a router `SKILL.md` + 23 `references/` files | three 0.187.0 (r187) |
 | `skills/three-core/<12 skills>` | `CloudAI-X/threejs-skills@0e181866f095b5f06d005133876e926515390d95`, the 12 non-React-Three-Fiber topic skills (MIT) | three 0.187.0 (written for r186) |
-| `skills/ours/<23 skills>` | written for the studio (batch 2, see "Our own skills"); `source.type` is `ours` | |
+| `skills/ours/<31 skills>` | written for the studio (batches 1 and 2, see "Our own skills"); `source.type` is `ours` | |
 | `roles.json` | which skills each bot role gets (core in the system prompt, on demand through `kit_read`) | |
 | `licenses/` | upstream licence texts | |
 | `skills-lock.json` | provenance, sha256 of every vendored and our own file, strip notes | |
@@ -59,7 +59,7 @@ not a studio engine).
 
 ## Our own skills (`skills/ours/`)
 
-Batch 2 (bundle RK2) is written from scratch for this studio's real APIs: the game kit's `ce.*` facade and fixed-timestep
+Both batches are written from scratch for this studio's real APIs: the game kit's `ce.*` facade and fixed-timestep
 loop, the template layout, the contracts (`DesignMeta`, `ActionMap`, findings, reports) and the engine tools (`fs_read`,
 `fs_list`, `fs_search`, `fs_write`, `fs_edit`, `fs_delete`, `build_check`, `strings_extract`, `kit_list`, `kit_read`,
 `world_search`, `world_get`, and the play tools `game_act`, `game_sequence`, `game_wait`, `game_rewind`, `game_reset`,
@@ -68,19 +68,26 @@ new licence file is needed. The ideas (core-loop contract, game-feel tiers, soft
 common practice, restated here. The ZzFX recipes were measured with the kit's own synthesiser (`zzfxSamples`) for length and
 pitch direction.
 
+Batch 1 (bundle RK1) is the code roles' kit: `sandbox-rules` (the frame CSP, refused calls by lint rule, imports, the
+fixed-step loop), `tester-api` (route replay, control run, text capture, fuzz, and the hooks a game provides), `world-sdk`
+(`ce.world` and canon), `build-fix` (the Builder's playbook) and one `game-template-<engine>` per engine (`phaser`, `pixi`,
+`three`, `canvas`), each read against `packages/game-kit/templates` and the adapters. Batch 2 (bundle RK2) is the design,
+text, art, sound, canon, playtest and persona skills.
+
 | Role | Skills |
 |---|---|
-| designer | core `game-design-core`; on demand `genre-platformer`, `genre-arcade`, `genre-top-down`, `genre-puzzle`, `genre-physics`, `genre-3d-explore` |
-| artist | core `art-direction`; on demand, by engine, the vendored render skills (Phaser `graphics-and-shapes`, `render-textures`, `sprites-and-images`; Pixi `pixijs`; Three `three-core/threejs-geometry`, `threejs-materials`) |
-| sound | core `sound-design` (ZzFX) |
-| scribe | core `in-character-lines`; on demand `dialogue-data`, `cognitive-a11y` |
-| inspector | core `canon-adjudication` |
-| tester | core `playtest-bot` |
-| critic | core `playtest-bot`; on demand `game-a11y-audit`; by persona `persona-newcomer`, `persona-speedrunner`, `persona-art-critic`, `persona-accessibility`, `persona-lore-pedant` |
+| designer | core `game-design-core`; on demand `genre-platformer`, `genre-arcade`, `genre-top-down`, `genre-puzzle`, `genre-physics`, `genre-3d-explore`, `tester-api`, `world-sdk` |
+| coder | core `sandbox-rules`, `tester-api`, `game-template-{engine}`; on demand `world-sdk`, `input-camera-loop`, `game-feel-web`, `perf-budget`, `build-fix`; by engine `phaser/*`, `pixijs`, `three` + `three-core/*` |
+| builder | core `sandbox-rules`, `build-fix`; on demand `game-template-{engine}`, `tester-api`, `world-sdk`; by engine as the coder |
+| artist | core `art-direction`, `sandbox-rules`; on demand `game-template-{engine}`, `perf-budget`; by engine, the vendored render skills (Phaser `graphics-and-shapes`, `render-textures`, `sprites-and-images`; Pixi `pixijs`; Three `three-core/threejs-geometry`, `threejs-materials`) |
+| sound | core `sound-design` (ZzFX); on demand `sandbox-rules` |
+| scribe | core `in-character-lines`, `world-sdk`; on demand `dialogue-data`, `cognitive-a11y` |
+| inspector | core `canon-adjudication`; on demand `world-sdk` |
+| tester | core `playtest-bot`; on demand `tester-api` |
+| critic | core `playtest-bot`; on demand `game-a11y-audit`, `tester-api`; by persona `persona-newcomer`, `persona-speedrunner`, `persona-art-critic`, `persona-accessibility`, `persona-lore-pedant` |
 
-Written but not mapped here (RK1 maps the coder when its own skills exist): `game-feel-web`, `input-camera-loop` and
-`perf-budget` are the coder's shared on-demand skills. RK1 also adds `ours/tester-api` to the designer, tester and critic
-on-demand lists, and every role that needs `sandbox-rules`, `world-sdk`, `build-fix` or `game-template-{engine}`.
+The archivist has no skills (its prompt carries its method; the plan's `world-query` skill is not written). The Director is
+prompt-only: its playbook is `packages/engine/src/stages/bots/director.md`.
 
 `byPersona` keys are the contract's persona ids (`confused-newcomer`, `speedrunner`, `grumpy-art-critic`,
 `accessibility-advocate`, `lore-pedant`) plus the short names the plan uses (`newcomer`, `art-critic`, `accessibility`); a
