@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "templateVersion": "0.1.0",
+  "files": [
+    {
+      "name": "phaser.js",
+      "sha256": "ce3ef7519a87639e00d5c775ae970215b0c1e9a11130c9b2195ba96cb5188c41",
+      "bytes": 277,
+      "engine": "phaser",
+      "specifiers": [
+        "phaser"
+      ],
+      "optional": false
+    },
+    {
+      "name": "planck.js",
+      "sha256": "2f5a0d1988d48ac5f1ea006617a17295f63f2644fc510354e32d8d04fe927a75",
+      "bytes": 204,
+      "engine": "canvas",
+      "specifiers": [
+        "planck"
+      ],
+      "optional": true
+    }
+  ],
+  "bridge": {
+    "sha256": "5d7ca2ec2c20fb1d70623d8477c4da31d4af929d0164271ea07b6cceafb33010"
+  },
+  "ce": {
+    "adapters/canvas.ts": "b6fc4ed9aac66ac7713a7da8840e71898bdde7584b807421ae73323fcf07ecb4",
+    "adapters/phaser.ts": "c88e65d579aa6ad0673c050350e508028d2f013a1565677a3f8830f3b8b937e8",
+    "adapters/three.ts": "472372b4584c14c7754766e33d9545c0f3598bfaf33deb91ec96685a649f246a",
+    "ce/index.ts": "fcf9cfab6aa5db56f1d9b54ad9ac33f20b628b2fffccafc5e077c3f935289fbd",
+    "ce/register.ts": "3ae490f1ff9130b91281206bc51703bad8bd35f463971b1012e528ac93cf3fb9"
+  },
+  "types": {
+    "ts-lib/lib.dom.d.ts": "f2d9050c819ff249c74996ff476b0495a0116c4f85dfdeaf148a4d575bcd9e23",
+    "ts-lib/lib.es2023.d.ts": "5f871b2b7eb697291b56ce12626b6cc306f8495da13be9b188e7a52b6f34cbd2",
+    "types/phaser/index.d.ts": "c2223c1722badd59829cd5fbe4aed6497c89c317dc14f7a27e94a38fd984c5cb",
+    "types/planck/index.d.ts": "dca90f689fbbf6318f196073f583d51b9cca86e7c494ff709434ad5abcaef317"
+  },
+  "toolchain": {
+    "esbuild": "0.28.2",
+    "esbuildSha256": {
+      "win32-x64": "c7bee37877d0aa6a046e52783fa0a2cf1a9ce5579d68bb3083bda99d4bff18ef",
+      "darwin-arm64": "10b6243df618d374bb2d5c9cfbe7052e1405f6aa4e53a6164f11a91b9f2e1384",
+      "darwin-x64": "7fe5c9c905fff0a05d92db98929434ab4d3b6dd92d7a7688922db74380c75df3",
+      "linux-x64": "e1698a3d5c6c0798fee4fd3b5cc816651f460c63d390a7a26ea4beb0b1884100"
+    },
+    "typescript": "6.0.3",
+    "lint": "ce-lint-1"
+  }
+}

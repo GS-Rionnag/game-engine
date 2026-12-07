@@ -9,6 +9,7 @@
     "packages/*": {
       "entry": ["test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"],
+      "ignore": ["test/fixtures/game-kit/**"],
       "ignoreDependencies": ["tsx"]
     },
     "packages/game-kit": {
