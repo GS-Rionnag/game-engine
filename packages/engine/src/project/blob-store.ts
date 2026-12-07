@@ -75,8 +75,8 @@ const errCode = (e: unknown): string | undefined =>
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** Run `fn`, retrying the transient Windows errors a bounded number of times. */
-async function retrying<T>(fn: () => Promise<T>): Promise<T> {
+/** Run `fn`, retrying the transient Windows errors (EBUSY/EPERM/EACCES) a bounded number of times. */
+export async function retrying<T>(fn: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
