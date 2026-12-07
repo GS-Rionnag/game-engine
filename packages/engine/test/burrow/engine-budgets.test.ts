@@ -107,7 +107,11 @@ function harness(opts: {
     records.push(...opts.resumeFrom);
     engine.resume(opts.resumeFrom);
   } else {
-    engine.start("a mystery at the old bridge", makeConfig({ critics: "off", ...opts.config }));
+    // The mystery path (C4 made studio the default; the D-wave deletes it).
+    engine.start(
+      "a mystery at the old bridge",
+      makeConfig({ critics: "off", studio: false, ...opts.config }),
+    );
   }
   return { engine, clock, director, events, records };
 }

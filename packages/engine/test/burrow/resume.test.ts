@@ -362,7 +362,10 @@ describe("engine.resume", () => {
       script: { "o-lore": { outcome: LORE, delayMs: 1000 } },
       memo,
     });
-    a.engine.start("a mystery at the old bridge", makeConfig({ critics: "off", pins: PINS }));
+    a.engine.start(
+      "a mystery at the old bridge",
+      makeConfig({ critics: "off", studio: false, pins: PINS }),
+    );
     await advance(a, 400);
     expect(fold(a.records).orders["o-lore"]?.state).toBe("running");
     const snapshot = [...a.records];

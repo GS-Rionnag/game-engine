@@ -260,6 +260,15 @@ describe("read-set staleness and order.rerun", () => {
     expect(events).toEqual([{ type: "order.rerun", orderId: "o-code", stalePaths: ["design.md"] }]);
   });
 
+  it("the stale run's memo key does not survive on the re-run order (B10)", () => {
+    const { wb } = run(
+      studio(),
+      complete([put("src/game/main.ts")], staleRead, { memoKey: "a".repeat(64) }),
+    );
+    expect(wb.orders["o-code"]?.state).toBe("admitted");
+    expect(wb.orders["o-code"]?.memoKey).toBeUndefined();
+  });
+
   it("a tree read goes stale when a file under it was created or deleted since", () => {
     const tree: ReadEntry[] = [{ kind: "tree", glob: "src/text/**", maxVersion: 5, count: 0 }];
     const { events } = run(studio(), complete([put("src/game/main.ts")], tree));

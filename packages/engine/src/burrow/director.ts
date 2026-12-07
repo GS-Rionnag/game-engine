@@ -73,7 +73,7 @@ import {
 } from "@ce/contracts";
 import { approvedBrief, buildRound, canPropose } from "./brief-gate";
 import { checkBudgets } from "./budgets";
-import { evaluateFinish, type GateKeys } from "./gates";
+import { evaluateFinish, type GateKeys, ledgerKeys } from "./gates";
 import { buildDirectorSummary } from "./ledger";
 import { isTerminal } from "./order-machine";
 import { reduce } from "./state";
@@ -174,6 +174,8 @@ export async function runDirectorTurn(
     sinceSeq: wb.turns.at(-1)?.seq ?? 0,
     worldSummary: deps.worldSummary,
     ...(deps.staticRules !== undefined ? { staticRules: deps.staticRules } : {}),
+    // Studio: records computed for other input keys show as stale in the ledger (§2.4, §8 B8 review).
+    ...(deps.keys !== undefined ? { keys: ledgerKeys(deps.keys) } : {}),
   });
   // The ledger never drops customer messages: the summary holds every one pending right now.
   const consumedCustomer = wb.pendingCustomer.length;

@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "coreLoop": "Run along the bridge, jump the gaps and touch the lantern before the fog rises.",
+  "controls": {
+    "actions": [
+      { "id": "left", "label": "Move left", "keys": ["ArrowLeft", "KeyA"] },
+      { "id": "right", "label": "Move right", "keys": ["ArrowRight", "KeyD"] },
+      { "id": "jump", "label": "Jump", "keys": ["Space"] }
+    ],
+    "pointer": false
+  },
+  "winCheck": {
+    "module": "src/game/checks.ts",
+    "export": "reachedLantern",
+    "summary": "The player touches the lantern."
+  },
+  "physics": "arcade",
+  "modules": [
+    {
+      "id": "game-core",
+      "owner": "coder",
+      "paths": ["src/game/**"],
+      "purpose": "Scene setup, player movement, the bridge level and the win check.",
+      "dependsOn": []
+    }
+  ],
+  "testerNotes": "Hold right and jump at each gap."
+}

@@ -57,6 +57,8 @@ export const CONFIG: BurrowConfig = {
   softCapUsd: 5,
   hardCapUsd: 10,
   wallClockMs: 30 * 60_000,
+  // The mystery path (C4 made studio the default; the D-wave deletes this runner with it).
+  studio: false,
   pins: PINS,
 };
 

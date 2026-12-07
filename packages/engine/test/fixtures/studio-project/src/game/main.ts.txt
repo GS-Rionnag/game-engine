@@ -1,0 +1,7 @@
+import { reachedLantern } from "./checks";
+
+export const TITLE = "Relight the lantern!";
+
+export function boot(): { title: string; won: typeof reachedLantern } {
+  return { title: TITLE, won: reachedLantern };
+}

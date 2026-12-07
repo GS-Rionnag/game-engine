@@ -51,9 +51,9 @@ export function memoKey(input: MemoKeyInput): string {
 
 /**
  * The `memoKey` an order's `order.complete` carries. Mystery keeps the first key an order got (absent when it already
- * has one). Studio always records the fresh key: a stale run's key survives on its re-run order (`state.ts` keeps it
- * through `order.rerun`), and must not mask the key the re-run was computed with. A noop keeps its key like any
- * other result.
+ * has one). Studio always records the fresh key (absent for a memo hit): `order.rerun` drops a stale run's key, and
+ * the re-run records the key it was computed with. A noop keeps its key like any other result (the engine adds it
+ * to every studio `order.complete`, noop or not).
  * @public
  */
 export function completionMemoKey(

@@ -269,10 +269,23 @@ describe("the studio fallback stops re-ordering a step without progress", () => 
   });
 });
 
-describe("only the customer continues past a budget pause (when an origin is given)", () => {
+describe("only the customer continues past a budget pause", () => {
   const paused = makeWb({ costUsd: 20, crew: { paused: { reason: "budget", waits: 1 } } });
 
-  it("engine origin is refused; host and an absent origin (until B10) continue", () => {
+  it("a studio build needs host origin (B10): engine and absent origins are refused", () => {
+    const studioPaused = makeWb({
+      config: makeConfig({ studio: true }),
+      costUsd: 20,
+      crew: { paused: { reason: "budget", waits: 1 } },
+    });
+    expect(() => reduce(studioPaused, { t: "crew.resume" })).toThrow(/only the customer/);
+    expect(() => reduce(studioPaused, { t: "crew.resume" }, { origin: "engine" })).toThrow(
+      /only the customer/,
+    );
+    expect(reduce(studioPaused, { t: "crew.resume" }, { origin: "host" }).wb.crew).toEqual({});
+  });
+
+  it("mystery: engine origin is refused; host and an absent origin (pre-B10 journals) continue", () => {
     expect(() => reduce(paused, { t: "crew.resume" }, { origin: "engine" })).toThrow(
       /only the customer/,
     );

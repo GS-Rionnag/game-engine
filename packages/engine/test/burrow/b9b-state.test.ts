@@ -52,7 +52,7 @@ describe("a continue lifts the paused limit in the workbench", () => {
   it.each([false, true])(
     "crew.resume from a budget pause stores the step from max(used, limit) (studio %s)",
     (studio) => {
-      const r = reduce(paused({}, studio), { t: "crew.resume" });
+      const r = reduce(paused({}, studio), { t: "crew.resume" }, { origin: "host" });
       expect(r.wb.limits).toEqual({ ...DEFAULTS, hardCapUsd: 21 });
       expect(budgetLimits(r.wb).hardCapUsd).toBe(21);
       expect(decideBudget(r.wb)).not.toHaveProperty("pause");
@@ -178,7 +178,7 @@ describe("budget.raise (host origin) goes through applyRaise into wb.limits", ()
   it("a raise lifts the pause's limit: the following resume adds no step", () => {
     const wb = studio({ costUsd: 12, crew: { paused: { reason: "budget", waits: 1 } } });
     const raised = reduce(wb, { t: "budget.raise", hardCapUsd: 50 }, { origin: "host" }).wb;
-    const resumed = reduce(raised, { t: "crew.resume" }).wb;
+    const resumed = reduce(raised, { t: "crew.resume" }, { origin: "host" }).wb;
     expect(resumed.limits).toEqual({ ...DEFAULTS, hardCapUsd: 50 });
   });
 });

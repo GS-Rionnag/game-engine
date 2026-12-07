@@ -49,6 +49,9 @@
  *   (`PathLeaseHeld` when one overlaps another order's glob, folded); the order keeps them as `writes`. `order.start`
  *   requires them held. Every terminal state releases them; a rerun, a retry and `input-required` keep them.
  * - **Roles without write roots** (director, archivist, inspector, tester, critic) complete with a report or a noop.
+ * - **Stall progress (WO12.B10).** In a studio build `appliedWrites` (the stall counter's progress mark) also counts a
+ *   customer's round answers and brief approval, and a completed report of a role without write roots (not a noop):
+ *   the rounds, the brief and the proof would otherwise look like three stalled Director turns.
  *
  * Question rounds and the brief (WO12.B2, Phase N §2.2–§2.3; the checks live in the pure `brief-gate.ts`):
  * - **Rounds.** `questions.ask` appends the round as built (the engine builds cards from its `CardContext`; replay
@@ -630,8 +633,10 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
     case "crew.resume": {
       const paused = d.wb.crew.paused;
       if (!paused) throw new IllegalAction(a.t, "the crew is not paused");
-      // Only the customer continues past a budget pause. B10 passes origin; until then an absent one is allowed.
-      if (paused.reason === "budget" && d.origin !== undefined && d.origin !== "host") {
+      // Only the customer continues past a budget pause: the engine journals the command with origin "host" (B10).
+      // A mystery journal from before B10 has no origin on it and still replays; a studio build needs "host".
+      const legacy = d.origin === undefined && !d.wb.config.studio;
+      if (paused.reason === "budget" && d.origin !== "host" && !legacy) {
         throw new IllegalAction(a.t, "not-host: only the customer continues past a budget pause");
       }
       // Resuming a budget pause is the player's "continue": the limit it is about goes up one step (WO12.B9b).
@@ -708,7 +713,8 @@ function rerun(d: Draft, o: OrderRecord, stalePaths: readonly string[]): void {
     );
     return;
   }
-  const { stale: _s, waitReason: _w, ...rest } = transition(o, "admitted");
+  // The stale run's memo key goes with it: the re-run records the key it is computed with (§8 B8 review).
+  const { stale: _s, waitReason: _w, memoKey: _m, ...rest } = transition(o, "admitted");
   putOrder(d, { ...rest, reruns: reruns + 1 });
   d.events.push({
     type: "order.rerun",
@@ -787,7 +793,10 @@ function studioComplete(d: Draft, a: Extract<BurrowAction, { t: "order.complete"
   }
   d.wb.files = r.files;
   d.wb.version = r.version;
-  if (r.changes.length > 0) d.wb.appliedWrites += 1;
+  // Progress for the stall counter: a file change, or the report of a role that makes none (a tester's verdict, an
+  // Inspector's ruling); a noop is neither (WO12.B10).
+  const reported = !makesFiles(paid) && a.report !== undefined && a.noop === undefined;
+  if (r.changes.length > 0 || reported) d.wb.appliedWrites += 1;
   end(d, paid, "completed", undefined, {
     readSet: [...reads],
     ...(a.report !== undefined ? { report: a.report } : {}),
@@ -1178,12 +1187,14 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     case "answers":
       if (!("round" in a)) return false;
       answerRound(d, a);
+      d.wb.appliedWrites += 1; // the customer moved: progress for the stall counter (WO12.B10)
       return true;
     case "brief.propose":
       proposeBrief(d, a);
       return true;
     case "brief.approve":
       approveBrief(d, a);
+      d.wb.appliedWrites += 1;
       return true;
     case "project.import":
       importProject(d, a);

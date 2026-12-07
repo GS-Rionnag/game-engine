@@ -29,6 +29,19 @@
  *   crew as before (so a rejection is never counted twice).
  * - **Dataset glow:** an Archivist completion whose patch appends lore `cards` emits one ephemeral
  *   `dataset.opened` per card id that is a dataset slug.
+ *
+ * Studio builds (`config.studio`, WO12.B10, Phase N §2.2/§2.6):
+ * - **Admission:** an order the scheduler's `checkWrites` refuses (`Schedule.refused`) fails once (`order.end failed`);
+ *   it is never admitted.
+ * - **Records:** a `done` run goes through `to-records.ts` inside the run's try: an `invalid` report (or a follow-up
+ *   record the reducer would refuse, e.g. a Designer's physics off the brief's engine) takes the error path —
+ *   `order.retry { kind: "schema" }` up to `MAX_REPORT_RETRIES`, then `order.end failed`; a `decline` is a declined
+ *   outcome. The `order.complete` carries the fresh memo key (`completionMemoKey`); its follow-ups (`design.set`,
+ *   `tester.report`) apply only when it completed the order (a stale read set re-runs it instead).
+ * - **After a commit:** `checks.afterOrder(wb, order, written paths)` — the test build, its bounces, the re-check of the
+ *   last passed route on a new clean build, every tester's `proof.result`, the Inspector's gate.
+ * - **Memo:** the key adds the CLI version; a hit counts only while its read set is fresh.
+ * - **Profile default:** every studio role uses tools and the MCP server.
  */
 import {
   type BotId,
@@ -36,19 +49,25 @@ import {
   type MakerBotType,
   type OrderId,
   type OrderState,
+  type ProjectPath,
 } from "@ce/contracts";
+import { REPORT_ROLES, type ReportRole } from "../stages/bots/role-schemas";
+import { toRecords } from "../stages/bots/to-records";
 import type { ChecksRunner } from "./checks-runner";
 import { CREW_CAPS, START_WINDOW_MS, WATCHDOG_IDLE_MS } from "./constants";
+import { staleReads } from "./files";
 import { mailFor } from "./mailbox";
-import { memoKey, type ResultMemo } from "./memo";
+import { completionMemoKey, memoKey, type ResultMemo } from "./memo";
 import { isTerminal } from "./order-machine";
 import type { PidLedger } from "./pid-ledger";
 import { initialQuota, onRateEvent, type QuotaState, tick } from "./quota";
 import type { ResourceProbe } from "./resources";
 import { classify, WatchdogError } from "./retry";
 import { type PrefixLeader, schedule } from "./scheduler";
+import { reduce } from "./state";
 import type {
   BotExecutor,
+  BotReport,
   BotRunOutcome,
   BurrowAction,
   Clock,
@@ -67,7 +86,7 @@ export interface LoopHost {
   resources: ResourceProbe;
   memo: ResultMemo;
   pidLedger: Pick<PidLedger, "record" | "remove">;
-  checks: Pick<ChecksRunner, "afterWrite">;
+  checks: Pick<ChecksRunner, "afterWrite"> & Partial<Pick<ChecksRunner, "afterOrder">>;
   /** The live workbench. */
   wb(): Workbench;
   /** The build is running and not ending. */
@@ -111,6 +130,12 @@ interface Run {
 const PASSING = new Set(["pass", "passed", "approve", "approved", "ok"]);
 const NO_MCP: ReadonlySet<OrderId> = new Set();
 const NO_PROFILE = { usesTools: false, usesMcp: false } as const;
+const STUDIO_PROFILE = { usesTools: true, usesMcp: true } as const;
+/**
+ * Studio: a report the engine can't record (it fails its schema, names an asset the run didn't write, or a follow-up
+ * record such as `design.set` would be refused) is retried this many times, then the order fails to the Director.
+ */
+export const MAX_REPORT_RETRIES = 1;
 const LIVE_STATES: readonly OrderState[] = ["queued", "admitted", "running"];
 
 const clip = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
@@ -121,6 +146,104 @@ const isAbort = (e: unknown): boolean =>
 
 const errorKind = (e: unknown): unknown =>
   typeof e === "object" && e !== null ? (e as { kind?: unknown }).kind : undefined;
+
+/** A studio run's report the engine can't record: the order retries (`MAX_REPORT_RETRIES`), then fails. */
+class InvalidReport extends Error {
+  constructor(readonly why: string) {
+    super(`the report could not be recorded: ${why}`);
+    this.name = "InvalidReport";
+  }
+}
+
+const isReportRole = (t: string): t is ReportRole =>
+  (REPORT_ROLES as readonly string[]).includes(t);
+
+type Done = Extract<BotRunOutcome, { kind: "done" }>;
+
+/**
+ * A studio run as the actions that record it (§2.6): a role with a studio report goes through `to-records.ts`
+ * (`invalid` throws `InvalidReport`, so the run's error path retries it; `decline` becomes a declined outcome);
+ * any other role (critics) completes with its writes, reads and report as given. The first action is always the
+ * `order.complete`; the follow-ups (`design.set`, `tester.report`) apply only when it completes the order.
+ */
+function studioRecords(
+  o: OrderRecord,
+  outcome: Done,
+): { kind: "records"; actions: BurrowAction[] } | { kind: "declined"; reason: string } {
+  if (!isReportRole(o.botType)) {
+    return {
+      kind: "records",
+      actions: [
+        {
+          t: "order.complete",
+          orderId: o.id,
+          ...(outcome.writes !== undefined ? { writes: outcome.writes } : {}),
+          ...(outcome.reads !== undefined ? { reads: outcome.reads } : {}),
+          ...(outcome.report !== undefined ? { report: outcome.report } : {}),
+          ...(outcome.noop !== undefined ? { noop: outcome.noop } : {}),
+          costUsd: outcome.costUsd,
+        },
+      ],
+    };
+  }
+  // A bare `noop` outcome (no report) is the report `{ noop }`.
+  const report =
+    outcome.report === undefined && outcome.noop !== undefined
+      ? { noop: outcome.noop }
+      : outcome.report;
+  const r = toRecords({
+    role: o.botType,
+    orderId: o.id,
+    report,
+    ...(outcome.writes !== undefined ? { writes: outcome.writes } : {}),
+    ...(outcome.reads !== undefined ? { reads: outcome.reads } : {}),
+    costUsd: outcome.costUsd,
+  });
+  if (r.kind === "invalid") throw new InvalidReport(r.reason);
+  return r;
+}
+
+/**
+ * Why a studio run's follow-up records would be refused once its `order.complete` applied (a Designer's `design.set`
+ * whose physics doesn't fit the approved brief, …), or null. Checked on a scratch reduce before anything is
+ * journaled, so a completion is never accepted with its records refused (§8 B5 review). A refused or rerun
+ * completion is left to the real commit.
+ */
+function followUpRefusal(wb: Workbench, actions: readonly BurrowAction[]): string | null {
+  const [head, ...rest] = actions;
+  if (head === undefined || rest.length === 0 || head.t !== "order.complete") return null;
+  let cur: Workbench;
+  try {
+    cur = reduce(wb, head).wb;
+  } catch {
+    return null;
+  }
+  if (cur.orders[head.orderId]?.state !== "completed") return null;
+  for (const a of rest) {
+    try {
+      cur = reduce(cur, a).wb;
+    } catch (e) {
+      return `${a.t}: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+  return null;
+}
+
+/** The paths a completion committed (puts and deletions). */
+const writtenPaths = (a: BurrowAction | undefined): ProjectPath[] =>
+  a?.t === "order.complete" ? (a.writes ?? []).map((w) => w.path) : [];
+
+/** The dataset slugs of an Archivist's studio report cards (deduped, in order). */
+function reportCardSlugs(report: BotReport | undefined): string[] {
+  const cards = report?.cards;
+  if (!Array.isArray(cards)) return [];
+  const out = new Set<string>();
+  for (const c of cards) {
+    const id = (c as { id?: unknown } | null)?.id;
+    if (DatasetSlug.safeParse(id).success) out.add(id as string);
+  }
+  return [...out];
+}
 
 /** The dataset slugs an Archivist's patch appends as lore cards (deduped, in order). */
 function cardSlugs(patch: Patch | undefined): string[] {
@@ -163,10 +286,14 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
 
   const cap = (wb: Workbench): number => CREW_CAPS[wb.config.crew].running;
 
-  /** The executor's profile of `type`, else the default rule (critics and Inspectors use tools). */
+  /**
+   * The executor's profile of `type`, else the default rule: in a studio build every role works on the project
+   * through tools and the MCP server (§2.6); in a mystery build critics and Inspectors use tools, nothing uses MCP.
+   */
   function profileOf(type: MakerBotType): { usesTools: boolean; usesMcp: boolean } {
     const p = host.executor.profile?.(type);
     if (p) return p;
+    if (host.wb().config.studio) return STUDIO_PROFILE;
     return type === "critic" || type === "inspector"
       ? { usesTools: true, usesMcp: false }
       : NO_PROFILE;
@@ -174,7 +301,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
 
   /** Live orders whose runs also start an MCP server (the scheduler's 750 MB term). */
   function mcpOrders(wb: Workbench): ReadonlySet<OrderId> {
-    if (!host.executor.profile) return NO_MCP;
+    if (!host.executor.profile && !wb.config.studio) return NO_MCP;
     const ids = new Set<OrderId>();
     for (const o of Object.values(wb.orders)) {
       if (LIVE_STATES.includes(o.state) && profileOf(o.botType).usesMcp) ids.add(o.id);
@@ -231,6 +358,16 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         ...(lastSpawnAt !== undefined ? { lastSpawnAt } : {}),
         mcpOrders: mcpOrders(wb),
       });
+      // Studio: an order `checkWrites` refuses can never be admitted; it fails once (then it is terminal).
+      for (const [id, reason] of Object.entries(s.refused ?? {})) {
+        if (host.wb().orders[id]?.state !== "queued") continue;
+        host.commit({
+          t: "order.end",
+          orderId: id,
+          to: "failed",
+          reason: `refused at admission: ${clip(reason, 300)}`,
+        });
+      }
       for (const id of s.admit) host.commit({ t: "order.admit", orderId: id });
       for (const [id, reason] of Object.entries(s.waits)) {
         const o = host.wb().orders[id];
@@ -271,7 +408,9 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
   async function execute(id: OrderId, run: Run): Promise<void> {
     const wb = host.wb();
     const o = wb.orders[id] as OrderRecord;
+    const studio = wb.config.studio === true;
     let outcome: BotRunOutcome | undefined;
+    let records: BurrowAction[] | undefined;
     let error: unknown;
     let key: string | undefined;
     let fresh = false;
@@ -286,9 +425,17 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         model: wb.config.pins.cliVersion,
         effort: o.botType,
         inputSlice: { spec: o.spec, slice, mail },
+        ...(studio
+          ? { cliVersion: wb.config.pins.cliVersions?.claude ?? wb.config.pins.cliVersion }
+          : {}),
       });
       const hit = await host.memo.get(key).catch(() => undefined);
-      if (hit?.kind === "done") {
+      // Studio: a remembered result counts only while everything it read is unchanged (else it would commit stale,
+      // re-run on the same hit and escalate); the files it wrote are checked by the memo itself (`hasBlob`).
+      const usable =
+        hit?.kind === "done" &&
+        (!studio || staleReads(host.wb().files ?? {}, hit.reads ?? []).length === 0);
+      if (hit?.kind === "done" && usable) {
         outcome = { ...hit, costUsd: 0 };
       } else {
         await host.flushed(); // write-ahead: `order.start` is on disk before the process exists
@@ -357,13 +504,28 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           },
         });
       }
+      // Studio: the report becomes records here, inside the try, so an unrecordable one takes the error path.
+      if (studio && outcome.kind === "done") {
+        const r = studioRecords(o, outcome);
+        if (r.kind === "declined") outcome = { kind: "declined", reason: r.reason };
+        else records = r.actions;
+      }
     } catch (e) {
+      outcome = undefined;
+      records = undefined;
       error = e;
     }
     run.watchdog?.stop();
     if (run.pid !== undefined) host.pidLedger.remove(run.pid).catch(noop);
     await host.serial(() =>
-      settle(id, run, outcome, run.hung ? new WatchdogError() : error, fresh ? key : undefined),
+      settle(
+        id,
+        run,
+        outcome,
+        records,
+        run.hung ? new WatchdogError() : error,
+        fresh ? key : undefined,
+      ),
     );
   }
 
@@ -371,13 +533,15 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     id: OrderId,
     run: Run,
     outcome: BotRunOutcome | undefined,
+    records: BurrowAction[] | undefined,
     error: unknown,
     putKey: string | undefined,
   ): Promise<void> {
     if (runs.get(id) === run) runs.delete(id);
     const o = host.wb().orders[id];
     if (!host.live() || !o || o.state !== "running") return; // ended meanwhile (canceled)
-    if (outcome) await onOutcome(o, run, outcome, putKey);
+    if (outcome?.kind === "done" && records) await onStudioDone(o, outcome, records, putKey);
+    else if (outcome) await onOutcome(o, run, outcome, putKey);
     else onError(o, error);
     host.kick();
     const drained = !Object.values(host.wb().orders).some((x) => LIVE_STATES.includes(x.state));
@@ -405,13 +569,14 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
       return;
     }
     const before = host.wb().version;
+    const memo = completionMemoKey(o, putKey, false);
     const ok = host.commit({
       t: "order.complete",
       orderId: o.id,
       ...(outcome.patch !== undefined ? { patch: outcome.patch } : {}),
       ...(outcome.noop !== undefined ? { noop: outcome.noop } : {}),
       costUsd: outcome.costUsd,
-      ...(o.memoKey === undefined && putKey !== undefined ? { memoKey: putKey } : {}),
+      ...(memo !== undefined ? { memoKey: memo } : {}),
     });
     const after = host.wb();
     if (!ok || after.orders[o.id]?.state !== "completed") return;
@@ -431,7 +596,62 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     }
   }
 
+  /**
+   * A studio run's records (§2.6): the `order.complete` (with the fresh memo key), then — only when it completed the
+   * order (a stale read set re-runs it instead) — its follow-ups, the memo, the Archivist's dataset glow and
+   * `checks.afterOrder` with the committed paths (builds, bounces, the tester's proof, the Inspector's gate). A
+   * follow-up the reducer would refuse makes the whole report unrecordable (retried like a schema failure).
+   */
+  async function onStudioDone(
+    o: OrderRecord,
+    outcome: Done,
+    records: BurrowAction[],
+    putKey: string | undefined,
+  ): Promise<void> {
+    const refusal = followUpRefusal(host.wb(), records);
+    if (refusal !== null) {
+      onError(o, new InvalidReport(refusal));
+      return;
+    }
+    const [head, ...rest] = records;
+    if (head?.t !== "order.complete") return;
+    const memo = completionMemoKey(o, putKey, true);
+    const ok = host.commit({ ...head, ...(memo !== undefined ? { memoKey: memo } : {}) });
+    if (!ok || host.wb().orders[o.id]?.state !== "completed") return;
+    for (const a of rest) if (!host.commit(a)) return;
+    if (putKey !== undefined) host.memo.put(putKey, outcome).catch(noop);
+    if (o.botType === "archivist") {
+      for (const slug of reportCardSlugs(head.report)) {
+        host.ephemeral({ type: "dataset.opened", botId: o.botId, slug });
+      }
+    }
+    if (!host.checks.afterOrder) return;
+    const actions = await host.checks.afterOrder(host.wb(), o.id, writtenPaths(head));
+    for (const a of actions) {
+      if (!host.live()) return;
+      host.commit(a);
+    }
+  }
+
+  /** A report that can't be recorded: one more run (`MAX_REPORT_RETRIES`), then the order fails to the Director. */
+  function onInvalid(o: OrderRecord, why: string): void {
+    if (Math.max(1, o.attempt) <= MAX_REPORT_RETRIES) {
+      host.commit({ t: "order.retry", orderId: o.id, kind: "schema", delayMs: 0 });
+      return;
+    }
+    host.commit({
+      t: "order.end",
+      orderId: o.id,
+      to: "failed",
+      reason: `The bot's report could not be recorded: ${clip(why, 300)}`,
+    });
+  }
+
   function onError(o: OrderRecord, error: unknown): void {
+    if (error instanceof InvalidReport) {
+      onInvalid(o, error.why);
+      return;
+    }
     if (isAbort(error)) {
       // Nobody but the engine aborts a run; a run whose order is still live was cut by a stop.
       host.commit({ t: "order.end", orderId: o.id, to: "canceled", reason: "the run was stopped" });

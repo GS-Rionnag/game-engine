@@ -34,7 +34,10 @@
  * - `afterOrder(wb, orderId, changed)` (the order's commit is already reduced into `wb`): a completed Inspector
  *   order → `gate.result` inspector at the inspector key (a noop is never a pass); when `changed` touches a project
  *   input (`src/ assets/ sounds/ game.json`) and the test build isn't at the project key → `buildCheck("test")` →
- *   `build.result`, and its error diagnostics bounce to each file's last writer (`bounceDiagnostics`).
+ *   `build.result`, and its error diagnostics bounce to each file's last writer (`bounceDiagnostics`); a clean new
+ *   build then re-checks the last passed route at once (`replayProof` → `proof.result { recheckOf }`). Every
+ *   completed tester order → `proof.result { testerOrder }` (`testerProof`; without it an unproven, not-passed
+ *   result at the dist key) (WO12.B10).
  * - `onFinishRefused` runs `studioMissingChecks` at fresh keys after every run: build; the re-check of the last
  *   passed route (`replayProof` → `proof.result { recheckOf }`) or, only after a failed re-check, a tester order;
  *   `fuzz`; `extractStrings` paired with the proof's captured text; `canon(strings, captured)` (canon requires the
@@ -90,6 +93,7 @@ import type {
   Clock,
   DatasetIndex,
   OrderRecord,
+  TesterReport,
   TestResult,
   Workbench,
 } from "./types";
@@ -449,6 +453,12 @@ export interface BuildChecks {
   fuzz?(): Promise<FuzzResult>;
   /** The entries of a proof replay's captured text, by its hash (absent when the store lost them). */
   capturedText?(hash: Sha256): Promise<readonly TextEntry[] | undefined>;
+  /**
+   * The proof of a completed tester order (WO12.B10; Phase Q implements it): the route the play server recorded for
+   * the order, replayed with its control run on the current test dist. Absent → every tester completion records an
+   * unproven result (no route, not eligible, not passed) at the dist key.
+   */
+  testerProof?(order: OrderRecord, report: TesterReport | undefined): Promise<ProofResult>;
 }
 
 /** The route of a passed proof, as a re-check replays it. @public */
@@ -849,6 +859,46 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     return [...out, ...bounceDiagnostics(after, result, now)];
   }
 
+  /** Every tester completion records a proof (§2.4): the injected one, else an unproven result at the dist. */
+  async function testerProofOf(
+    wb: Workbench,
+    o: OrderRecord,
+    keys: GateKeys,
+  ): Promise<BurrowAction[]> {
+    if (!build) return [];
+    const report = wb.testerReports?.[o.id];
+    if (build.testerProof) {
+      const result = await build.testerProof(o, report);
+      return [{ t: "proof.result", result: { ...result, testerOrder: o.id } }];
+    }
+    const key = keys.dist ?? wb.build?.test?.dist?.key;
+    if (key === undefined) return [];
+    const unproven: ProofResult = {
+      key,
+      testerOrder: o.id,
+      verdict: report?.verdict ?? "stuck",
+      eligible: false,
+      guards: { wonAtFrame0: false, inputEvents: 0, foreignActions: 0, engineSeed: false },
+      passed: false,
+    };
+    return [{ t: "proof.result", result: unproven }];
+  }
+
+  /**
+   * A new clean test build re-checks the last passed route at once (§2.4: before any new tester): replay + control on
+   * the new dist → `proof.result { recheckOf }`. Nothing when no route has passed, or the proof is already at the dist.
+   */
+  async function recheckAfterBuild(wb: Workbench): Promise<BurrowAction[]> {
+    const route = wb.passedProof?.route;
+    if (!build?.replayProof || !route || !wb.build?.test?.ok) return [];
+    const keys = await build.keys(wb);
+    const checks = studioMissingChecks(wb, keys);
+    const c = checks.find((x) => x.check === "proof" && x.via === "run");
+    if (c?.recheckOf === undefined) return [];
+    const result = await build.replayProof(route, c.recheckOf);
+    return [{ t: "proof.result", result: { ...result, recheckOf: c.recheckOf } }];
+  }
+
   async function afterOrder(
     wb: Workbench,
     orderId: OrderId,
@@ -861,8 +911,17 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     const keys = await build.keys(wb);
     const out: BurrowAction[] = [];
     if (o.botType === "inspector" && o.state === "completed") out.push(inspectorGate(wb, o, keys));
+    if (o.botType === "tester" && o.state === "completed") {
+      out.push(...(await testerProofOf(wb, o, keys)));
+    }
     const stale = keys.project === undefined || wb.build?.test?.key !== keys.project;
-    if (stale && changed.some(isProjectInput)) out.push(...(await runBuild(wb, now)));
+    if (stale && changed.some(isProjectInput)) {
+      const built = await runBuild(reduceAll(wb, out), now);
+      out.push(...built);
+      if (built.some((a) => a.t === "build.result")) {
+        out.push(...(await recheckAfterBuild(reduceAll(wb, out))));
+      }
+    }
     return out;
   }
 
