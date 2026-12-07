@@ -14,6 +14,15 @@
 //   FAKE_CLAUDE_EXIT_CODE      exit code (default 0)
 // The prompt read from stdin is echoed back as one text_delta stream_event.
 //
+// STUDIO BOT RUNS (fake CLI v2, Phase R F38): stdin starting with `[[bot:<type>]]` (or `[[bot:<type>:<variant>]]`) is a bot
+//   run. It is played by studio-bots/runtime.mjs: a real MCP client over HTTP (the `--mcp-config` file's URL and bearer
+//   token, W0's handshake), `system/init` with `mcp_servers` and the listed `mcp__ce__*` tools only, the role's scripted
+//   MCP calls (real code through `fs_write` etc.), then its structured report. Exits 64 when `--tools` is not `""`, when
+//   `--bare` is passed or when `--plugin-dir` is present. Scripts for all 11 roles ship in studio-bots/*.json
+//   (FAKE_CLAUDE_BOT_DIR points elsewhere); see runtime.mjs for the script format, the faults and the other FAKE_CLAUDE_BOT_*
+//   variables. Runs without the marker behave exactly as before (the legacy echo), unless FAKE_CLAUDE_STUDIO=1
+//   or FAKE_CLAUDE_BOT_DIR marks studio mode: then an unmarked stdin exits 64.
+//
 // `auth` commands (state is the marker file `.fake-signed-in` in CLAUDE_CONFIG_DIR; no dir = signed out):
 //   auth status --json         signed in: JSON + exit 0; signed out: JSON + exit 1
 //   auth login --claudeai|--console|--sso
@@ -255,6 +264,19 @@ const delta = (text) =>
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const prompt = Buffer.concat(chunks).toString("utf8");
+
+if (prompt.startsWith("[[bot:")) {
+  const { runBot } = await import("./studio-bots/runtime.mjs");
+  await runBot(prompt, process.argv.slice(2)); // never returns: it ends the process
+}
+
+// Studio mode (FAKE_CLAUDE_STUDIO=1 or FAKE_CLAUDE_BOT_DIR; a prompt file alone does not: the adapter always passes one):
+// every stdin starts with a marker, so one without it is a bug in the executor. It fails loudly instead of falling
+// through to the legacy echo below, which only the older adapter tests use.
+if (env.FAKE_CLAUDE_STUDIO === "1" || env.FAKE_CLAUDE_BOT_DIR !== undefined) {
+  process.stderr.write("fake-claude: studio mode, but stdin does not start with a [[bot:<type>]] marker\n");
+  await exitAfterFlush(64);
+}
 
 if (env.FAKE_CLAUDE_SPAWN_CHILD === "1") {
   // On Windows, detach so libuv's kill-on-close job object does not reap it for us (a real,

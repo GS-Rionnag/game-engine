@@ -67,3 +67,19 @@ describe("verifyPackaged (preMake)", () => {
     ).toThrow(/esbuild binary does not match its pin/);
   });
 });
+
+describe("the canvas flavour (F39)", () => {
+  it("pins an engine-free manifest that is not the real kit's", () => {
+    const canvas = FLAVORS.canvas.manifest();
+    const real = FLAVORS.real.manifest();
+    expect(canvas.files).toEqual([]);
+    const ce = Object.keys(canvas.ce);
+    expect(ce.some((k) => k.startsWith("templates/canvas/"))).toBe(true);
+    expect(ce.some((k) => k.startsWith("templates/shared/"))).toBe(true);
+    expect(ce).toContain("adapters/canvas.ts");
+    expect(ce.some((k) => /(phaser|pixi|three)/.test(k))).toBe(false);
+    expect(Object.keys(canvas.types).some((k) => /(phaser|pixi|three|planck)/.test(k))).toBe(false);
+    expect(canvas.toolchain).toEqual(real.toolchain);
+    expect(canvas).not.toEqual(real);
+  });
+});

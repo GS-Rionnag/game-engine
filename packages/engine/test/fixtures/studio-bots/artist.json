@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "tool": "fs_list", "arguments": { "under": "assets" } },
+    { "tool": "fs_write", "arguments": { "path": "assets/props/lantern.svg", "content": { "$file": "files/artist/lantern.svg.txt" } } }
+  ],
+  "output": {
+    "summary": "Drew the lantern as an SVG in code: assets/props/lantern.svg.",
+    "assets": [
+      { "path": "assets/props/lantern.svg", "kind": "image", "source": "code", "alt": "A brass lantern with a warm glow." }
+    ]
+  }
+}

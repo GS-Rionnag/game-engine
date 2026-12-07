@@ -1,0 +1,43 @@
+{
+  "steps": [
+    { "tool": "fs_list", "arguments": {} },
+    { "tool": "fs_write", "arguments": { "path": "design.md", "content": { "$file": "files/designer/design.md.txt" } } }
+  ],
+  "output": {
+    "summary": "Lantern Run: carry the bearer across the field before the fog catches up. One coder module owns src/game/**.",
+    "meta": {
+      "schema": 1,
+      "coreLoop": "Hold right to carry the lantern-bearer across the field and reach the lantern before the creeping fog edge passes you.",
+      "controls": {
+        "actions": [
+          { "id": "left", "label": "Move left", "keys": ["ArrowLeft", "KeyA"] },
+          { "id": "right", "label": "Move right", "keys": ["ArrowRight", "KeyD"] },
+          { "id": "up", "label": "Move up", "keys": ["ArrowUp", "KeyW"] },
+          { "id": "down", "label": "Move down", "keys": ["ArrowDown", "KeyS"] }
+        ],
+        "pointer": false
+      },
+      "winCheck": {
+        "module": "src/game/rules.ts",
+        "export": "won",
+        "summary": "The bearer reaches the lantern before the fog catches up."
+      },
+      "loseCheck": {
+        "module": "src/game/rules.ts",
+        "export": "lost",
+        "summary": "The fog passes the bearer."
+      },
+      "physics": "none",
+      "modules": [
+        {
+          "id": "game-core",
+          "owner": "coder",
+          "paths": ["src/game/**"],
+          "purpose": "The tunable numbers, the simulation (bearer, lantern, fog) and the win and lose rules.",
+          "dependsOn": []
+        }
+      ],
+      "testerNotes": "Hold Right for about 125 frames: the starter route wins before the fog arrives."
+    }
+  }
+}

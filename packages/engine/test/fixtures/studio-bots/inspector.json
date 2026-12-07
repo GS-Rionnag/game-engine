@@ -1,0 +1,9 @@
+{
+  "steps": [{ "tool": "strings_extract", "arguments": {} }],
+  "output": {
+    "summary": "The game's text makes no claim about the world, so there is nothing to contradict.",
+    "verdict": "pass",
+    "claims": [],
+    "rulings": []
+  }
+}

@@ -1,0 +1,9 @@
+// Every player-facing line of the game, in one place, so the Scribe and the Inspector can find and check them. Names
+// of world characters, places and things come from `ce.world` (src/ce/world-data.ts), never typed here.
+export const STRINGS = {
+  title: "Lantern Run",
+  hint: "Carry the lantern to the light before the fog arrives",
+  steps: "Steps",
+  reached: "The lantern is lit!",
+  lost: "The fog swallowed the light.",
+} as const;

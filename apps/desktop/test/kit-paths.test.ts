@@ -34,6 +34,20 @@ describe("resolveKitPaths", () => {
     );
   });
 
+  it("packaged with the canvas kit's pins: builds are disabled too (the canvas kit never ships)", () => {
+    expect(resolveKitPaths({ ...base, packaged: true, flavor: "canvas", env: overrides })).toBe(
+      null,
+    );
+  });
+
+  it("dev, canvas flavour: the engine-free canvas kit under build-assets/canvas", () => {
+    expect(resolveKitPaths({ ...base, packaged: false, flavor: "canvas", env: {} })).toEqual({
+      gamesDir: path.resolve("ud/games"),
+      kitDir: path.resolve("repo/apps/desktop/build-assets/canvas/game-kit"),
+      esbuildBinary: path.resolve("repo/node_modules/@esbuild/win32-x64/esbuild.exe"),
+    });
+  });
+
   it("dev: the flavour's repo kit and the root install's esbuild", () => {
     expect(resolveKitPaths({ ...base, packaged: false, flavor: "real", env: {} })).toEqual({
       gamesDir: path.resolve("ud/games"),

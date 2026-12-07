@@ -1,0 +1,10 @@
+// The numbers that shape Lantern Run. Everything is in world units (the field is 640 x 360) or units per tick.
+export const FIELD = { width: 640, height: 360 } as const;
+/** How far the bearer moves each tick while a direction is held. */
+export const SPEED = 4;
+/** The bearer's side, and the lantern's. */
+export const BOX = 24;
+export const GOAL = 40;
+/** Where the fog's edge starts (left of the field) and how far it creeps each tick. */
+export const FOG_START = -60;
+export const FOG_SPEED = 0.8;

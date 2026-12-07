@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "tool": "fs_read", "arguments": { "path": "src/text/strings.ts" } },
+    { "tool": "fs_write", "arguments": { "path": "src/text/strings.ts", "content": { "$file": "files/scribe/strings.ts.txt" } } }
+  ],
+  "output": { "summary": "Rewrote src/text/strings.ts for Lantern Run: the title, the hint, and the win and lose lines." }
+}

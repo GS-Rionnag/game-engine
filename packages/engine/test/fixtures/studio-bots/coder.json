@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "tool": "fs_read", "arguments": { "path": "design.md" } },
+    { "tool": "fs_list", "arguments": { "under": "src" } },
+    { "tool": "fs_read", "arguments": { "path": "src/game/sim.ts" } },
+    { "tool": "fs_read", "arguments": { "path": "src/game/rules.ts" } },
+    { "tool": "fs_write", "arguments": { "path": "src/game/level.ts", "content": { "$file": "files/coder/level.ts.txt" } } },
+    { "tool": "fs_write", "arguments": { "path": "src/game/sim.ts", "content": { "$file": "files/coder/sim.ts.txt" } } },
+    { "tool": "fs_write", "arguments": { "path": "src/game/rules.ts", "content": { "$file": "files/coder/rules.ts.txt" } } },
+    { "tool": "build_check", "arguments": {} }
+  ],
+  "output": {
+    "summary": "Wrote {{staged}}: the bearer, the lantern and a creeping fog edge; holding Right wins in about 125 frames."
+  }
+}

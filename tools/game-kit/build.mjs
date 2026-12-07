@@ -19,6 +19,13 @@
 // - `types/` + `ts-lib/`: the d.ts closure of a fixture importing EVERY allowlisted specifier plus `@ce/contracts`,
 //   computed by TypeScript's own resolution, with each package's package.json;
 // - `manifest.json`: sha256 per file, versions, toolchain. The build fails unless it equals the committed manifest.
+//
+// `--flavor canvas` (or CE_KIT_FLAVOR=canvas; Phase R F39) builds the CANVAS-ONLY kit: the real runtime, bridge,
+// templates/shared + templates/canvas and the canvas adapter, with no engine packages (no phaser, pixi, three, rapier,
+// planck). It needs no `kit:install`: it runs on the repo's own install (root esbuild and typescript, the same pinned
+// versions) and writes apps/desktop/build-assets/canvas/game-kit/. Its committed manifest is `canvasManifest` in
+// kit-pins.json (`--update` rewrites it). `npm run e2e` packages it so a studio spec can build a real game; Forge's
+// `preMake` refuses it, as it refuses the fixture kit.
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -26,21 +33,35 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { publishDir } from "./publish-dir.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..", "..");
 const KIT_PKG = join(REPO, "packages", "game-kit");
 const PINS_FILE = join(HERE, "kit-pins.json");
-const OUT = join(REPO, "apps", "desktop", "build-assets", "game-kit");
 const TEMPLATE_VERSION = "0.1.0";
-const req = createRequire(join(HERE, "package.json"));
+
+const flagValue = (name) => {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+};
+const FLAVOR = flagValue("--flavor") ?? process.env.CE_KIT_FLAVOR ?? "real";
+if (FLAVOR !== "real" && FLAVOR !== "canvas") {
+  console.error(`kit:build: unknown flavour ${FLAVOR} (real or canvas)`);
+  process.exit(1);
+}
+const CANVAS = FLAVOR === "canvas";
+const OUT = CANVAS
+  ? join(REPO, "apps", "desktop", "build-assets", "canvas", "game-kit")
+  : join(REPO, "apps", "desktop", "build-assets", "game-kit");
+/** The canvas flavour builds from the repo's install; the real one from tools/game-kit's own. */
+const req = createRequire(join(CANVAS ? REPO : HERE, "package.json"));
 
 const J = JSON.stringify;
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
@@ -80,7 +101,7 @@ function walk(dir, keep = () => true) {
 
 // ── pins ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-if (!existsSync(join(HERE, "node_modules", "esbuild"))) {
+if (!CANVAS && !existsSync(join(HERE, "node_modules", "esbuild"))) {
   fail("tools/game-kit has no install. Run: npm ci --prefix tools/game-kit --ignore-scripts");
 }
 const esbuild = req("esbuild");
@@ -136,7 +157,27 @@ function expectedPackages() {
   };
 }
 
+/** Canvas flavour: the repo's own esbuild and typescript are the pinned versions, and the binary is the pinned one. */
+function assertCanvasToolchain() {
+  const problems = [];
+  const target = `${process.platform}-${process.arch}`;
+  const installed = (name) => readJson(req.resolve(`${name}/package.json`)).version;
+  if (installed("esbuild") !== C.ESBUILD_VERSION)
+    problems.push(`root esbuild ${installed("esbuild")} != ${C.ESBUILD_VERSION}`);
+  if (installed("typescript") !== C.TYPESCRIPT_VERSION)
+    problems.push(`root typescript ${installed("typescript")} != ${C.TYPESCRIPT_VERSION}`);
+  const pinned = pins.manifest?.toolchain?.esbuildSha256?.[target];
+  const binDir = dirname(req.resolve(`@esbuild/${target}/package.json`));
+  const bin = join(binDir, process.platform === "win32" ? "esbuild.exe" : join("bin", "esbuild"));
+  if (!pinned) problems.push(`kit-pins.json pins no esbuild binary for ${target}`);
+  else if (!existsSync(bin) || sha256(readFileSync(bin)) !== pinned) {
+    problems.push(`esbuild binary for ${target} does not match its pinned sha256`);
+  }
+  if (problems.length > 0) fail(`pins do not hold:\n  ${problems.join("\n  ")}`);
+}
+
 function assertPins() {
+  if (CANVAS) return assertCanvasToolchain();
   const want = expectedPackages();
   const problems = [];
   const deps = readJson(join(HERE, "package.json")).dependencies ?? {};
@@ -268,7 +309,7 @@ function sources() {
   for (const f of walk(runtime, (p) => p.endsWith(".ts") && !p.includes("/"))) {
     if (!testOnly.has(f)) add(`${C.KIT_DIRS.ce}/${f}`, join(runtime, f));
   }
-  for (const dir of C.TEMPLATE_DIRS) {
+  for (const dir of CANVAS ? ["shared", "canvas"] : C.TEMPLATE_DIRS) {
     const root = join(KIT_PKG, "templates", dir);
     if (!existsSync(root)) fail(`templates/${dir} is missing`);
     for (const f of walk(root, (p) => p.endsWith(".ts")))
@@ -297,12 +338,17 @@ const TYPECHECK_OPTIONS = {
   allowImportingTsExtensions: true,
 };
 
+/** The install roots type packages come from: tools/game-kit's (real flavour only), then the repo's. */
+const NODE_MODULES = (CANVAS ? [] : [join(HERE, "node_modules")])
+  .concat(join(REPO, "node_modules"))
+  .filter((nm) => existsSync(nm));
+
 /** Where a resolved file lives in the kit (`types/<pkg>/…`, `ts-lib/…`), or null when it is not kit material. */
 function typeKey(real) {
   const p = posix(real);
   const libDir = posix(dirname(req.resolve("typescript/lib/lib.d.ts")));
   if (p.startsWith(`${libDir}/`)) return `${C.KIT_DIRS.tsLib}/${p.slice(libDir.length + 1)}`;
-  for (const nm of [join(HERE, "node_modules"), join(REPO, "node_modules")]) {
+  for (const nm of NODE_MODULES) {
     const root = `${posix(realpathSync(nm))}/`;
     if (p.startsWith(root)) return `${C.KIT_DIRS.types}/${p.slice(root.length)}`;
   }
@@ -327,8 +373,11 @@ function packageRoot(key) {
   }
 }
 
+/** The engine kit files this flavour builds: all of them, or none (the canvas flavour carries no engine package). */
+const kitSpecs = CANVAS ? [] : C.KIT_FILES;
+
 function typeClosure() {
-  const specifiers = [...new Set(C.KIT_FILES.flatMap((f) => f.specifiers))].sort();
+  const specifiers = [...new Set(kitSpecs.flatMap((f) => f.specifiers))].sort();
   const fixture = posix(join(HERE, "__kit-types-fixture__.ts"));
   const host = ts.createCompilerHost(TYPECHECK_OPTIONS);
   // A specifier that resolves to plain JS (Pixi's side-effect entries such as `pixi.js/unsafe-eval`) has no types:
@@ -378,9 +427,9 @@ function typeClosure() {
     const pkgDir =
       rel === "@ce/contracts"
         ? join(REPO, "packages", "contracts")
-        : [join(HERE, "node_modules"), join(REPO, "node_modules")]
-            .map((nm) => join(nm, ...rel.split("/")))
-            .find((d) => existsSync(join(d, "package.json")));
+        : NODE_MODULES.map((nm) => join(nm, ...rel.split("/"))).find((d) =>
+            existsSync(join(d, "package.json")),
+          );
     if (!pkgDir) fail(`no package.json for ${root}`);
     out.set(
       `${root}/package.json`,
@@ -394,7 +443,7 @@ function typeClosure() {
 
 const files = new Map(); // kit-relative path → bytes
 const kitFiles = [];
-for (const spec of C.KIT_FILES) {
+for (const spec of kitSpecs) {
   const bytes = await bundleKitFile(spec);
   files.set(spec.name, bytes);
   kitFiles.push({
@@ -450,12 +499,14 @@ function manifestDiff(a, b) {
   return out;
 }
 
-const diff = manifestDiff(manifest, pins.manifest);
+const pinKey = CANVAS ? "canvasManifest" : "manifest";
+const diff = manifestDiff(manifest, pins[pinKey]);
 if (diff.length > 0 && !update) {
   const shown = diff.slice(0, 40).join("\n  ");
+  const again = `node tools/game-kit/build.mjs${CANVAS ? " --flavor canvas" : ""} --update`;
   fail(
-    `the built kit differs from kit-pins.json (${diff.length} entries):\n  ${shown}${diff.length > 40 ? "\n  …" : ""}\n` +
-      "If the change is intended, run `npm run kit:build -- --update` and review the kit-pins.json diff.",
+    `the built kit differs from kit-pins.json's ${pinKey} (${diff.length} entries):\n  ${shown}${diff.length > 40 ? "\n  …" : ""}\n` +
+      `If the change is intended, run \`${again}\` and review the kit-pins.json diff.`,
   );
 }
 
@@ -467,17 +518,15 @@ for (const [k, b] of files) {
   writeFileSync(p, b);
 }
 writeFileSync(join(staging, C.KIT_DIRS.manifest), jsonText(manifest));
-rmSync(OUT, { recursive: true, force: true });
-mkdirSync(dirname(OUT), { recursive: true });
-renameSync(staging, OUT);
+publishDir(staging, OUT);
 
 if (update) {
-  writeFileSync(PINS_FILE, jsonText({ ...pins, manifest }));
+  writeFileSync(PINS_FILE, jsonText({ ...pins, [pinKey]: manifest }));
   console.log(`kit:build: kit-pins.json updated (${diff.length} entries changed)`);
 }
 const total = [...files.values()].reduce((n, b) => n + b.length, 0);
 console.log(
-  `kit:build: ${basename(OUT)} ok: ${kitFiles.length} engine files, ${ce.size} sources, ${types.size} type files, ` +
+  `kit:build (${FLAVOR}): ${basename(OUT)} ok: ${kitFiles.length} engine files, ${ce.size} sources, ${types.size} type files, ` +
     `${(total / 1048576).toFixed(1)} MiB → ${posix(relative(REPO, OUT))}`,
 );
 for (const f of kitFiles)

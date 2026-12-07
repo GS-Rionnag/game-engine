@@ -12,15 +12,16 @@ import { defineConfig } from "vite";
 // is never trusted. `CE_KIT_FLAVOR=fixture` (npm run e2e) bakes the synthetic fixture kit; `real` (or
 // unset) bakes tools/game-kit/kit-pins.json (the real kit, `npm run kit:build`). `npm run dev` with no
 // flavour and no built real kit falls back to the fixture, loudly; packaging never falls back (Forge's
-// prePackage verify fails instead).
+// prePackage verify fails instead). `CE_KIT_FLAVOR=canvas` (npm run e2e) bakes kit-pins.json's `canvasManifest`:
+// the engine-free Canvas kit from `node tools/game-kit/build.mjs --flavor canvas`.
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const realKitBuilt = existsSync(
   path.join(repo, "apps", "desktop", "build-assets", "game-kit", "manifest.json"),
 );
 
-function kitFlavor(mode: string): "real" | "fixture" {
+function kitFlavor(mode: string): "real" | "fixture" | "canvas" {
   const requested = process.env.CE_KIT_FLAVOR;
-  if (requested === "fixture") return "fixture";
+  if (requested === "fixture" || requested === "canvas") return requested;
   if (requested === undefined && mode === "development" && !realKitBuilt) {
     console.warn(
       "\n[game kit] The real game kit is not built, so this dev build uses the synthetic FIXTURE kit " +
@@ -32,13 +33,22 @@ function kitFlavor(mode: string): "real" | "fixture" {
   return "real";
 }
 
-function kitPins(flavor: "real" | "fixture"): unknown {
+function kitPins(flavor: "real" | "fixture" | "canvas"): unknown {
   if (flavor === "fixture") {
     const fixture = path.join(repo, "packages", "engine", "test", "fixtures", "game-kit");
     return JSON.parse(readFileSync(path.join(fixture, "manifest.json"), "utf8"));
   }
   const pins = path.join(repo, "tools", "game-kit", "kit-pins.json");
-  return JSON.parse(readFileSync(pins, "utf8")).manifest;
+  const all = JSON.parse(readFileSync(pins, "utf8")) as {
+    manifest: unknown;
+    canvasManifest?: unknown;
+  };
+  if (flavor === "canvas" && all.canvasManifest === undefined) {
+    throw new Error(
+      "kit-pins.json has no canvasManifest: run node tools/game-kit/build.mjs --flavor canvas --update",
+    );
+  }
+  return flavor === "canvas" ? all.canvasManifest : all.manifest;
 }
 
 export default defineConfig(({ mode }) => {

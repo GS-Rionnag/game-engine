@@ -14,6 +14,20 @@ describe("hostEnv", () => {
     expect(Object.keys(env).sort()).toEqual(["CE_WORLDS_DIR", "PATH"]);
   });
 
+  it("strips the fake CLI's studio-bot switches and the kit flavour when packaged", () => {
+    const env = hostEnv(
+      {
+        FAKE_CLAUDE_BOT_DIR: "/bots",
+        FAKE_CLAUDE_BOT_STATE: "/state",
+        FAKE_CLAUDE_BOT_FAULTS: "[]",
+        CE_KIT_FLAVOR: "canvas",
+        PATH: "/bin",
+      },
+      { packaged: true, worldsDir: "/w" },
+    );
+    expect(Object.keys(env).sort()).toEqual(["CE_WORLDS_DIR", "PATH"]);
+  });
+
   it("strips mixed-case names when packaged", () => {
     const env = hostEnv(
       {

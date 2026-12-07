@@ -1,0 +1,19 @@
+# Lantern Run
+
+One screen, one lantern. A small lantern-bearer starts on the left of a dark field and has to reach the lantern on the
+right before the creeping fog catches up. Moving is the whole game: stand still too long and the fog swallows you.
+
+## The loop
+
+1. Hold Right (or use the arrow keys) to carry the light across the field.
+2. The fog edge advances every frame, whether you move or not.
+3. Touch the lantern to win. If the fog passes you first, you lose.
+
+## Controls
+
+Arrow keys move the bearer. The starter route, "hold Right", wins in about 125 frames.
+
+## Modules
+
+- `game-core` (coder): `src/game/**` — the tunable numbers (`level.ts`), the simulation (`sim.ts`) and the win and lose
+  rules (`rules.ts`). The starter's view and HUD draw it unchanged.

@@ -6,7 +6,7 @@ import { type ElectronApplication, _electron as electron, expect, test } from "@
 
 /**
  * The packaged layout's build path (Phase W+T WT): the app.asar that `electron-forge package` produced (global-setup,
- * fixture kit), run by the repo's Electron so Playwright can drive it (the packaged executable's fuses refuse
+ * canvas kit), run by the repo's Electron so Playwright can drive it (the packaged executable's fuses refuse
  * debugger switches). Main, the engine host and the build worker all load from INSIDE the asar; the kit and the
  * esbuild binary come from the package's own resources/ (outside it). The host's kit self-test builds one game
  * through the worker and writes its report to the file `CE_KIT_SELFTEST` names.
@@ -98,7 +98,7 @@ test("the build worker loads from inside the packaged asar and builds with the s
   };
   console.log(`kit self-test: ${line}`);
   expect(report.error).toBeUndefined();
-  expect(report.flavor).toBe("fixture");
+  expect(report.flavor).toBe("canvas");
   expect(report.workerEntry.replaceAll("\\", "/")).toContain(
     "/app.asar/.vite/build/build-worker.cjs",
   );

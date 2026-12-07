@@ -6,13 +6,18 @@ import { VitePlugin } from "@electron-forge/plugin-vite";
 import type { ForgeConfig } from "@electron-forge/shared-types";
 
 /**
- * The game kit this package ships (Phase W+T §1.24): `CE_KIT_FLAVOR=fixture` (npm run e2e) ships the synthetic
- * fixture kit, anything else the real one (`npm run kit:build`). vite.main.config.ts bakes the same flavour's pins.
- * Forge runs from apps/desktop, so paths are relative to it.
+ * The game kit this package ships (Phase W+T §1.24): `CE_KIT_FLAVOR=canvas` (npm run e2e) ships the engine-free Canvas
+ * kit (`node tools/game-kit/build.mjs --flavor canvas`, Phase R F39), `fixture` the synthetic fixture kit, anything
+ * else the real one (`npm run kit:build`). vite.main.config.ts bakes the same flavour's pins. Forge runs from
+ * apps/desktop, so paths are relative to it. Both test kits land at `resources/game-kit`; neither may be made (preMake).
  */
-const kitFlavor = process.env.CE_KIT_FLAVOR === "fixture" ? "fixture" : "real";
+const kitFlavor =
+  process.env.CE_KIT_FLAVOR === "fixture" || process.env.CE_KIT_FLAVOR === "canvas"
+    ? process.env.CE_KIT_FLAVOR
+    : "real";
 const KIT_DIRS = {
   real: "build-assets/game-kit",
+  canvas: "build-assets/canvas/game-kit",
   fixture: "../../packages/engine/test/fixtures/game-kit",
 } as const;
 
@@ -45,11 +50,11 @@ const config: ForgeConfig = {
       );
     },
     // What ships must be the REAL pinned kit, checked on the package itself: `make --skip-package` (or
-    // `--from-package`) never ran prePackage, and a package made with CE_KIT_FLAVOR=fixture would carry the fixture.
+    // `--from-package`) never ran prePackage, and a package made with CE_KIT_FLAVOR=fixture or canvas would carry that kit.
     preMake: async (config) => {
-      if (kitFlavor === "fixture") {
+      if (kitFlavor !== "real") {
         throw new Error(
-          "make never ships the fixture kit: unset CE_KIT_FLAVOR and run npm run kit:build",
+          `make never ships the ${kitFlavor} kit: unset CE_KIT_FLAVOR and run npm run kit:build`,
         );
       }
       const name = config.packagerConfig.name ?? "Character Engine";

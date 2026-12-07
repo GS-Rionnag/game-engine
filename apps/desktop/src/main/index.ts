@@ -121,7 +121,9 @@ const kitPaths = resolveKitPaths({
   env: process.env,
 });
 if (kitPaths === null) {
-  console.error("Game builds are disabled: this package was built with the test fixture game kit.");
+  console.error(
+    `Game builds are disabled: this package was built with the ${__CE_KIT_FLAVOR__} test game kit.`,
+  );
 } else if (!app.isPackaged && __CE_KIT_FLAVOR__ === "fixture") {
   console.warn(
     "Using the synthetic FIXTURE game kit (stub engines): games build only as test fixtures. " +

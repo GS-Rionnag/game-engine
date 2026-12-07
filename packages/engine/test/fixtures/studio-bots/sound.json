@@ -1,0 +1,10 @@
+{
+  "steps": [
+    { "tool": "fs_read", "arguments": { "path": "src/audio/sfx.ts" } },
+    { "tool": "fs_write", "arguments": { "path": "src/audio/sfx.ts", "content": { "$file": "files/sound/sfx.ts.txt" } } }
+  ],
+  "output": {
+    "summary": "Retuned the goal chime in src/audio/sfx.ts as a warm two-note ZzFX sound.",
+    "assets": []
+  }
+}

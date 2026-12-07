@@ -1,0 +1,13 @@
+// Win and lose rules: pure predicates over a frozen copy of the sim. `game.json` names them (`winCheck`, `loseCheck`),
+// and the kit checks them after every tick; the proof must reach a win this way.
+import type { Sim } from "./sim";
+
+/** The bearer reached the lantern before the fog caught up. */
+export function won(s: Readonly<Sim>): boolean {
+  return s.reached && !s.lost;
+}
+
+/** The fog passed the bearer. */
+export function lost(s: Readonly<Sim>): boolean {
+  return s.lost;
+}

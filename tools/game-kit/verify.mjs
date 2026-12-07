@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // The packaging gate for the game kit (Phase W+T §1.24, WT): Forge's `prePackage` hook runs
 //
-//   node tools/game-kit/verify.mjs --flavor real|fixture [--target <platform>-<arch>] [--stage]
+//   node tools/game-kit/verify.mjs --flavor real|fixture|canvas [--target <platform>-<arch>] [--stage]
 //
 // and `preMake` runs `--packaged <resources dir>` (`verifyPackaged`): what will ship must be the REAL pinned kit.
 //
 // and packaging fails unless the kit the flavour ships matches the pins main will bake (`vite.main.config.ts`):
 // - real:    apps/desktop/build-assets/game-kit (`npm run kit:build`) against tools/game-kit/kit-pins.json; its
 //            manifest.json must equal the pinned manifest;
-// - fixture: packages/engine/test/fixtures/game-kit against its own committed manifest (`npm run e2e` only;
-//            Forge's `preMake` refuses it).
+// - fixture: packages/engine/test/fixtures/game-kit against its own committed manifest (Forge's `preMake` refuses it);
+// - canvas:  apps/desktop/build-assets/canvas/game-kit (`node tools/game-kit/build.mjs --flavor canvas`, no engine
+//            packages) against kit-pins.json's `canvasManifest` (`npm run e2e` only; `preMake` refuses it too).
 // Every kit file (engine files, the bridge, ce/adapters/templates sources, types, ts-lib) must exist and match its
 // sha256. With `--stage`, the target's esbuild binary (from the repo's install) is hashed against the manifest's
 // per-target pin and copied to apps/desktop/build-assets/esbuild-bin/, which Forge ships outside the asar.
@@ -27,6 +28,10 @@ export const FLAVORS = {
   real: {
     kitDir: join(DESKTOP, "build-assets", "game-kit"),
     manifest: () => JSON.parse(readFileSync(join(HERE, "kit-pins.json"), "utf8")).manifest,
+  },
+  canvas: {
+    kitDir: join(DESKTOP, "build-assets", "canvas", "game-kit"),
+    manifest: () => JSON.parse(readFileSync(join(HERE, "kit-pins.json"), "utf8")).canvasManifest,
   },
   fixture: {
     kitDir: join(REPO, "packages", "engine", "test", "fixtures", "game-kit"),
@@ -96,11 +101,14 @@ export function verifyKit({
   const f = FLAVORS[flavor];
   if (!f) throw new Error(`unknown kit flavour ${flavor}`);
   const manifest = f.manifest();
+  if (!manifest) throw new Error(`kit-pins.json holds no manifest for the ${flavor} kit`);
   const problems = kitProblems(f.kitDir, manifest);
-  if (flavor === "real" && problems.length === 0) {
+  if (flavor !== "fixture" && problems.length === 0) {
     const onDisk = JSON.parse(readFileSync(join(f.kitDir, "manifest.json"), "utf8"));
     if (JSON.stringify(stable(onDisk)) !== JSON.stringify(stable(manifest))) {
-      problems.push("manifest.json differs from kit-pins.json: run npm run kit:build");
+      problems.push(
+        `manifest.json differs from kit-pins.json: run ${flavor === "canvas" ? "node tools/game-kit/build.mjs --flavor canvas" : "npm run kit:build"}`,
+      );
     }
   }
   const pin = manifest.toolchain?.esbuildSha256?.[target];

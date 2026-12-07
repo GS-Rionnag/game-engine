@@ -1,0 +1,8 @@
+{
+  "output": {
+    "verdict": "won",
+    "reason": "Held Right from the first frame; the bearer reached the lantern before the fog arrived.",
+    "evidence": [{ "kind": "frame", "frame": 125 }],
+    "findings": []
+  }
+}

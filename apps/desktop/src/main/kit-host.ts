@@ -62,8 +62,26 @@ function selfTestView(templateVersion: string): BuildView {
   };
   const text: Record<string, string> = {
     "game.json": JSON.stringify(game),
-    "src/ce/world-data.ts":
-      "export const WORLD = { v: 1, entities: {}, relations: [] } as const;\n",
+    // The shape `renderWorldModule` generates (the real runtime imports its three types), with no entities.
+    "src/ce/world-data.ts": [
+      "export interface WorldEntity {",
+      "  readonly type: string;",
+      "  readonly name: string;",
+      "  readonly summary: string;",
+      "}",
+      "export interface WorldRelation {",
+      "  readonly from: string;",
+      "  readonly type: string;",
+      "  readonly to: string;",
+      "}",
+      "export interface WorldData {",
+      "  readonly v: 1;",
+      "  readonly entities: { readonly [slug: string]: WorldEntity };",
+      "  readonly relations: readonly WorldRelation[];",
+      "}",
+      "export const WORLD = { v: 1, entities: {}, relations: [] } as const satisfies WorldData;",
+      "",
+    ].join("\n"),
     "src/game/rules.ts":
       "export function won(sim: { x: number }): boolean {\n  return sim.x >= 10;\n}\n",
     "src/main.ts": [

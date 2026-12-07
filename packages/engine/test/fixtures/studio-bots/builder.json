@@ -1,0 +1,7 @@
+{
+  "steps": [{ "tool": "fs_list", "arguments": { "under": "src" } }],
+  "output": {
+    "noop": "The build is clean: there are no error files to fix.",
+    "summary": "Nothing to change: the test build is clean."
+  }
+}
