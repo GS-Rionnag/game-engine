@@ -47,16 +47,20 @@ describe("bot looks", () => {
     expect(snap).toEqual({
       director: ["Director", "#efe4cc", "bean", 1.25, 0.86, "note", 3],
       archivist: ["Archivist", "#2f8f88", "round", 1, 1, "card", 2],
-      planner: ["Planner", "#e2a93f", "squircle", 1, 0.96, "pencil", 0],
       scribe: ["Scribe", "#e0798a", "teardrop", 1, 0.92, "quill", 0],
       artist: ["Artist", "#8a64c8", "pear", 1, 0.98, "palette", 2],
-      tinker: ["Tinker", "#3d76c4", "box", 1, 1.12, "wrench", 1],
-      tuner: ["Tuner", "#e2733a", "dome", 1, 1.06, "dial", 2],
       inspector: ["Inspector", "#3e9a5c", "round", 1, 1, "magnifier", 0],
       critic: ["Critic", "#3b404e", "capsule", 1, 0.82, "clipboard", 0],
     });
     expect(unitPx("director", 56)).toBeCloseTo(1.25);
     expect(unitPx("scribe", 112)).toBeCloseTo(2);
+  });
+
+  it("has no look for the retired mystery roles: they fall back like any unknown role", () => {
+    for (const t of ["planner", "tinker", "tuner"] as const) {
+      expect(LOOKS[t]).toBeUndefined();
+      expect(lookOf(t).role).toBe(t.charAt(0).toUpperCase() + t.slice(1));
+    }
   });
 
   it("falls back to one neutral look for a type with no entry", () => {

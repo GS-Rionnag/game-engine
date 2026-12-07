@@ -11,16 +11,7 @@ import {
 import { type RefObject, useEffect, useState } from "react";
 import { useMotionReduced } from "../../theme/use-motion-reduced";
 
-export type BotTypeId =
-  | "director"
-  | "archivist"
-  | "planner"
-  | "scribe"
-  | "artist"
-  | "tinker"
-  | "tuner"
-  | "inspector"
-  | "critic";
+export type BotTypeId = "director" | "archivist" | "scribe" | "artist" | "inspector" | "critic";
 type Shape = "bean" | "round" | "squircle" | "teardrop" | "pear" | "box" | "dome" | "capsule";
 type Ink = "paper" | "wood" | "metal" | "ink" | "thread" | "glass" | "body" | "dark";
 /** One piece of a prop or accessory, in bot space. Styles decide how a piece is drawn (cut, inked, moulded). */
@@ -81,16 +72,6 @@ const PROPS = {
     origin: [0.2, 1],
     work: { rotate: [0, -6, 0], y: [0, -1.5, 0], duration: 1.4 },
   },
-  pencil: {
-    parts: [
-      { d: "M-2 -24 H3 V-6 L0.5 -1 L-2 -6Z", fill: "#2846a0", stroke: "ink", w: 1 },
-      { d: "M-2 -6 H3 L0.5 -1Z", fill: "wood" },
-      { d: "M-2 -24 H3 V-21 H-2Z", fill: "thread" },
-    ],
-    at: [27, 14],
-    origin: [0.5, 1],
-    work: { rotate: [-8, 10, -6, 12, -8], x: [0, 1.5, -1, 1, 0], duration: 0.9 },
-  },
   quill: {
     parts: [
       { d: "M0 0 C1 -9 7 -20 15 -27 C13 -17 7 -9 0 0Z", fill: "paper", stroke: "ink", w: 1 },
@@ -117,30 +98,6 @@ const PROPS = {
     at: [25, 14],
     origin: [0.2, 1],
     work: { rotate: [0, -5, 3, 0], y: [0, -2, 0, 0], duration: 0.8 },
-  },
-  wrench: {
-    parts: [
-      { d: "M-2 -12 H2 V3 H-2Z", fill: "metal", stroke: "ink", w: 1 },
-      {
-        d: "M-2 -12 L-5 -15 A6 6 0 0 1 -2 -23 L-2 -18 L2 -18 L2 -23 A6 6 0 0 1 5 -15 L2 -12Z",
-        fill: "metal",
-        stroke: "ink",
-        w: 1,
-      },
-    ],
-    at: [28, 14],
-    origin: [0.5, 0.95],
-    work: { rotate: [0, 35, 0, 35, 0], duration: 1 },
-  },
-  dial: {
-    parts: [
-      { d: "M4 -18 a9 9 0 1 0 0.1 0Z", fill: "metal", stroke: "ink", w: 1 },
-      { d: "M4 -14 a5 5 0 1 0 0.1 0Z", fill: "body", stroke: "ink", w: 0.8 },
-      { d: "M4 -9 V-15.5", stroke: "dark", w: 1.6 },
-    ],
-    at: [27, 8],
-    origin: [0.5, 0.5],
-    work: { rotate: [0, 70, 40, 120, 0], duration: 2.2 },
   },
   magnifier: {
     parts: [
@@ -203,20 +160,6 @@ export const BOT_TYPES: BotType[] = [
     wait: "memory",
   },
   {
-    id: "planner",
-    role: "Planner",
-    color: "#e2a93f",
-    shape: "squircle",
-    aspect: 0.96,
-    scale: 1,
-    look: "amber, rounded square, pencil",
-    prop: PROPS.pencil,
-    accessory: NONE,
-
-
-    wait: "quota",
-  },
-  {
     id: "scribe",
     role: "Scribe",
     color: "#e0798a",
@@ -246,37 +189,6 @@ export const BOT_TYPES: BotType[] = [
     name: "Vi Smudgely, Paint Slinger",
 
     wait: "quota",
-  },
-  {
-    id: "tinker",
-    role: "Tinker",
-    color: "#3d76c4",
-    shape: "box",
-    aspect: 1.12,
-    scale: 1,
-    look: "blue, boxy, wrench",
-    prop: PROPS.wrench,
-    accessory: [{ d: "M-4 -20 V-24 H4 V-20", fill: "metal", stroke: "ink", w: 1 }],
-    name: "Bolt McFiddle, Fixer",
-    work: "Bolting rooms 2–5 together. Door 3 still sticks.",
-    wait: "waiting on Wren",
-  },
-  {
-    id: "tuner",
-    role: "Tuner",
-    color: "#e2733a",
-    shape: "dome",
-    aspect: 1.06,
-    scale: 1,
-    look: "orange, dial",
-    prop: PROPS.dial,
-    accessory: [
-      { d: "M0 -20 L-3 -29", stroke: "dark", w: 1.4 },
-      { d: "M-3 -32 a2.6 2.6 0 1 0 0.1 0Z", fill: "thread" },
-    ],
-    name: "Knobs Ottoline, Tuner",
-    work: "Clues bunch up in room 2. Moving the spoon to room 4.",
-    wait: "waiting on critics",
   },
   {
     id: "inspector",

@@ -9,9 +9,6 @@ import { buildPhases, type PhaseOrder, type PhaseSummary } from "./phase-model";
 export interface PhaseRailProps {
   /** Every order of the build: the rail folds them into phases itself. */
   orders: readonly PhaseOrder[];
-  /** True for a studio build (Questions → Brief → … → Play-test), false for a mystery build. Left out, the rail goes
-   *  by the orders: see `railKindOf`. */
-  studio?: boolean;
   className?: string;
 }
 
@@ -157,12 +154,9 @@ function columnsFor(phases: readonly PhaseSummary[]): string {
   return phases.map((p) => `minmax(0, ${Math.max(p.label.length, 7)}fr)`).join(" ");
 }
 
-export function PhaseRail({ orders, studio, className = "" }: PhaseRailProps) {
+export function PhaseRail({ orders, className = "" }: PhaseRailProps) {
   const reduced = useMotionReduced();
-  const { phases, current } = useMemo(
-    () => buildPhases(orders, studio === undefined ? {} : { studio }),
-    [orders, studio],
-  );
+  const { phases, current } = useMemo(() => buildPhases(orders), [orders]);
   return (
     <ol
       aria-label="Build phases"

@@ -1,7 +1,7 @@
 /* <PeekPanel>: the per-bot side sheet of the Burrow (spec section 6, "Peek panel"; live content 4.7). Prop-driven:
    the parent (D6) feeds it from the order.* events. It shows one bot: the bot itself and its order state, the task
    note, the lore cards it used, its typed live output (provisional until the order completes, then reconciled),
-   a result / no-op / stale / failure notice, and, for the Tinker, the patch as a structured diff (for a studio build's
+   a result / no-op / stale / failure notice, and, for a studio build's
    file write, the file as a line diff, its text fetched through the injected `loadText`). Actions are Stop
    (inline confirm), Redo with note (inline textarea) and Ask (inline input; the Director gets it as a customer message
    tagged with this bot). Lay it over a positioned ancestor: the sheet docks to its right edge, at most 30 % wide, so
@@ -12,7 +12,7 @@
    Focus: it moves into the sheet when it opens; Esc (or the close button) hands it back to the element that was
    focused when the sheet opened, normally the bot that opened it. Esc first cancels an open inline form. It is a
    non-modal dialog: the board behind stays live, so there is no focus trap and no backdrop. */
-import type { BotType, OrderState, Slot } from "@ce/contracts";
+import type { BotType, OrderState } from "@ce/contracts";
 import { AnimatePresence, motion } from "motion/react";
 import {
   type KeyboardEvent,
@@ -34,8 +34,6 @@ import type { BotState } from "../bots/bot-look";
 import type { DrawerCard } from "../drawer/drawer-model";
 import { DrawerStyles, IndexCard } from "../drawer/IndexCard";
 import { FileDiffView, type LoadFileText, type PeekFileWrite } from "./FileDiff";
-import { PatchDiffView } from "./PatchDiff";
-import type { PatchDiff } from "./patch-diff";
 
 interface PeekBot {
   id: string;
@@ -50,7 +48,8 @@ interface PeekOrder {
   id: string;
   task: string;
   state: OrderState;
-  slot?: Slot;
+  /** Studio: the path globs the order may write (`src/**`). */
+  writes?: readonly string[];
   /** Queued only: why it waits (`quota`, `dependency`, …). */
   waitReason?: string;
   /** Completed with nothing to write: the bot's reason. */
@@ -74,9 +73,7 @@ export interface PeekPanelProps {
   output: readonly PeekOutputField[];
   /** The dataset cards the bot read, as the drawer builds them. */
   loreCards: readonly DrawerCard[];
-  /** The Tinker's patch. */
-  diff?: PatchDiff;
-  /** A studio build's file write to show as a line diff (the mystery path leaves it unset). Needs `loadText`. */
+  /** A studio build's file write to show as a line diff. Needs `loadText`. */
   file?: PeekFileWrite;
   /** Fetches a file's text at a hash (Phase U: `readProjectFile`). Without it `file` is not shown. */
   loadText?: LoadFileText;
@@ -129,12 +126,17 @@ const BOT_CHIP: Record<BotState, Chip> = {
 
 const WAIT_PHRASE: Record<string, string> = {
   dependency: "an earlier order has to finish first",
-  scope: "another bot is writing the same slot",
+  scope: "another bot is writing the same files",
   quota: "the model quota is full",
   memory: "memory is tight",
   renderer: "the renderer is busy",
   crew: "the crew is at its size cap",
 };
+/** The globs an order may write, as one short line: the first three, then a count. */
+const writesText = (writes: readonly string[]) =>
+  writes.length <= 3
+    ? writes.join(", ")
+    : `${writes.slice(0, 3).join(", ")} and ${writes.length - 3} more`;
 const waitPhrase = (reason: string | undefined) =>
   reason ? (WAIT_PHRASE[reason] ?? reason) : "the crew is busy";
 
@@ -231,12 +233,12 @@ function Notice({
 
 /** What happened to the order, in words. Several can stack (a stale, completed result). */
 function Notices({ order }: { order: PeekOrder }) {
-  const { state, noop, stale, reason, slot } = order;
+  const { state, noop, stale, reason, writes } = order;
   return (
     <>
       {state === "completed" && noop === undefined && (
         <Notice tone="ok" icon="ok" title="Done" testId="peek-result">
-          {slot ? `Result written to ${slot}.` : "Result recorded."}
+          {writes?.length ? `Result written to ${writesText(writes)}.` : "Result recorded."}
         </Notice>
       )}
       {state === "completed" && noop !== undefined && (
@@ -280,17 +282,16 @@ function PeekBody({
   order,
   output,
   loreCards,
-  diff,
   file,
   loadText,
-}: Pick<PeekPanelProps, "bot" | "order" | "output" | "loreCards" | "diff" | "file" | "loadText">) {
+}: Pick<PeekPanelProps, "bot" | "order" | "output" | "loreCards" | "file" | "loadText">) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const groups = groupOutput(output);
   const active = order === undefined || isActive(order.state);
   const streaming = groups.some((g) => g.provisional) || (order !== undefined && active);
   const total = groups.reduce((n, g) => n + g.text.length, 0);
   const { atBottom, scrollToLatest } = useSpringAutoScroll(scrollRef, {
-    deps: [groups.length, total, order?.state, diff?.rows.length, order?.stale, file?.hash],
+    deps: [groups.length, total, order?.state, order?.stale, file?.hash],
   });
 
   // A finished order opens at the top (task, lore, then what it wrote); a live one follows the stream.
@@ -346,13 +347,13 @@ function PeekBody({
               <p className="m-0 whitespace-pre-wrap break-words font-text text-[14.5px] leading-[1.45] [font-optical-sizing:auto]">
                 {order.task}
               </p>
-              {(order.slot || waiting) && (
+              {(order.writes?.length || waiting) && (
                 <p className="m-0 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-ui text-ui-sm opacity-80">
-                  {order.slot && (
+                  {order.writes?.length ? (
                     <span>
-                      Writes <strong className="font-semibold">{order.slot}</strong>
+                      Writes <strong className="font-semibold">{writesText(order.writes)}</strong>
                     </span>
-                  )}
+                  ) : null}
                   {waiting && (
                     <span className="inline-flex items-center gap-1" data-testid="peek-wait">
                       <ClockIcon />
@@ -422,7 +423,6 @@ function PeekBody({
         </section>
 
         {order && <Notices order={order} />}
-        {diff && <PatchDiffView diff={diff} />}
         {file && loadText && <FileDiffView file={file} loadText={loadText} onSettled={openAtTop} />}
       </div>
       <LatestPill visible={!atBottom && streaming} onClick={scrollToLatest} />
@@ -809,7 +809,6 @@ function PeekSheet(props: Omit<PeekPanelProps, "open">) {
         order={order}
         output={props.output}
         loreCards={props.loreCards}
-        diff={props.diff}
         file={props.file}
         loadText={props.loadText}
       />

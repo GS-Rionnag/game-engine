@@ -176,7 +176,7 @@ function TyingDemo() {
   );
 }
 
-/** `blueprint.patched`: the wash sweeps left to right (450 ms) and the numeral turns thread colour. */
+/** A quote gets tied to the page: the wash sweeps left to right (450 ms) and the numeral turns thread colour. */
 export const Tying: Story = {
   render: () => <TyingDemo />,
   play: async ({ canvasElement, canvas }) => {
