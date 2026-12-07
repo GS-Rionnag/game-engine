@@ -377,3 +377,9 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   55ddf7f), real game kit + desktop wiring (1b25411; kit:smoke 9/9 hidden; e2e 11/11). Dots crown merged (7897c66).
   Release checklist in AGENTS.md (kit:install → kit:build → kit:smoke → make). Phase U Dots/Burrow fix round running
   (owner asked for strict UI alignment; automated layout test being added). Next: Phase R design + split, Phase K skills.
+- 2026-12-07 — Phase R/Q wave 1–2 merged: S1 spike (80a9939), R1 executor (39eda25), R3 fake CLI v2 + canvas kit
+  (06063cb), RK2 + RK1 skills/prompts (0b82c57, e7daf9e), Q1 play server (22b7f72; smoke 43/43 hidden), R2 studio host
+  (4f7bf12). Running: Q2 (proof/fuzz/tester/critics) ∥ R5 (desktop studio flow) ∥ U7 (idle wander).
+  **Z must:** re-pin the REAL kit manifest (contracts sources changed → `kit:install` + `kit:build --update` in one
+  worktree, then delete its tools/game-kit/node_modules); raise the timeout of `studio-kit.test.ts` "verifies the real
+  vendored skills" (times out under load; passes alone in 1.2 s); harden `kill9.test.ts` under load.
