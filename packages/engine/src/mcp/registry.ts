@@ -10,6 +10,7 @@ import type { StudioRole } from "@ce/contracts";
 import { z } from "zod";
 import type { LookupCard } from "../burrow/director";
 import type { KitView } from "../kit";
+import type { PlaySession } from "../play";
 import type { FsPort, FsPortCode } from "../project/fs-port";
 import { MCP_HTTP_LIMITS } from "./http-server";
 import { TOOL_NAME_PATTERN, type ToolDef } from "./protocol";
@@ -17,8 +18,11 @@ import { TOOL_NAME_PATTERN, type ToolDef } from "./protocol";
 /** The server's name in the CLI's MCP config, so a permission is `mcp__ce__<tool>`. */
 export const MCP_SERVER_NAME = "ce";
 
-/** Server-side timeouts by tool kind (§1.4). Each aborts the handler's signal. */
-export const TOOL_TIMEOUTS = { fs: 10_000, strings: 60_000, build: 120_000 } as const;
+/**
+ * Server-side timeouts by tool kind (§1.4). Each aborts the handler's signal. `play` covers a `game_rewind` replay of a
+ * long route (each window call ≤ 5 s per 600 frames, Q1 C21).
+ */
+export const TOOL_TIMEOUTS = { fs: 10_000, strings: 60_000, build: 120_000, play: 90_000 } as const;
 
 /** How long a call may wait in its session's queue before it is answered `busy` (§1.4). */
 export const QUEUE_WAIT_MS = 30_000;
@@ -30,10 +34,26 @@ export type ToolErrorCode =
   | "timeout"
   | "budget"
   | "busy"
-  | "internal";
+  | "internal"
+  | PlayErrorCode;
 
-/** What a tool answers: text for the model, or a refusal it should read. */
-export type ToolOutput = { text: string } | { error: ToolErrorCode; message: string };
+/**
+ * Play tool refusals (Q1): `game-error` the game's test API refused the call (the message is the game's, capped);
+ * `crashed` the game window is gone (crash, hang or call timeout) and the run's play session is over; `bad-frame` a
+ * rewind past the current frame; `no-session` the run has no play session bound.
+ */
+type PlayErrorCode = "game-error" | "crashed" | "bad-frame" | "no-session";
+
+/** An MCP image content block: a base64 PNG (C25; S1 (6) proved it passes over HTTP). */
+interface ToolImage {
+  data: string;
+  mimeType: "image/png";
+}
+
+/** What a tool answers: text (and, for `game_look`, an image) for the model, or a refusal it should read. */
+export type ToolOutput =
+  | { text: string; images?: readonly ToolImage[] }
+  | { error: ToolErrorCode; message: string };
 
 /** What a tool runs against. `signal` aborts on the tool timeout, the client going away or the session closing. */
 export interface ToolCtx {
@@ -91,12 +111,23 @@ const FS_READ = ["fs_read", "fs_list", "fs_search"] as const;
 const FS_ALL = [...FS_READ, "fs_write", "fs_edit", "fs_delete"] as const;
 const KIT = ["kit_list", "kit_read"] as const;
 const WORLD = ["world_search", "world_get"] as const;
+/** The play tools (Q1 C25), over the run's bound `PlaySession`. */
+export const PLAY_TOOLS = [
+  "game_act",
+  "game_sequence",
+  "game_wait",
+  "game_rewind",
+  "game_reset",
+  "game_look",
+  "game_investigate",
+] as const;
 
 /**
  * Which tools each role's session lists (§1.6, R/Q plan A11). The designer's roots allow only `design.md`, so it has
  * no edit or delete. Every LLM role reads its skills through `kit_*`; the world tools go to the roles that use lore;
  * `build_check` also goes to scribe, artist and sound, since they write TS under `src/`. The archivist's list is its
- * LLM path (a free-text query; its code path has no session). Media tools arrive in P, the play tools in Q1.
+ * LLM path (a free-text query; its code path has no session). Media tools arrive in P. Testers and critics play through
+ * the `game_*` tools (Q1) over the play session their runner binds to the run.
  */
 export const ROLE_TOOLS: Readonly<Record<StudioRole, readonly string[]>> = {
   coder: [...FS_ALL, "build_check", ...KIT, ...WORLD],
@@ -108,8 +139,8 @@ export const ROLE_TOOLS: Readonly<Record<StudioRole, readonly string[]>> = {
   inspector: [...FS_READ, "strings_extract", ...KIT, ...WORLD],
   director: [],
   archivist: [...KIT, ...WORLD],
-  tester: [...KIT],
-  critic: [...KIT],
+  tester: [...PLAY_TOOLS, ...KIT],
+  critic: [...PLAY_TOOLS, ...KIT],
 };
 
 /** The world as the `world_*` tools read it: the Director's lookup, plus full lore cards when the host has them. */
@@ -125,6 +156,8 @@ export interface WorldLookup {
 export interface RunContext {
   kit?: KitView;
   world?: WorldLookup;
+  /** A tester's or critic's play session (Q1): the `game_*` tools drive it. */
+  play?: PlaySession;
 }
 
 /**

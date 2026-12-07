@@ -110,7 +110,17 @@ describe("registry", () => {
       ...world,
     ]);
     expect(ROLE_TOOLS.archivist).toEqual([...kit, ...world]);
-    for (const r of ["tester", "critic"] as const) expect(ROLE_TOOLS[r]).toEqual(kit);
+    // Q1: testers and critics play through the game_* tools.
+    const play = [
+      "game_act",
+      "game_sequence",
+      "game_wait",
+      "game_rewind",
+      "game_reset",
+      "game_look",
+      "game_investigate",
+    ];
+    for (const r of ["tester", "critic"] as const) expect(ROLE_TOOLS[r]).toEqual([...play, ...kit]);
     expect(ROLE_TOOLS.director).toEqual([]);
     expect(Object.keys(ROLE_TOOLS).sort()).toEqual([...STUDIO_ROLES].sort());
   });

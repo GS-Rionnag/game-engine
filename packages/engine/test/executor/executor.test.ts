@@ -86,7 +86,10 @@ describe("flags and session binding (A2, A5)", () => {
       expect(req.pluginDirs).toBeUndefined();
       expect(req.allowedTools).toEqual(
         ROLE_TOOLS[role]
-          .filter((t) => !t.startsWith("build_") && !t.startsWith("strings_"))
+          // The harness registers no build, strings or play tools (play: Q1; bound per run by Q2's runners).
+          .filter(
+            (t) => !t.startsWith("build_") && !t.startsWith("strings_") && !t.startsWith("game_"),
+          )
           .map(toolPermission),
       );
       expect(req.env).toMatchObject({ MCP_TIMEOUT: "10000", MCP_TOOL_TIMEOUT: "180000" });

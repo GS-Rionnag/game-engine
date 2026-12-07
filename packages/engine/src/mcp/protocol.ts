@@ -52,7 +52,40 @@ export const MAX_RESULT_TEXT_BYTES = 24 * 1024;
 const GENERIC_TOOL_FAILURE = "The tool failed.";
 
 export type ToolDef = { name: string; description: string; inputSchema: Record<string, unknown> };
-export type ToolCallOutcome = { text: string; isError?: boolean };
+/** An image content block (Q1 C25): base64 PNG data. Only successful results carry images. */
+type ToolCallImage = { data: string; mimeType: "image/png" };
+export type ToolCallOutcome = {
+  text: string;
+  isError?: boolean;
+  images?: readonly ToolCallImage[];
+};
+
+/** At most this many images per result, each at most this many base64 characters (a ≤ 640 px wide PNG fits). */
+const MAX_RESULT_IMAGES = 2;
+export const MAX_IMAGE_BASE64_CHARS = 2 * 1024 * 1024;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/** The images of an outcome when every one is well-formed; otherwise null (the whole result then fails). */
+function imageBlocks(images: unknown): { type: "image"; data: string; mimeType: string }[] | null {
+  if (images === undefined) return [];
+  if (!Array.isArray(images) || images.length > MAX_RESULT_IMAGES) return null;
+  const out: { type: "image"; data: string; mimeType: string }[] = [];
+  for (const im of images) {
+    if (
+      !isRecord(im) ||
+      im.mimeType !== "image/png" ||
+      typeof im.data !== "string" ||
+      im.data.length === 0 ||
+      im.data.length > MAX_IMAGE_BASE64_CHARS ||
+      im.data.length % 4 !== 0 ||
+      !BASE64.test(im.data)
+    ) {
+      return null;
+    }
+    out.push({ type: "image", data: im.data, mimeType: "image/png" });
+  }
+  return out;
+}
 
 /** Implemented by W3. Typed only here. `call` is reached only for a name that `list()` returned. */
 export interface ToolRegistry {
@@ -197,7 +230,8 @@ export function createMcpProtocol(opts: McpProtocolOptions): McpProtocol {
     if (!TOOL_NAME_PATTERN.test(name) || !listTools().some((t) => t.name === name)) {
       return { content: [{ type: "text", text: "unknown-tool: no such tool" }], isError: true };
     }
-    let outcome: ToolCallOutcome | null = null;
+    let outcome: { text: string; isError: boolean; images: ReturnType<typeof imageBlocks> } | null =
+      null;
     try {
       const got: unknown = await registry.call(name, rawArgs ?? {}, {
         signal: ctx.signal,
@@ -208,16 +242,21 @@ export function createMcpProtocol(opts: McpProtocolOptions): McpProtocol {
         typeof got.text === "string" &&
         (got.isError === undefined || typeof got.isError === "boolean")
       ) {
-        outcome = got as ToolCallOutcome;
+        const isError = got.isError === true;
+        // An error never carries images; a malformed image fails the whole result (below).
+        outcome = { text: got.text, isError, images: isError ? [] : imageBlocks(got.images) };
       }
     } catch {
       // Never surface the cause: it can hold paths, file content or a stack.
     }
-    if (outcome === null) {
+    if (outcome === null || outcome.images === null) {
       return { content: [{ type: "text", text: GENERIC_TOOL_FAILURE }], isError: true };
     }
-    const content = [{ type: "text", text: capText(outcome.text, maxResult) }];
-    return outcome.isError === true ? { content, isError: true } : { content };
+    const content: Record<string, unknown>[] = [
+      { type: "text", text: capText(outcome.text, maxResult) },
+      ...outcome.images,
+    ];
+    return outcome.isError ? { content, isError: true } : { content };
   };
 
   const discover: Handler = () => {

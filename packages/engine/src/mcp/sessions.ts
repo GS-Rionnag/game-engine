@@ -226,15 +226,19 @@ export function createMcpSessions(o: McpSessionsOptions): McpSessions {
       const result: ToolCallOutcome =
         "error" in out
           ? { text: `${out.error}: ${out.message}`, isError: true }
-          : { text: out.text };
+          : out.images !== undefined && out.images.length > 0
+            ? { text: out.text, images: out.images }
+            : { text: out.text };
       if ("error" in out && out.error === "stale") stale = true;
       const path = safePath(args);
+      let imageBytes = 0;
+      for (const im of result.images ?? []) imageBytes += im.data.length;
       log({
         sid: tag,
         method: "tools/call",
         tool,
         ...(path !== undefined ? { path } : {}),
-        bytes: encoder.encode(result.text).length,
+        bytes: encoder.encode(result.text).length + imageBytes,
         ms: Math.round(performance.now() - started),
         code: logCode ?? ("error" in out ? out.error : "ok"),
       });
