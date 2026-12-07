@@ -1,24 +1,8 @@
-/**
- * WO12.B6 — studio gates keyed by input hashes (Phase N §2.4, §8 B0/B4 reviews): every record passes only at its
- * current key, the last passed route is re-checked before a new tester is ordered, a random fuzz win is a fuzz
- * finding that blocks `finish`, canon needs captured text, and validate judges readiness at the keys.
- */
-import { readFileSync } from "node:fs";
-import {
-  Brief,
-  type BriefRecord,
-  BuildResult,
-  type DirectorTurn,
-  type FindingRecord,
-  type FuzzResult,
-  ProofResult,
-  type Sha256,
-} from "@ce/contracts";
+import { BuildResult, type DirectorTurn, type FindingRecord, ProofResult } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   type DatasetIndex,
   evaluateFinish,
-  evaluateStudioFinish,
   FUZZ_PERSONA,
   type GateKeys,
   ledgerKeys,
@@ -30,76 +14,28 @@ import {
 } from "../../src/burrow";
 import { studioOrderProblem } from "../../src/burrow/validate";
 import { makeBot, makeConfig, makeWb } from "./helpers";
-
-const fixture = (name: string): unknown =>
-  JSON.parse(readFileSync(new URL(`../../../contracts/fixtures/${name}`, import.meta.url), "utf8"));
-
-const k = (c: string): Sha256 => c.repeat(64);
-const P = k("1");
-const D = k("2");
-const C = k("3");
-const I = k("4");
-const KEYS: GateKeys = { project: P, dist: D, canon: C, inspector: I };
-
-const BRIEF = Brief.parse(fixture("brief.json"));
-const approved: BriefRecord = {
-  version: 1,
-  brief: BRIEF,
-  status: "approved",
-  by: "director",
-  at: "2026-12-06T00:00:00.000Z",
-};
-const BUILD = BuildResult.parse(fixture("build-result.json"));
-const TEST = { ...BUILD, key: P, dist: { key: D, bytes: 100 } };
-const PROOF = ProofResult.parse({ ...(fixture("proof-passed.json") as object), key: D });
-const CAPTURED = PROOF.capturedText?.hash as Sha256;
-const FAILED_RECHECK = ProofResult.parse({
-  ...PROOF,
-  key: k("5"),
-  testerOrder: undefined,
-  recheckOf: "r-1",
-  replay: { ...PROOF.replay, won: false },
-  passed: false,
-});
-const fuzzOf = (over: Partial<FuzzResult> = {}): FuzzResult => ({
-  key: D,
-  runs: 50,
-  frames: 600,
-  crashes: [],
-  stuck: [],
-  wins: [],
-  passed: true,
-  ...over,
-});
-
-/** A studio build where every gate holds at KEYS (critics off unless `critics` is given). */
-function green(over: Partial<Workbench> = {}): Workbench {
-  return makeWb({
-    config: makeConfig({ studio: true, critics: "off" }),
-    brief: { records: [approved], approved: 1, nextVersion: 2 },
-    build: { test: TEST },
-    proof: PROOF,
-    passedProof: PROOF,
-    fuzz: fuzzOf(),
-    strings: {
-      key: P,
-      extracted: { key: P, strings: [], truncated: false },
-      capturedHash: CAPTURED,
-    },
-    canon: { atVersion: 0, key: C, report: { errors: [], warnings: [] } },
-    gates: { inspector: { gate: "inspector", atVersion: 0, passed: true, key: I } },
-    ...over,
-  });
-}
+import {
+  approved,
+  C,
+  D,
+  FAILED_RECHECK,
+  fuzzOf,
+  green,
+  I,
+  KEYS,
+  k,
+  P,
+  PROOF,
+  TEST,
+} from "./studio-fixtures";
 
 const gatesOf = (wb: Workbench, keys: GateKeys = KEYS) => {
-  const v = evaluateStudioFinish(wb, keys);
+  const v = evaluateFinish(wb, keys);
   return v.ok ? [] : v.missing.map((m) => m.gate);
 };
 
-describe("evaluateStudioFinish: every record at its current key", () => {
-  it("passes when all gates hold, and evaluateFinish routes studio builds here", () => {
-    expect(evaluateStudioFinish(green(), KEYS)).toEqual({ ok: true });
+describe("evaluateFinish: every record at its current key", () => {
+  it("passes when all gates hold", () => {
     expect(evaluateFinish(green(), KEYS)).toEqual({ ok: true });
   });
 
@@ -117,11 +53,11 @@ describe("evaluateStudioFinish: every record at its current key", () => {
   });
 
   it("unrelated writes move no key: the workbench version is not read", () => {
-    expect(evaluateStudioFinish(green({ version: 99 }), KEYS)).toEqual({ ok: true });
+    expect(evaluateFinish(green({ version: 99 }), KEYS)).toEqual({ ok: true });
   });
 
   it("reports gates in order: brief → build → proof → fuzz → canon → inspector → critics", () => {
-    const wb = makeWb({ config: makeConfig({ studio: true, critics: "quick" }) });
+    const wb = makeWb({ config: makeConfig({ critics: "quick" }) });
     expect(gatesOf(wb)).toEqual([
       "brief",
       "build",
@@ -156,7 +92,7 @@ describe("evaluateStudioFinish: every record at its current key", () => {
   });
 
   it("critics: the panel must have played the current dist and no verified blocker be open", () => {
-    const on = { config: makeConfig({ studio: true, critics: "quick" as const }) };
+    const on = { config: makeConfig({ critics: "quick" as const }) };
     expect(gatesOf(green(on))).toEqual(["critics"]);
     const played = { gate: "critics" as const, atVersion: 0, passed: true, key: D };
     expect(gatesOf(green({ ...on, gates: { ...green().gates, critics: played } }))).toEqual([]);
@@ -164,6 +100,126 @@ describe("evaluateStudioFinish: every record at its current key", () => {
     expect(gatesOf(green({ ...on, gates: { ...green().gates, critics: old } }))).toEqual([
       "critics",
     ]);
+  });
+});
+
+describe("evaluateFinish: critics, canon and the Inspector (ported from the mystery gate tests)", () => {
+  const blocker = (over: Partial<FindingRecord> = {}): FindingRecord => ({
+    id: "f-1",
+    persona: "speedrunner",
+    status: "verified",
+    confirmations: 2,
+    severity: "blocker",
+    category: "difficulty",
+    claim: "Too easy.",
+    evidence: [{ kind: "step", stepId: "s-1" }],
+    fixHint: "Harder.",
+    quip: "Yawn.",
+    ...over,
+  });
+  /** The panel on (quick) and played at the current dist. */
+  const panelOn = (over: Partial<Workbench> = {}): Workbench => {
+    const base = green();
+    return green({
+      config: { ...base.config, critics: "quick" },
+      gates: { ...base.gates, critics: { gate: "critics", atVersion: 0, passed: true, key: D } },
+      ...over,
+    });
+  };
+  const missesOf = (wb: Workbench, gate: string): string[] => {
+    const v = evaluateFinish(wb, KEYS);
+    return v.ok ? [] : v.missing.filter((m) => m.gate === gate).map((m) => m.reason);
+  };
+
+  it("a lore blocker stays blocked even when waived", () => {
+    const wb = panelOn({
+      findings: [blocker({ category: "lore" })],
+      waivers: [{ findingId: "f-1", reason: "fine" }],
+    });
+    expect(missesOf(wb, "critics")).toEqual([expect.stringMatching(/about lore.*can't be waived/)]);
+  });
+
+  it("a waived non-lore blocker passes", () => {
+    const wb = panelOn({ findings: [blocker()], waivers: [{ findingId: "f-1", reason: "kids" }] });
+    expect(evaluateFinish(wb, KEYS)).toEqual({ ok: true });
+    expect(missesOf(panelOn({ findings: [blocker()] }), "critics")).toEqual([
+      expect.stringMatching(/f-1 \(difficulty\) is neither fixed nor waived/),
+    ]);
+  });
+
+  it("only verified blockers block: unverified findings and lesser severities don't", () => {
+    for (const f of [
+      blocker({ status: "candidate" }),
+      blocker({ status: "unconfirmed" }),
+      blocker({ severity: "major" }),
+      blocker({ severity: "minor" }),
+    ]) {
+      expect(evaluateFinish(panelOn({ findings: [f] }), KEYS)).toEqual({ ok: true });
+    }
+  });
+
+  it("a dropped (fixed) blocker no longer blocks", () => {
+    const fixed = blocker({ status: "dropped", droppedReason: "fixed at v3" });
+    expect(evaluateFinish(panelOn({ findings: [fixed] }), KEYS)).toEqual({ ok: true });
+  });
+
+  it("panel Off skips the critic gate: no play needed, blockers don't block it", () => {
+    const off = green({ findings: [blocker()] });
+    expect(off.config.critics).toBe("off");
+    expect(missesOf(off, "critics")).toEqual([]);
+    expect(evaluateFinish(off, KEYS)).toEqual({ ok: true });
+  });
+
+  const issue = (n: number, severity: "error" | "warning") => ({
+    issueId: `i-${n}`,
+    severity,
+    code: "unknown-slug",
+    message: `issue ${n}`,
+    path: "claims[0]",
+    slugs: [],
+  });
+  const canonWith = (errors: number, warnings: number): Workbench => {
+    const base = green();
+    const c = base.canon as NonNullable<Workbench["canon"]>;
+    return green({
+      canon: {
+        ...c,
+        report: {
+          errors: Array.from({ length: errors }, (_, i) => issue(i + 1, "error")),
+          warnings: Array.from({ length: warnings }, (_, i) => issue(i + 10, "warning")),
+        },
+      } as Workbench["canon"],
+    });
+  };
+
+  it("canon warnings alone don't block", () => {
+    expect(evaluateFinish(canonWith(0, 3), KEYS)).toEqual({ ok: true });
+  });
+
+  it("canon errors block and name their issue ids", () => {
+    expect(missesOf(canonWith(2, 1), "canon")).toEqual([
+      expect.stringMatching(/canon found 2 errors \(i-1, i-2\); canon errors can't be waived/),
+    ]);
+  });
+
+  it("a failing Inspector blocks, and a waiver doesn't stand in for it", () => {
+    const failed = { gate: "inspector" as const, atVersion: 0, passed: false, key: I };
+    const wb = green({
+      gates: { inspector: failed },
+      waivers: [{ findingId: "i-1", reason: "x" }],
+    });
+    expect(missesOf(wb, "inspector")).toEqual(["the Inspector did not pass the game's text"]);
+    expect(missesOf(green({ gates: {} }), "inspector")).toEqual([
+      "the Inspector has not ruled yet",
+    ]);
+  });
+
+  it("is deterministic and never mutates the workbench", () => {
+    const wb = panelOn({ findings: [blocker()] });
+    const before = structuredClone(wb);
+    expect(evaluateFinish(wb, KEYS)).toEqual(evaluateFinish(structuredClone(wb), KEYS));
+    expect(studioMissingChecks(wb, KEYS)).toEqual(studioMissingChecks(structuredClone(wb), KEYS));
+    expect(wb).toEqual(before);
   });
 });
 
@@ -198,12 +254,12 @@ describe("fuzz wins become a fuzz finding (reducer + gates)", () => {
 
   it("blocks finish even with the critic panel Off, until waived", () => {
     const { wb } = reduce(green({ fuzz: undefined }), { t: "fuzz.result", result: win });
-    expect(evaluateStudioFinish(wb, KEYS)).toMatchObject({
+    expect(evaluateFinish(wb, KEYS)).toMatchObject({
       ok: false,
       missing: [{ gate: "fuzz", reason: expect.stringContaining("f-1") }],
     });
     const waived = { ...wb, waivers: [{ findingId: "f-1", reason: "intended: any input wins" }] };
-    expect(evaluateStudioFinish(waived, KEYS)).toEqual({ ok: true });
+    expect(evaluateFinish(waived, KEYS)).toEqual({ ok: true });
   });
 
   it("one finding per win check: a second winning fuzz adds none; a fuzz without a win drops it as fixed", () => {
@@ -213,7 +269,7 @@ describe("fuzz wins become a fuzz finding (reducer + gates)", () => {
     const fixed = reduce(two, { t: "fuzz.result", result: fuzzOf() }).wb;
     expect(fixed.findings[0]).toMatchObject({ status: "dropped", droppedReason: /fixed/ });
     expect(openFuzzFindings(fixed)).toEqual([]);
-    expect(evaluateStudioFinish(fixed, KEYS)).toEqual({ ok: true });
+    expect(evaluateFinish(fixed, KEYS)).toEqual({ ok: true });
     // A later win opens a new finding with the next id.
     const again = reduce(fixed, { t: "fuzz.result", result: win }).wb;
     expect(again.findings.map((f) => [f.id, f.status])).toEqual([
@@ -222,7 +278,7 @@ describe("fuzz wins become a fuzz finding (reducer + gates)", () => {
     ]);
   });
 
-  it("a mystery build's critic gate is unchanged by the fuzz persona filter", () => {
+  it("a build with no approved brief and no keys never finishes", () => {
     expect(evaluateFinish(makeWb())).toMatchObject({ ok: false });
   });
 });
@@ -300,7 +356,7 @@ describe("studioMissingChecks: re-check before a tester, then down the gate orde
     expect(checks(green({ strings: otherText }))).toEqual(["strings/run"]);
     expect(checks(green({ canon: undefined }))).toEqual(["canon/run"]);
     expect(checks(green({ gates: {} }))).toEqual(["inspector/order"]);
-    const on = makeConfig({ studio: true, critics: "quick" });
+    const on = makeConfig({ critics: "quick" });
     expect(checks(green({ config: on }))).toEqual(["critics/order"]);
   });
 
@@ -319,9 +375,7 @@ describe("studioMissingChecks: re-check before a tester, then down the gate orde
     const failed = {
       inspector: { gate: "inspector" as const, atVersion: 0, passed: false, key: I },
     };
-    expect(
-      checks(green({ config: makeConfig({ studio: true, critics: "quick" }), gates: failed })),
-    ).toEqual([]);
+    expect(checks(green({ config: makeConfig({ critics: "quick" }), gates: failed }))).toEqual([]);
   });
 
   it("open critic blockers on an older dist re-check their personas", () => {
@@ -338,7 +392,7 @@ describe("studioMissingChecks: re-check before a tester, then down the gate orde
       quip: "",
     };
     const wb = green({
-      config: makeConfig({ studio: true, critics: "quick" }),
+      config: makeConfig({ critics: "quick" }),
       findings: [blocker],
       gates: {
         ...green().gates,

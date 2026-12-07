@@ -10,7 +10,7 @@
  * equals the live workbench.
  *
  * Director wakes (`wake.ts`, debounced): at start (no debounce), when the running set drains, on an
- * order failure, rejection, bounce or stale result, on customer messages and answers, on a refused
+ * order failure, rejection or bounce, on customer messages and answers, on a refused
  * finish, on mailbox flags, and after a turn that leaves nothing live (the stall counter then forces the
  * final turn). No turn starts while a question card is open: chat sent then is journaled (never taken as
  * the answer, never canceling anything) and reaches the Director with the answers. A turn is forced when
@@ -23,8 +23,7 @@
  * raise, any `crew.resume` the customer asks for, legacy answers — are journaled with `origin: "host"`, and the live
  * reduce gets the same origin as a replay of the record. No Director turn runs while a round is open or a brief waits
  * for approval (unless the customer wrote meanwhile). Turns get the project's input keys and the round cards'
- * context from `deps.studio`; the ledger shows records at other keys as stale. Without `config.studio` a build is a
- * studio build (C4); `studio: false` keeps the mystery path until the D-wave.
+ * context from `deps.studio`; the ledger shows records at other keys as stale.
  *
  * Endings: before `build.finish` / `build.fail` is journaled, live orders are canceled and their runs
  * aborted, so the ending's event is the last one. A finish emits `build.completed` with a `gameId` the
@@ -68,12 +67,10 @@ import { due, onTrigger, onTurnEnd, onTurnStart, WAKE_IDLE, type WakeState } fro
 import { emptyWorkbench } from "./workbench";
 
 /**
- * The engine-run checks: canon/case lock/tester after mystery writes, the studio checks after an order's commit
- * (`afterOrder`: builds, bounces, the tester's proof, re-checks, the Inspector's gate), and the checks a refused
- * finish needs. @public
+ * The engine-run checks: the checks after an order's commit (`afterOrder`: builds, bounces, the tester's proof,
+ * re-checks, the Inspector's gate), and the checks a refused finish needs. @public
  */
-export type GateChecks = Pick<ChecksRunner, "afterWrite" | "onFinishRefused"> &
-  Partial<Pick<ChecksRunner, "afterOrder">>;
+export type GateChecks = Pick<ChecksRunner, "afterOrder" | "onFinishRefused">;
 
 /**
  * What a studio build needs from the host besides the checks (Phase N 2.3, 2.4): the project's current input keys
@@ -142,9 +139,8 @@ export interface BurrowResult {
 
 export interface BurrowEngine {
   /**
-   * Starts a build; returns its id. `config.studio` defaults to true (a studio build; `false` is the mystery path
-   * until the D-wave deletes it). `opts.import` makes it a remix: the parent project, journaled (host origin) right
-   * after `build.start`; a refused import fails the build.
+   * Starts a build; returns its id. `opts.import` makes it a remix: the parent project, journaled (host origin)
+   * right after `build.start`; a refused import fails the build.
    */
   start(prompt: string, config: BurrowConfig, opts?: { import?: ProjectImport }): string;
   /**
@@ -181,19 +177,12 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
 /** The text every soft-cap notice to the Director starts with (a resumed build finds it again). */
 const SOFT_NOTICE_TAG = "Budget notice:";
 
-/**
- * The config a build starts with: a studio build unless `studio` is set (C4), and the CLI versions frozen
- * (`cliVersions.claude` falls back to the legacy `cliVersion`).
- */
+/** The config a build starts with: a copy, so the CLI versions it pins are frozen (B9). */
 function startConfig(config: BurrowConfig): BurrowConfig {
   const { pins } = config;
   return {
     ...config,
-    studio: config.studio ?? true,
-    pins: {
-      ...pins,
-      cliVersions: { ...pins.cliVersions, claude: pins.cliVersions?.claude ?? pins.cliVersion },
-    },
+    pins: { ...pins, promptHashes: { ...pins.promptHashes }, cliVersions: { ...pins.cliVersions } },
   };
 }
 
@@ -303,7 +292,6 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     switch (ev.type) {
       case "order.failed":
       case "order.rejected":
-      case "order.stale":
         trigger(ev.type);
         return;
       case "message.sent":
@@ -332,20 +320,18 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   }
 
   /**
-   * The customer has the next move: a legacy card or a studio round is open, or a brief proposal waits for approval
-   * (unless the customer wrote meanwhile: the Director may answer with a revision). No Director turn runs then, so
-   * waiting never burns turns or trips the stall counter.
+   * The customer has the next move: a question round is open, or a brief proposal waits for approval (unless the
+   * customer wrote meanwhile: the Director may answer with a revision). No Director turn runs then, so waiting never
+   * burns turns or trips the stall counter.
    */
   function awaitingCustomer(w: Workbench): boolean {
-    if (w.questionCards.open) return true;
-    if (!w.config.studio) return false;
     if ((w.questions?.rounds ?? []).some((r) => r.answers === undefined)) return true;
     return w.pendingCustomer.length === 0 && pendingRevisionBlocksMakers(w);
   }
 
-  /** Studio: the current input keys (none without a studio host, or for a mystery build). */
+  /** The current input keys (none without a studio host). */
   async function keysOf(w: Workbench): Promise<GateKeys | undefined> {
-    return w.config.studio && deps.studio ? deps.studio.keys(w) : undefined;
+    return deps.studio ? deps.studio.keys(w) : undefined;
   }
 
   function maybeDirector(): void {
@@ -358,7 +344,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     const forced = checkBudgets(w, now, startedAt).forceFinal;
     const ctl = new AbortController();
     directorCtl = ctl;
-    const cards = w.config.studio && deps.studio ? deps.studio.cards(w) : undefined;
+    const cards = deps.studio?.cards(w);
     keysOf(w)
       .then((keys) =>
         runDirectorTurn(
@@ -600,7 +586,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     message(text) {
       if (!live()) return;
       commit({ t: "customer.message", text });
-      if (!current().questionCards.open) trigger("customer");
+      trigger("customer");
     },
 
     answer(answers) {

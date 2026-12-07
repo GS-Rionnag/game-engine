@@ -14,8 +14,8 @@
  * turn that ends the build, lookups are accepted and answer nothing.
  *
  * Finish: gates are evaluated on the workbench as this turn leaves it (its cancels, retires and waivers
- * applied). Passing → `build.finish`. Refused → the finish is dropped from the turn and each missing gate
- * becomes a `{ path: "finish", reason }` rejection; the caller schedules `missingChecks`. On a forced
+ * applied), at `deps.keys` (§2.4). Passing → `build.finish`. Refused → the finish is dropped from the turn and each
+ * missing gate becomes a `{ path: "finish", reason }` rejection; the caller schedules `studioMissingChecks`. On a forced
  * turn a refused or absent finish → `build.fail` (never another loop). A turn that ends the build
  * creates no new bots, orders or question cards (they would never run); each is listed as a rejection.
  *
@@ -24,29 +24,11 @@
  * consumes none. When the turn is forced, or budgets say `forceFinal`, the fallback is a finish attempt
  * on the forced-final path instead. An abort (the `signal`) rejects the promise and produces nothing.
  *
- * Fallback playbook (`fallbackTurn`): the first step not done, top to bottom. A step whose missing slot
- * is already being written by a live order (queued, admitted, running, input-required) waits: the
- * fallback issues nothing that turn.
+ * Fallback playbook (`fallbackTurn`, WO12.B7b, Phase N §2.6): see its own table below. Orders go to the first live
+ * bot of the type (by id); with none, the turn spawns one (`<Type>`, or `<Type> 2`… when a live bot has that name)
+ * and predicts its id the way `validateTurn` assigns it.
  *
- * | # | step      | done when                                              | issues                                   |
- * |---|-----------|--------------------------------------------------------|------------------------------------------|
- * | 1 | lore      | the `lore` slot has ≥ 1 card                           | archivist → `lore`                       |
- * | 2 | plan      | `case` and `board` exist                               | planner → each missing one               |
- * | 3 | lock      | the case file is locked                                | nothing: the engine locks it; wait       |
- * | 4 | scribes   | every non-player cast member has `dialogue/<id>`       | one scribe order per missing member      |
- * | 5 | artist    | every `case.art[]` id has `art/<id>` (skipped when the  | artist → each missing `art/<id>`         |
- * |   |           | case file lists no art)                                |                                          |
- * | 6 | tinker    | `blueprint` exists                                     | tinker → `blueprint`                     |
- * | 7 | inspector | the Inspector has ruled (pass or fail) at `wb.version`  | inspector → `report`                     |
- * | 8 | finish    | —                                                      | `finish` (title/pitch from the blueprint, |
- * |   |           |                                                        | else the case file, else the request)    |
- *
- * Orders go to the first live bot of the type (by id); with none, the turn spawns one (`<Type>`, or
- * `<Type> 2`… when a live bot has that name) and predicts its id the way `validateTurn` assigns it. Order
- * ids are `fb<turn n>-<slot>` (slashes as dashes).
- *
- * Studio builds (`config.studio`, WO12.B7b, Phase N §2.3/§2.6): the fallback is `studioFallbackTurn` (its own table
- * below), validation and the finish gates run at `deps.keys` (§2.4), and a turn's studio parts become actions in this
+ * Validation runs at `deps.keys` (§2.4), and a turn's parts (WO12.B7b, Phase N §2.3) become actions in this
  * order: `director.turn`, `questions.ask` (the round built from `ask.studio` with `deps.cards`; without a card context,
  * or beside a brief proposed in the same turn, the ask is rejected), `brief.propose` (by `director`, or `engine` for
  * the fallback), then `bot.spawn`, `order.create` and lookups — so a brief is always proposed before any order.
@@ -67,7 +49,6 @@ import {
   REQUIRED_TOPICS,
   type RequiredTopic,
   ROUND_SIZE,
-  type Slot,
   type StudioAnswer,
   type StudioQuestion,
 } from "@ce/contracts";
@@ -202,7 +183,7 @@ export async function runDirectorTurn(
   const failed: BurrowAction = { t: "director.failed", reason };
   const forceFinal = forced || checkBudgets(wb, now, now).forceFinal;
   const turn = forceFinal
-    ? finishTurn(wb, "the Director failed on the forced final turn")
+    ? studioFinishTurn(wb, "the Director failed on the forced final turn")
     : fallbackTurn(wb, deps.keys);
   return [
     failed,
@@ -275,11 +256,10 @@ function settle(wb: Workbench, turn: DirectorTurn, o: SettleOpts): BurrowAction[
   const rejections: Rejection[] = [...v.rejections];
   const { finish, ...rest } = v.accepted;
   let accepted: DirectorTurn = rest;
-  // Studio: the round and the proposal this turn makes (validated; journaled after `director.turn`).
-  const studio = wb.config.studio === true;
-  const proposal = studio ? accepted.brief : undefined;
+  // The round and the proposal this turn makes (validated; journaled after `director.turn`).
+  const proposal = accepted.brief;
   let round: QuestionRound | undefined;
-  if (studio && accepted.ask?.studio) {
+  if (accepted.ask?.studio) {
     const why = proposal
       ? "ask once the customer has answered the brief proposed this turn"
       : !o.cards
@@ -350,16 +330,10 @@ function settle(wb: Workbench, turn: DirectorTurn, o: SettleOpts): BurrowAction[
 
 // ── Fallback ────────────────────────────────────────────────────────────────────────────────────
 
-const LIVE = (wb: Workbench, slot: Slot): boolean =>
-  Object.values(wb.orders).some((x) => x.slot === slot && !isTerminal(x.state));
-
 const BOT_NAMES: Partial<Record<MakerBotType, string>> = {
   archivist: "Archivist",
-  planner: "Planner",
   scribe: "Scribe",
   artist: "Artist",
-  tinker: "Tinker",
-  tuner: "Tuner",
   inspector: "Inspector",
   critic: "Critic",
 };
@@ -377,88 +351,11 @@ export function botNameOf(type: MakerBotType): string {
   );
 }
 
-const TASKS: Record<string, (wb: Workbench, slot: Slot) => string> = {
-  lore: (wb) =>
-    `Gather the lore cards this game needs from the dataset. The request: ${clip(wb.request.prompt, 600)}`,
-  case: (wb) =>
-    `Write the case file from the lore cards: the culprit, the motive, the cast and at least three clues. The request: ${clip(wb.request.prompt, 600)}`,
-  board: () =>
-    "Lay out the board for the case: the rooms, how they connect and where the clues sit.",
-  dialogue: (_wb, slot) =>
-    `Write the dialogue of ${slot.slice("dialogue/".length)}, true to the lore cards and the locked case file.`,
-  art: (_wb, slot) => `Paint ${slot.slice("art/".length)} for the game, in the house style.`,
-  blueprint: () =>
-    "Assemble the blueprint from the case file, the board, the dialogue and the art.",
-  report: () => "Inspect the lore of every content slot and rule on the canon warnings.",
-};
-
-const STYLE_NOTE = "Keep one consistent voice and style, true to the lore cards and the case file.";
-
-function castOf(wb: Workbench): { id: string; player: boolean }[] {
-  const cast = wb.slots.case?.value.cast;
-  if (!Array.isArray(cast)) return [];
-  return cast.flatMap((c) => {
-    const m = c as { id?: unknown; role?: unknown } | null;
-    return typeof m?.id === "string" ? [{ id: m.id, player: m.role === "player" }] : [];
-  });
-}
-
-/** The art ids the case file asks for (`art: [{ id } | "id"]`); empty when it lists none. */
-function artIds(wb: Workbench): string[] {
-  const art = wb.slots.case?.value.art;
-  if (!Array.isArray(art)) return [];
-  return art.flatMap((a) => {
-    const id = typeof a === "string" ? a : (a as { id?: unknown } | null)?.id;
-    return typeof id === "string" ? [id] : [];
-  });
-}
+const STYLE_NOTE =
+  "Keep one consistent voice and style, true to the lore cards and the approved brief.";
 
 const str = (v: unknown): string | undefined =>
   typeof v === "string" && v.trim() !== "" ? v : undefined;
-
-/**
- * A deterministic finish: title and pitch from the blueprint's meta, else the case file, else the request (a studio
- * build: from the approved brief).
- */
-function finishTurn(wb: Workbench, note: string): DirectorTurn {
-  if (wb.config.studio) return studioFinishTurn(wb, note);
-  const meta = wb.slots.blueprint?.value.meta as Record<string, unknown> | undefined;
-  const c = wb.slots.case?.value ?? {};
-  const title = str(meta?.title) ?? str(c.title) ?? str(wb.request.prompt) ?? "Untitled mystery";
-  const pitch =
-    str(meta?.logline) ?? str(c.pitch) ?? str(c.logline) ?? str(wb.request.prompt) ?? title;
-  return {
-    assessment: { satisfied: true, progressing: false, looping: false, note: clip(note, 400) },
-    finish: { title: clip(title, 80), pitch: clip(pitch, 400) },
-  };
-}
-
-/** The steps' missing slots, in playbook order; `wait` = blocked on the engine (the case lock). */
-function nextStep(
-  wb: Workbench,
-): { step: string; type: MakerBotType; slots: Slot[] } | "wait" | "finish" {
-  const has = (s: string) => wb.slots[s] !== undefined;
-  const cards = wb.slots.lore?.value.cards;
-  if (!Array.isArray(cards) || cards.length === 0)
-    return { step: "lore", type: "archivist", slots: ["lore"] };
-  const plan = (["case", "board"] as const).filter((s) => !has(s));
-  if (plan.length > 0) return { step: "plan", type: "planner", slots: plan };
-  if (!wb.slots.case?.locked) return "wait";
-  const talk = castOf(wb)
-    .filter((m) => !m.player)
-    .map((m): Slot => `dialogue/${m.id}`)
-    .filter((s) => !has(s));
-  if (talk.length > 0) return { step: "scribes", type: "scribe", slots: talk };
-  const art = artIds(wb)
-    .map((id): Slot => `art/${id}`)
-    .filter((s) => !has(s));
-  if (art.length > 0) return { step: "artist", type: "artist", slots: art };
-  if (!has("blueprint")) return { step: "tinker", type: "tinker", slots: ["blueprint"] };
-  if (wb.gates.inspector?.atVersion !== wb.version) {
-    return { step: "inspector", type: "inspector", slots: ["report"] };
-  }
-  return "finish";
-}
 
 /** The live bot of `type` the fallback uses, or the one it hires (with its predicted id). */
 function botFor(wb: Workbench, type: MakerBotType): { bot: BotRecord; hire?: { name: string } } {
@@ -488,53 +385,7 @@ function botFor(wb: Workbench, type: MakerBotType): { bot: BotRecord; hire?: { n
   return { bot, hire: { name } };
 }
 
-/**
- * The engine's stand-in for a failed Director turn: the next default-playbook step (see the table in
- * the module notes; a studio build: `studioFallbackTurn`, at `keys`). Pure and deterministic; validate it like any
- * turn.
- */
-export function fallbackTurn(wb: Workbench, keys?: GateKeys): DirectorTurn {
-  if (wb.config.studio) return studioFallbackTurn(wb, keys);
-  const n = wb.turns.length + 1;
-  const step = nextStep(wb);
-  const quiet = (note: string): DirectorTurn => ({
-    assessment: { satisfied: false, progressing: true, looping: false, note },
-  });
-  if (step === "wait")
-    return quiet("Director unavailable; waiting for the engine to lock the case file.");
-  if (step === "finish")
-    return finishTurn(wb, "Director unavailable; the playbook is done, attempting to finish.");
-
-  const todo = step.slots.filter((s) => !LIVE(wb, s));
-  if (todo.length === 0) {
-    return quiet(`Director unavailable; waiting for the ${step.step} step already in progress.`);
-  }
-  const { bot, hire } = botFor(wb, step.type);
-  // A turn holds at most 12 orders (the schema's cap); the rest follow on the next fallback turn.
-  const orders = todo.slice(0, 12).map((slot): OrderSpec => {
-    const kind = slot.includes("/") ? slot.slice(0, slot.indexOf("/")) : slot;
-    const task = TASKS[kind]?.(wb, slot) ?? `Write ${slot}.`;
-    return {
-      id: `fb${n}-${slot.replace("/", "-")}`.slice(0, 64),
-      to: bot.id,
-      task: clip(task, 1200),
-      slot,
-      ...(bot.lead ? { styleNote: STYLE_NOTE } : {}),
-    };
-  });
-  return {
-    assessment: {
-      satisfied: false,
-      progressing: true,
-      looping: false,
-      note: `Director unavailable; the engine took the next playbook step: ${step.step}.`,
-    },
-    ...(hire ? { spawn: [{ type: step.type, name: hire.name }] } : {}),
-    orders,
-  };
-}
-
-// ── Studio fallback (WO12.B7b, Phase N §2.6) ────────────────────────────────────────────────────
+// ── Fallback (WO12.B7b, Phase N §2.6) ────────────────────────────────────────────────────────────
 
 /** A free question per free topic (the fallback's own words; the Director writes better ones). */
 const FREE_TEXT: Readonly<Record<FreeTopic, string>> = {
@@ -808,7 +659,8 @@ function studioFinishTurn(wb: Workbench, note: string): DirectorTurn {
 }
 
 /**
- * The studio stand-in for a failed Director turn (§2.6): the first step not done, top to bottom.
+ * The engine's stand-in for a failed Director turn (§2.6): the first step not done, top to bottom. Pure and
+ * deterministic; validate it like any turn.
  *
  * | # | step     | when                                                        | issues                                   |
  * |---|----------|-------------------------------------------------------------|------------------------------------------|
@@ -830,7 +682,7 @@ function studioFinishTurn(wb: Workbench, note: string): DirectorTurn {
  * design; a module's orders with still no files; Builder orders in a row with the build still failing) and escalate:
  * a note and a `say` to the customer instead of another order.
  */
-function studioFallbackTurn(wb: Workbench, keys?: GateKeys): DirectorTurn {
+export function fallbackTurn(wb: Workbench, keys?: GateKeys): DirectorTurn {
   const n = wb.turns.length + 1;
   const quiet = (note: string): DirectorTurn => ({
     assessment: { satisfied: false, progressing: true, looping: false, note: clip(note, 400) },

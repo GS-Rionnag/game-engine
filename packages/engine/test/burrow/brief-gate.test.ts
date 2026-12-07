@@ -40,7 +40,7 @@ function record(version: number, status: BriefRecord["status"], brief = BRIEF): 
 }
 
 function wbWith(over: Partial<Workbench> = {}): Workbench {
-  return makeWb({ config: makeConfig({ studio: true }), questions: { rounds: ROUNDS }, ...over });
+  return makeWb({ config: makeConfig(), questions: { rounds: ROUNDS }, ...over });
 }
 
 const free = (id: string, topic: StudioQuestion["topic"] = "other"): StudioQuestion => ({
@@ -251,7 +251,7 @@ describe("canPropose", () => {
   it("a remix: the parent's approved brief answers every topic not re-asked", () => {
     const parent = record(7, "approved");
     const wb = makeWb({
-      config: makeConfig({ studio: true }),
+      config: makeConfig(),
       importedFrom: { worldId: "sample-world", gameId: "parent-game" },
       brief: { records: [parent], approved: 7, nextVersion: 8 },
     });

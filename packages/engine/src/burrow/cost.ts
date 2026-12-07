@@ -58,10 +58,10 @@ export function forecast(
   return { usd, orders, warn: over && !warned };
 }
 
-/** Spend of one role on one design module (WO12.B3b: replaces the slot as the attribution key). */
+/** Spend of one role on one design module (WO12.B3b: the attribution key). */
 export interface CostLine {
   role: MakerBotType;
-  /** The design module the orders built; absent for orders without one (designer, builder, critics, mystery). */
+  /** The design module the orders built; absent for orders without one (designer, builder, critics). */
   module?: ModuleId;
   orders: number;
   usd: number;
@@ -153,9 +153,8 @@ export function metrics(wb: Workbench, now: number): Metrics {
 /**
  * Plain-language notices for the Director summary, in fixed order:
  *  1. serial collapse: ≤ 1 order running while ≥ 2 independent orders exist. Independent = running,
- *     or queued/admitted with every dependency completed and a write slot nobody else holds or is
- *     also waiting for (studio: write globs `checkWrites` allows that overlap no held lease or earlier
- *     independent order). Skipped while the crew is paused, or when the crew can only run one at a time.
+ *     or queued/admitted with every dependency completed and write globs `checkWrites` allows that overlap no
+ *     held lease or earlier independent order. Skipped while the crew is paused, or when the crew can only run one at a time.
  *  2. spurious parallelism: ≥ 2 completed orders that changed nothing (`noop`) or rode on another
  *     order's result (`attachedTo`, the duplicate-work guard).
  *  3. coordination share over 35% of spend (once at least one order completed and $0.25 is spent).
@@ -167,7 +166,6 @@ export function notices(wb: Workbench): string[] {
   if (!wb.crew.paused && CREW_CAPS[wb.config.crew].running >= 2) {
     const running = orders.filter((o) => o.state === "running").length;
     if (running <= 1) {
-      const slots = new Set<string>();
       const taken: PathLease[] = [];
       let independent = running;
       for (const o of orders) {
@@ -177,21 +175,12 @@ export function notices(wb: Workbench): string[] {
           return dep === undefined || dep.state === "completed";
         });
         if (!ready) continue;
-        if (wb.config.studio) {
-          // Studio: independent = its write globs are allowed and overlap no held lease or earlier independent order.
-          const w = resolveOrderWrites(o, wb);
-          if (
-            !w.ok ||
-            !canAcquire({ held: [...(wb.leases.held ?? []), ...taken] }, o.id, w.globs)
-          ) {
-            continue;
-          }
-          for (const glob of w.globs) taken.push({ glob, order: o.id });
-        } else if (o.slot !== null) {
-          const holder = wb.leases.writers[o.slot];
-          if ((holder !== undefined && holder !== o.id) || slots.has(o.slot)) continue;
-          slots.add(o.slot);
+        // Independent = its write globs are allowed and overlap no held lease or earlier independent order.
+        const w = resolveOrderWrites(o, wb);
+        if (!w.ok || !canAcquire({ held: [...(wb.leases.held ?? []), ...taken] }, o.id, w.globs)) {
+          continue;
         }
+        for (const glob of w.globs) taken.push({ glob, order: o.id });
         independent++;
       }
       if (independent >= 2) {

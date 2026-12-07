@@ -1,56 +1,33 @@
-import type { DirectorTurn, FindingRecord, MakerBotType, OrderSpec } from "@ce/contracts";
+/**
+ * Director-turn validation: the item checks every build shares (orders, crew, cancel, mute, ask, waive). The studio
+ * rules (brief gate, writes, readiness) are in validate-studio.test.ts. Before the first brief approval only Archivist
+ * orders pass the gate, so the order checks here use archivists.
+ */
+import type { BotType, DirectorTurn, FindingRecord, OrderSpec } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   type BotRecord,
   type DatasetIndex,
-  isKnownRole,
   MAX_ORDERS,
-  NEEDS,
-  PRECONDITIONS,
-  preconditionOf,
-  READ_SLOTS,
-  type SlotEntry,
-  UnknownRoleError,
   validateTurn,
   type Workbench,
-  WRITE_SLOTS,
 } from "../../src/burrow";
 import { makeBot, makeConfig, makeOrder, makeWb } from "./helpers";
 
 const NOW = 1_000;
 
-const entry = (value: Record<string, unknown> = {}, locked?: boolean): SlotEntry => ({
-  value,
-  version: 1,
-  fieldVersions: {},
-  by: "engine",
-  ...(locked === undefined ? {} : { locked }),
-});
-
-const CAST = [{ id: "cat", role: "player" }, { id: "moth-warden" }, { id: "owl" }];
-
-/** Every content slot filled; the case is locked. */
-const fullSlots = (): Record<string, SlotEntry> => ({
-  lore: entry({ cards: [{ id: "moth-warden" }] }),
-  case: entry({ cast: CAST }, true),
-  board: entry({ rooms: [] }),
-  "dialogue/moth-warden": entry({ lines: [] }),
-  "dialogue/owl": entry({ lines: [] }),
-  blueprint: entry({ ok: true }),
-});
-
 const TYPES = [
   "archivist",
-  "planner",
-  "scribe",
+  "designer",
+  "coder",
   "artist",
-  "tinker",
-  "tuner",
-  "inspector",
+  "sound",
+  "scribe",
+  "tester",
   "critic",
 ] as const;
 
-/** One live bot of each maker type, id `<type>-1`. */
+/** One live bot of each of eight studio roles, id `<type>-1`. */
 const crew = (extra: BotRecord[] = []): Record<string, BotRecord> =>
   Object.fromEntries(
     [...TYPES.map((type) => makeBot({ type, name: `The ${type}` })), ...extra].map((b) => [
@@ -60,7 +37,7 @@ const crew = (extra: BotRecord[] = []): Record<string, BotRecord> =>
   );
 
 const wbWith = (over: Partial<Workbench> = {}): Workbench =>
-  makeWb({ slots: fullSlots(), bots: crew(), ...over });
+  makeWb({ config: makeConfig(), bots: crew(), ...over });
 
 const idx: DatasetIndex = {
   bySlug: new Map<string, unknown>([
@@ -97,70 +74,13 @@ const finding = (id: string, category: FindingRecord["category"]): FindingRecord
 
 const paths = (r: { rejections: { path: string }[] }) => r.rejections.map((x) => x.path);
 
-// ── PRECONDITIONS ──────────────────────────────────────────────────────────────────────────────
-
-describe("PRECONDITIONS", () => {
-  const s = order("o-1", "x-1");
-
-  it("archivist: none", () => {
-    expect(preconditionOf("archivist")(s, makeWb(), "lore")).toBeNull();
-  });
-
-  it("planner: a lore slot with at least one card", () => {
-    expect(preconditionOf("planner")(s, makeWb(), "case")).toMatch(/lore/);
-    expect(
-      preconditionOf("planner")(s, makeWb({ slots: { lore: entry({ cards: [] }) } }), "case"),
-    ).toMatch(/lore/);
-    expect(preconditionOf("planner")(s, wbWith(), "case")).toBeNull();
-  });
-
-  it("scribe: a locked case whose cast has the slug", () => {
-    expect(preconditionOf("scribe")(s, makeWb(), "dialogue/owl")).toMatch(/case/);
-    const unlocked = makeWb({ slots: { case: entry({ cast: CAST }) } });
-    expect(preconditionOf("scribe")(s, unlocked, "dialogue/owl")).toMatch(/locked/);
-    expect(preconditionOf("scribe")(s, wbWith(), "dialogue/stranger")).toMatch(/cast/);
-    expect(preconditionOf("scribe")(s, wbWith(), "dialogue/owl")).toBeNull();
-  });
-
-  it("artist: a case", () => {
-    expect(preconditionOf("artist")(s, makeWb(), "art/owl")).toMatch(/case/);
-    expect(preconditionOf("artist")(s, wbWith(), "art/owl")).toBeNull();
-  });
-
-  it("tinker: case, board and dialogue for every non-player cast member", () => {
-    expect(preconditionOf("tinker")(s, makeWb(), "blueprint")).toMatch(/case/);
-    const noBoard = fullSlots();
-    delete noBoard.board;
-    expect(preconditionOf("tinker")(s, makeWb({ slots: noBoard }), "blueprint")).toMatch(/board/);
-    const noOwl = fullSlots();
-    delete noOwl["dialogue/owl"];
-    expect(preconditionOf("tinker")(s, makeWb({ slots: noOwl }), "blueprint")).toMatch(
-      /dialogue\/owl/,
-    );
-    // The player character (cat) needs no dialogue.
-    expect(preconditionOf("tinker")(s, wbWith(), "blueprint")).toBeNull();
-  });
-
-  it("tuner: a blueprint", () => {
-    expect(preconditionOf("tuner")(s, makeWb(), "tuning")).toMatch(/blueprint/);
-    expect(preconditionOf("tuner")(s, wbWith(), "tuning")).toBeNull();
-  });
-
-  it("inspector: at least one content slot", () => {
-    expect(preconditionOf("inspector")(s, makeWb(), "report")).toMatch(/content/);
-    expect(
-      preconditionOf("inspector")(s, makeWb({ slots: { report: entry() } }), "report"),
-    ).toMatch(/content/);
-    expect(
-      preconditionOf("inspector")(s, makeWb({ slots: { lore: entry({ cards: [] }) } }), "report"),
-    ).toBeNull();
-  });
-
-  it("critic: a blueprint", () => {
-    expect(preconditionOf("critic")(s, makeWb(), null)).toMatch(/blueprint/);
-    expect(preconditionOf("critic")(s, wbWith(), null)).toBeNull();
-  });
-});
+const completed = (n: number) =>
+  Object.fromEntries(
+    Array.from({ length: n }, (_, i) => [
+      `x-${i}`,
+      makeOrder({ id: `x-${i}`, state: "completed" }),
+    ]),
+  );
 
 // ── validateTurn: orders ────────────────────────────────────────────────────────────────────────
 
@@ -168,7 +88,7 @@ describe("validateTurn orders", () => {
   it("turns an accepted order into a queued OrderRecord", () => {
     const wb = wbWith({ seq: 7 });
     const r = validateTurn(
-      turn({ orders: [order("o-1", "scribe-1", { refs: ["owl"], priority: 3 })] }),
+      turn({ orders: [order("o-1", "archivist-1", { refs: ["owl"], priority: 3 })] }),
       wb,
       idx,
       NOW,
@@ -177,18 +97,16 @@ describe("validateTurn orders", () => {
     expect(r.orders).toEqual([
       {
         id: "o-1",
-        spec: order("o-1", "scribe-1", { refs: ["owl"], priority: 3 }),
-        botId: "scribe-1",
-        botType: "scribe",
+        spec: order("o-1", "archivist-1", { refs: ["owl"], priority: 3 }),
+        botId: "archivist-1",
+        botType: "archivist",
         origin: "director",
-        slot: "dialogue/owl",
-        reads: ["lore", "case", "board"],
         state: "queued",
         attempt: 0,
         createdSeq: 8,
         queuedAt: NOW,
         costUsd: 0,
-        prefixKey: "scribe",
+        prefixKey: "archivist",
       },
     ]);
     expect(r.accepted.orders).toHaveLength(1);
@@ -215,7 +133,7 @@ describe("validateTurn orders", () => {
         orders: [
           order("o-1", "archivist-1"),
           order("o-2", "archivist-1"),
-          order("o-2", "inspector-1"),
+          order("o-2", "archivist-1"),
         ],
       }),
       wb,
@@ -230,10 +148,10 @@ describe("validateTurn orders", () => {
     const r = validateTurn(
       turn({
         orders: [
-          order("a", "inspector-1", { dependsOn: ["b"] }),
-          order("b", "inspector-1", { dependsOn: ["a"] }),
-          order("c", "inspector-1", { dependsOn: ["c"] }),
-          order("d", "inspector-1"),
+          order("a", "archivist-1", { dependsOn: ["b"] }),
+          order("b", "archivist-1", { dependsOn: ["a"] }),
+          order("c", "archivist-1", { dependsOn: ["c"] }),
+          order("d", "archivist-1"),
         ],
       }),
       wbWith(),
@@ -249,9 +167,9 @@ describe("validateTurn orders", () => {
     const r = validateTurn(
       turn({
         orders: [
-          order("a", "inspector-1", { dependsOn: ["b"] }),
-          order("b", "inspector-1", { dependsOn: ["a"] }),
-          order("c", "inspector-1", { dependsOn: ["a"] }),
+          order("a", "archivist-1", { dependsOn: ["b"] }),
+          order("b", "archivist-1", { dependsOn: ["a"] }),
+          order("c", "archivist-1", { dependsOn: ["a"] }),
         ],
       }),
       wbWith(),
@@ -271,7 +189,7 @@ describe("validateTurn orders", () => {
     const r = validateTurn(
       turn({
         orders: [
-          order("late", "inspector-1", { dependsOn: ["early", "old"] }),
+          order("late", "archivist-1", { dependsOn: ["early", "old"] }),
           order("early", "archivist-1"),
         ],
       }),
@@ -288,7 +206,7 @@ describe("validateTurn orders", () => {
 
   it("rejects an unknown dependency", () => {
     const r = validateTurn(
-      turn({ orders: [order("o-1", "inspector-1", { dependsOn: ["ghost"] })] }),
+      turn({ orders: [order("o-1", "archivist-1", { dependsOn: ["ghost"] })] }),
       wbWith(),
       idx,
       NOW,
@@ -298,12 +216,38 @@ describe("validateTurn orders", () => {
     ]);
   });
 
-  it("rejects an order to a dead or unknown bot", () => {
-    const bots = crew([makeBot({ id: "scribe-2", type: "scribe", name: "Gone", alive: false })]);
+  it("refuses dead dependencies and cascades to dependents; a completed one is fine", () => {
+    const wb = wbWith({
+      orders: {
+        gone: makeOrder({ id: "gone", state: "failed" }),
+        done: makeOrder({ id: "done", state: "completed" }),
+      },
+    });
     const r = validateTurn(
       turn({
-        orders: [order("o-1", "scribe-2", { refs: ["owl"] }), order("o-2", "nobody-1")],
+        orders: [
+          order("a", "archivist-1", { dependsOn: ["done"] }),
+          order("b", "archivist-1", { dependsOn: ["gone"] }),
+          order("c", "archivist-1", { dependsOn: ["b"] }),
+        ],
       }),
+      wb,
+      idx,
+      NOW,
+    );
+    expect(r.rejections).toEqual([
+      { path: "orders[1].dependsOn[0]", reason: expect.stringMatching(/failed/) },
+      { path: "orders[2].dependsOn[0]", reason: expect.stringMatching(/rejected/) },
+    ]);
+    expect(r.orders.map((o) => o.id)).toEqual(["a"]);
+  });
+
+  it("rejects an order to a dead or unknown bot", () => {
+    const bots = crew([
+      makeBot({ id: "archivist-2", type: "archivist", name: "Gone", alive: false }),
+    ]);
+    const r = validateTurn(
+      turn({ orders: [order("o-1", "archivist-2"), order("o-2", "nobody-1")] }),
       wbWith({ bots }),
       idx,
       NOW,
@@ -316,12 +260,12 @@ describe("validateTurn orders", () => {
     const r = validateTurn(
       turn({
         spawn: [
-          { type: "scribe", name: "Quill" },
-          { type: "scribe", name: "Nib" },
+          { type: "archivist", name: "Quill" },
+          { type: "archivist", name: "Nib" },
         ],
         orders: [
-          order("o-1", "scribe-2", { refs: ["owl"] }),
-          order("o-2", "scribe-3", { refs: ["moth-warden"] }),
+          order("o-1", "archivist-2", { refs: ["owl"] }),
+          order("o-2", "archivist-3", { refs: ["moth-warden"] }),
         ],
       }),
       wbWith(),
@@ -330,35 +274,32 @@ describe("validateTurn orders", () => {
     );
     expect(r.rejections).toEqual([]);
     expect(r.bots.map((b) => [b.id, b.name, b.variant])).toEqual([
-      ["scribe-2", "Quill", 1],
-      ["scribe-3", "Nib", 2],
+      ["archivist-2", "Quill", 1],
+      ["archivist-3", "Nib", 2],
     ]);
-    expect(r.orders.map((o) => [o.botId, o.slot])).toEqual([
-      ["scribe-2", "dialogue/owl"],
-      ["scribe-3", "dialogue/moth-warden"],
-    ]);
+    expect(r.orders.map((o) => o.botId)).toEqual(["archivist-2", "archivist-3"]);
   });
 
   it("requires a styleNote on a lead's first order only", () => {
-    const lead = makeBot({ id: "artist-2", type: "artist", name: "Ochre", lead: true });
+    const lead = makeBot({ id: "archivist-2", type: "archivist", name: "Ochre", lead: true });
     const seasoned = makeBot({
-      id: "artist-3",
-      type: "artist",
+      id: "archivist-3",
+      type: "archivist",
       name: "Umber",
       lead: true,
       ordersIssued: 2,
     });
     const r = validateTurn(
       turn({
-        spawn: [{ type: "scribe", name: "Quill", lead: true }],
+        spawn: [{ type: "archivist", name: "Quill", lead: true }],
         orders: [
-          order("o-1", "artist-2", { refs: ["owl"] }),
-          order("o-2", "artist-2", { refs: ["moth-warden"], styleNote: "ink and wash" }),
-          order("o-3", "artist-3", { refs: ["bell-tower"] }),
-          order("o-4", "scribe-2", { refs: ["owl"] }),
+          order("o-1", "archivist-2", { refs: ["owl"] }),
+          order("o-2", "archivist-2", { refs: ["moth-warden"], styleNote: "terse" }),
+          order("o-3", "archivist-3", { refs: ["bell-tower"] }),
+          order("o-4", "archivist-4", { refs: ["owl"] }),
         ],
       }),
-      wbWith({ bots: crew([lead, seasoned]) }),
+      wbWith({ bots: crew([lead, seasoned]), config: makeConfig({ crew: "large" }) }),
       idx,
       NOW,
     );
@@ -367,15 +308,9 @@ describe("validateTurn orders", () => {
   });
 
   it("rejects the order past the build's limit", () => {
-    const orders = Object.fromEntries(
-      Array.from({ length: MAX_ORDERS - 1 }, (_, i) => [
-        `x-${i}`,
-        makeOrder({ id: `x-${i}`, state: "completed" }),
-      ]),
-    );
     const r = validateTurn(
-      turn({ orders: [order("o-last", "archivist-1"), order("o-over", "inspector-1")] }),
-      wbWith({ orders }),
+      turn({ orders: [order("o-last", "archivist-1"), order("o-over", "archivist-1")] }),
+      wbWith({ orders: completed(MAX_ORDERS - 1) }),
       idx,
       NOW,
     );
@@ -386,43 +321,22 @@ describe("validateTurn orders", () => {
   });
 
   it("a continue at the order limit lets the next order through, up to the next step", () => {
-    const existing = Object.fromEntries(
-      Array.from({ length: MAX_ORDERS }, (_, i) => [
-        `x-${i}`,
-        makeOrder({ id: `x-${i}`, state: "completed" }),
-      ]),
+    const continued = { hardCapUsd: 10, maxOrders: MAX_ORDERS + 50, maxDirectorTurns: 150 };
+    const next = turn({ orders: [order("o-next", "archivist-1")] });
+    expect(validateTurn(next, wbWith({ orders: completed(MAX_ORDERS) }), idx, NOW).orders).toEqual(
+      [],
     );
-    const continued = {
-      hardCapUsd: 10,
-      maxOrders: MAX_ORDERS + 50,
-      maxDirectorTurns: 150,
-    };
-    const blocked = validateTurn(
-      turn({ orders: [order("o-next", "archivist-1")] }),
-      wbWith({ orders: existing }),
-      idx,
-      NOW,
-    );
-    expect(blocked.orders).toEqual([]);
-
     const r = validateTurn(
-      turn({ orders: [order("o-next", "archivist-1")] }),
-      wbWith({ orders: existing, limits: continued }),
+      next,
+      wbWith({ orders: completed(MAX_ORDERS), limits: continued }),
       idx,
       NOW,
     );
     expect(r.rejections).toEqual([]);
     expect(r.orders.map((o) => o.id)).toEqual(["o-next"]);
-
-    const atStep = Object.fromEntries(
-      Array.from({ length: MAX_ORDERS + 50 }, (_, i) => [
-        `x-${i}`,
-        makeOrder({ id: `x-${i}`, state: "completed" }),
-      ]),
-    );
     const over = validateTurn(
       turn({ orders: [order("o-over", "archivist-1")] }),
-      wbWith({ orders: atStep, limits: continued }),
+      wbWith({ orders: completed(MAX_ORDERS + 50), limits: continued }),
       idx,
       NOW,
     );
@@ -432,89 +346,15 @@ describe("validateTurn orders", () => {
     ]);
   });
 
-  it("rejects a slot hint the engine can't agree with", () => {
-    const r = validateTurn(
-      turn({ orders: [order("o-1", "tuner-1", { slot: "blueprint" })] }),
-      wbWith(),
-      idx,
-      NOW,
-    );
-    expect(paths(r)).toEqual(["orders[0].slot"]);
-  });
-
-  it("rejects an unmet precondition", () => {
-    const r = validateTurn(
-      turn({ orders: [order("o-1", "planner-1")] }),
-      wbWith({ slots: {} }),
-      idx,
-      NOW,
-    );
-    expect(r.rejections).toEqual([{ path: "orders[0]", reason: expect.stringMatching(/lore/) }]);
-  });
-
-  it("lets a dependency that will write the missing slot satisfy a precondition", () => {
-    const wb = wbWith({
-      slots: {},
-      orders: { lore1: makeOrder({ id: "lore1", state: "queued" }) },
-    });
-    const r = validateTurn(
-      turn({
-        orders: [
-          // Transitively: tinker ← scribe ← planner ← existing archivist order.
-          order("plan", "planner-1", { dependsOn: ["lore1"] }),
-          order("board", "planner-1", { slot: "board", dependsOn: ["lore1"] }),
-          order("owl", "scribe-1", { refs: ["owl"], dependsOn: ["plan"] }),
-          order("build", "tinker-1", { dependsOn: ["owl", "board"] }),
-          order("tune", "tuner-1", { dependsOn: ["build"] }),
-        ],
-      }),
-      wb,
-      idx,
-      NOW,
-    );
-    expect(r.rejections).toEqual([]);
-    expect(r.orders.map((o) => o.id)).toEqual(["plan", "board", "owl", "build", "tune"]);
-  });
-
-  it("refuses dead dependencies, doesn't count completed ones, and cascades to dependents", () => {
-    const wb = wbWith({
-      slots: {},
-      orders: {
-        lore1: makeOrder({ id: "lore1", state: "failed" }),
-        lore2: makeOrder({ id: "lore2", state: "completed" }),
-      },
-    });
-    const r = validateTurn(
-      turn({
-        orders: [
-          // lore2 completed without leaving lore cards: it can't produce them any more.
-          order("plan", "planner-1", { dependsOn: ["lore2"] }),
-          order("plan2", "planner-1", { slot: "board", dependsOn: ["lore1"] }),
-          order("owl", "scribe-1", { refs: ["owl"], dependsOn: ["plan"] }),
-          order("solo", "archivist-1"),
-        ],
-      }),
-      wb,
-      idx,
-      NOW,
-    );
-    expect(r.rejections).toEqual([
-      { path: "orders[0]", reason: expect.stringMatching(/lore/) },
-      { path: "orders[1].dependsOn[0]", reason: expect.stringMatching(/failed/) },
-      { path: "orders[2].dependsOn[0]", reason: expect.stringMatching(/plan/) },
-    ]);
-    expect(r.orders.map((o) => o.id)).toEqual(["solo"]);
-  });
-
   it("accepts good orders around bad ones", () => {
     const r = validateTurn(
       turn({
         orders: [
           order("o-1", "archivist-1", { refs: ["owl"] }),
           order("o-2", "archivist-1", { refs: ["nope"] }),
-          order("o-3", "scribe-1", { refs: ["owl"] }),
+          order("o-3", "archivist-1", { refs: ["owl"] }),
           order("o-4", "ghost-1"),
-          order("o-5", "critic-1"),
+          order("o-5", "archivist-1"),
         ],
       }),
       wbWith(),
@@ -528,9 +368,9 @@ describe("validateTurn orders", () => {
 
   it("is deterministic", () => {
     const t = turn({
-      spawn: [{ type: "artist", name: "Ochre" }],
+      spawn: [{ type: "archivist", name: "Ochre" }],
       orders: [
-        order("b", "artist-2", { refs: ["owl"], dependsOn: ["a"] }),
+        order("b", "archivist-2", { refs: ["owl"], dependsOn: ["a"] }),
         order("a", "archivist-1"),
       ],
     });
@@ -546,7 +386,7 @@ describe("validateTurn crew", () => {
     // 8 alive; small allows 6. Retiring 3 frees room for exactly one spawn.
     const r = validateTurn(
       turn({
-        retire: ["tuner-1", "critic-1", "artist-1"],
+        retire: ["sound-1", "critic-1", "artist-1"],
         spawn: [
           { type: "scribe", name: "Quill" },
           { type: "scribe", name: "Nib" },
@@ -574,7 +414,7 @@ describe("validateTurn crew", () => {
           { type: "artist", name: " nib " },
         ],
       }),
-      wbWith({ bots }),
+      wbWith({ bots, config: makeConfig({ crew: "large" }) }),
       idx,
       NOW,
     );
@@ -586,11 +426,12 @@ describe("validateTurn crew", () => {
     ]);
   });
 
-  it("rejects a director spawn and an over-long name", () => {
+  it("rejects a director spawn, a role outside the studio and an over-long name", () => {
     const r = validateTurn(
       turn({
         spawn: [
           { type: "director" as "archivist", name: "Boss" },
+          { type: "planner", name: "Plotz" },
           { type: "artist", name: "x".repeat(33) },
         ],
       }),
@@ -598,7 +439,21 @@ describe("validateTurn crew", () => {
       idx,
       NOW,
     );
-    expect(paths(r)).toEqual(["spawn[0].type", "spawn[1].name"]);
+    expect(paths(r)).toEqual(["spawn[0].type", "spawn[1].type", "spawn[2].name"]);
+    expect(r.rejections[1]?.reason).toMatch(/not a studio role/);
+  });
+
+  it("refuses an order to a bot of a role outside the studio", () => {
+    const planner = makeBot({ id: "planner-1", type: "planner" as BotType, name: "Plotz" });
+    const r = validateTurn(
+      turn({ orders: [order("o-1", "planner-1")] }),
+      wbWith({ bots: crew([planner]) }),
+      idx,
+      NOW,
+    );
+    expect(r.rejections).toEqual([
+      { path: "orders[0].to", reason: expect.stringMatching(/not a studio role/) },
+    ]);
   });
 
   it("retires an idle bot, refuses one with a running order, and an unknown one", () => {
@@ -606,36 +461,36 @@ describe("validateTurn crew", () => {
       orders: {
         run: makeOrder({ id: "run", botId: "scribe-1", botType: "scribe", state: "running" }),
         q: makeOrder({ id: "q", botId: "artist-1", botType: "artist", state: "queued" }),
-        done: makeOrder({ id: "done", botId: "tuner-1", botType: "tuner", state: "completed" }),
+        done: makeOrder({ id: "done", botId: "sound-1", botType: "sound", state: "completed" }),
       },
     });
     const r = validateTurn(
-      turn({ retire: ["scribe-1", "artist-1", "tuner-1", "ghost-1"] }),
+      turn({ retire: ["scribe-1", "artist-1", "sound-1", "ghost-1"] }),
       wb,
       idx,
       NOW,
     );
     expect(paths(r)).toEqual(["retire[0]", "retire[1]", "retire[3]"]);
     expect(r.rejections[0]?.reason).toMatch(/running/);
-    expect(r.accepted.retire).toEqual(["tuner-1"]);
+    expect(r.accepted.retire).toEqual(["sound-1"]);
   });
 
   it("retires a bot whose queued order is canceled in the same turn; orders to it are refused", () => {
     const wb = wbWith({
-      orders: { q: makeOrder({ id: "q", botId: "artist-1", botType: "artist", state: "queued" }) },
+      orders: { q: makeOrder({ id: "q", botId: "archivist-1", state: "queued" }) },
     });
     const r = validateTurn(
       turn({
         cancel: ["q"],
-        retire: ["artist-1"],
-        orders: [order("o-1", "artist-1", { refs: ["owl"] })],
+        retire: ["archivist-1"],
+        orders: [order("o-1", "archivist-1", { refs: ["owl"] })],
       }),
       wb,
       idx,
       NOW,
     );
     expect(paths(r)).toEqual(["orders[0].to"]);
-    expect(r.accepted.retire).toEqual(["artist-1"]);
+    expect(r.accepted.retire).toEqual(["archivist-1"]);
     expect(r.accepted.cancel).toEqual(["q"]);
   });
 });
@@ -672,7 +527,7 @@ describe("validateTurn other items", () => {
           { pair: ["scribe-1", "ghost-1"] },
         ],
       }),
-      wb,
+      wbWith({ ...wb, config: makeConfig({ crew: "large" }) }),
       idx,
       NOW,
     );
@@ -680,27 +535,15 @@ describe("validateTurn other items", () => {
     expect(r.accepted.mute).toEqual([{ thread: "t-1" }, { bot: "critic-2" }]);
   });
 
-  const ask = {
-    questions: [{ id: "q1", text: "Which?", options: ["a", "b"], default: "a" }],
-  } as unknown as NonNullable<DirectorTurn["ask"]>;
-
-  it("allows the second question card and refuses the third", () => {
-    const second = validateTurn(
-      turn({ ask }),
-      wbWith({ questionCards: { used: 1, open: false } }),
-      idx,
-      NOW,
-    );
-    expect(second.rejections).toEqual([]);
-    expect(second.accepted.ask).toEqual(ask);
-    const third = validateTurn(
-      turn({ ask }),
-      wbWith({ questionCards: { used: 2, open: false } }),
-      idx,
-      NOW,
-    );
-    expect(third.rejections).toEqual([{ path: "ask", reason: expect.stringMatching(/2/) }]);
-    expect(third.accepted.ask).toBeUndefined();
+  it("refuses a legacy question list (a build asks through a studio round)", () => {
+    const ask = {
+      questions: [{ id: "q1", text: "Which?", options: ["a", "b"], default: "a" }],
+    } as unknown as NonNullable<DirectorTurn["ask"]>;
+    const r = validateTurn(turn({ ask }), wbWith(), idx, NOW);
+    expect(r.rejections).toEqual([
+      { path: "ask.questions", reason: expect.stringMatching(/studio round/) },
+    ]);
+    expect(r.accepted.ask).toBeUndefined();
   });
 
   it("refuses a lore waiver and an unknown finding, accepts a non-lore waiver", () => {
@@ -731,48 +574,5 @@ describe("validateTurn other items", () => {
     const r = validateTurn(t, wbWith(), idx, NOW);
     expect(r.rejections).toEqual([]);
     expect(r.accepted).toEqual(t);
-  });
-});
-
-// ── roles with no table entry yet ───────────────────────────────────────────────────────────────
-
-describe("a role the engine has no entry for yet", () => {
-  const coder = "coder" as MakerBotType;
-  const withCoder = () =>
-    wbWith({ bots: crew([makeBot({ id: "coder-1", type: coder, name: "The coder" })]) });
-
-  it("rejects an order to such a bot: role not available yet", () => {
-    const r = validateTurn(
-      turn({ orders: [order("o-1", "coder-1"), order("o-2", "archivist-1")] }),
-      withCoder(),
-      idx,
-      NOW,
-    );
-    expect(r.rejections).toEqual([
-      { path: "orders[0].to", reason: expect.stringMatching(/role not available yet/) },
-    ]);
-    expect(r.orders.map((o) => o.id)).toEqual(["o-2"]);
-  });
-
-  it("rejects spawning one", () => {
-    const r = validateTurn(turn({ spawn: [{ type: coder, name: "Cody" }] }), wbWith(), idx, NOW);
-    expect(r.rejections).toEqual([
-      { path: "spawn[0].type", reason: expect.stringMatching(/role not available yet/) },
-    ]);
-    expect(r.bots).toEqual([]);
-  });
-
-  it("the four role tables have identical key sets, so isKnownRole can't pass a half-wired role", () => {
-    const keys = (o: object) => Object.keys(o).sort();
-    expect(keys(NEEDS)).toEqual(keys(WRITE_SLOTS));
-    expect(keys(READ_SLOTS)).toEqual(keys(WRITE_SLOTS));
-    expect(keys(PRECONDITIONS)).toEqual(keys(WRITE_SLOTS));
-    for (const t of keys(WRITE_SLOTS)) expect(isKnownRole(t)).toBe(true);
-    expect(isKnownRole("coder")).toBe(false);
-  });
-
-  it("preconditionOf refuses it with a typed error; PRECONDITIONS has no entry", () => {
-    expect(() => preconditionOf(coder)).toThrow(UnknownRoleError);
-    expect(Object.hasOwn(PRECONDITIONS, coder)).toBe(false);
   });
 });

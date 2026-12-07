@@ -6,14 +6,12 @@ import {
   type BurrowAction,
   DEFAULT_HARD_CAP_USD,
   DEFAULT_SOFT_CAP_USD,
-  DEFAULT_WALL_CLOCK_MS,
   DIRECTOR_DEBOUNCE_MS,
   type DirectorSummary,
   LEDGER_CAP_TOKENS,
-  MAX_BOUNCES_PER_SLOT,
+  MAX_BOUNCES_PER_WORK,
   MAX_DIRECTOR_TURNS,
   MAX_ORDERS,
-  MAX_QUESTION_CARDS,
   MCP_EXTRA_MB,
   MEM_PER_RUN_MB,
   MEM_RESERVE_MB,
@@ -23,7 +21,6 @@ import {
   STALL_FORCE_FINAL_TURNS,
   STALL_NOTICE_TURNS,
   START_WINDOW_MS,
-  slotKind,
   WATCHDOG_IDLE_MS,
 } from "../../src/burrow";
 import {
@@ -115,13 +112,11 @@ describe("makeWb", () => {
     expect(wb.version).toBe(0);
     expect(wb.seq).toBe(0);
     expect(wb.status).toBe("running");
-    expect(wb.leases.writers).toEqual({});
+    expect(wb.leases).toEqual({ held: [] });
     expect(wb.orders).toEqual({});
     expect(wb.bots).toEqual({});
-    expect(wb.slots).toEqual({});
     expect(wb.gates).toEqual({});
     expect(wb.turns).toEqual([]);
-    expect(wb.questionCards).toEqual({ used: 0, open: false });
     expect(wb.costUsd).toBe(0);
     expect(wb.appliedWrites).toBe(0);
     expect(wb.config.softCapUsd).toBeLessThan(wb.config.hardCapUsd);
@@ -134,9 +129,9 @@ describe("makeWb", () => {
     expect(a.config.crew).toBe("small");
     const b = makeWb();
     b.findings.push({} as never);
-    (b.leases.writers as Record<string, string>).lore = "o-1";
+    (b.leases.held as { glob: string; order: string }[]).push({ glob: "src/**", order: "o-1" });
     expect(makeWb().findings).toEqual([]);
-    expect(makeWb().leases.writers).toEqual({});
+    expect(makeWb().leases.held).toEqual([]);
   });
 });
 
@@ -150,7 +145,7 @@ describe("ScriptedExecutor", () => {
       ],
     });
     const lore = makeRunRequest(makeOrder({ id: "o-lore" }));
-    const kase = makeRunRequest(makeOrder({ id: "o-case", botType: "planner", slot: "case" }));
+    const kase = makeRunRequest(makeOrder({ id: "o-case", botType: "planner" }));
     await expect(exec.run(lore)).resolves.toEqual({
       kind: "done",
       noop: "nothing to add",
@@ -249,13 +244,11 @@ describe("constants", () => {
   it("matches the spec's budgets", () => {
     expect(MAX_DIRECTOR_TURNS).toBe(150);
     expect(MAX_ORDERS).toBe(200);
-    expect(MAX_BOUNCES_PER_SLOT).toBe(2);
-    expect(MAX_QUESTION_CARDS).toBe(2);
+    expect(MAX_BOUNCES_PER_WORK).toBe(2);
     expect(STALL_NOTICE_TURNS).toBe(2);
     expect(STALL_FORCE_FINAL_TURNS).toBe(3);
     expect(DEFAULT_SOFT_CAP_USD).toBeGreaterThan(0);
     expect(DEFAULT_HARD_CAP_USD).toBeGreaterThan(DEFAULT_SOFT_CAP_USD);
-    expect(DEFAULT_WALL_CLOCK_MS).toBeGreaterThan(0);
   });
 
   it("memoryCap is floor((free - 1536) / 600), never negative", () => {
@@ -271,17 +264,6 @@ describe("constants", () => {
   it("re-exports the contracts' crew and per-type caps", () => {
     expect(BURROW_CREW_CAPS).toBe(CREW_CAPS);
     expect(BURROW_PER_TYPE_CAPS).toBe(PER_TYPE_RUNNING_CAPS);
-  });
-
-  it("slotKind parses every slot shape", () => {
-    expect(slotKind("lore")).toBe("lore");
-    expect(slotKind("case")).toBe("case");
-    expect(slotKind("board")).toBe("board");
-    expect(slotKind("blueprint")).toBe("blueprint");
-    expect(slotKind("report")).toBe("report");
-    expect(slotKind("tuning")).toBe("tuning");
-    expect(slotKind("dialogue/moth-warden")).toBe("dialogue");
-    expect(slotKind("art/p-1")).toBe("art");
   });
 });
 
@@ -305,13 +287,12 @@ describe("BurrowAction", () => {
     "order.requeue": true,
     "gate.result": true,
     "canon.result": true,
-    "slot.lock": true,
     message: true,
     "crew.pause": true,
     "crew.resume": true,
     "build.finish": true,
     "build.fail": true,
-    // Studio (WO12.B0): typed now, ignored by the reducer until B1b/B2 wire them.
+    // Files and records (WO12.B0).
     "order.rerun": true,
     "questions.ask": true,
     "brief.propose": true,
@@ -348,7 +329,6 @@ describe("BurrowAction", () => {
       case "order.requeue":
       case "gate.result":
       case "canon.result":
-      case "slot.lock":
       case "message":
       case "crew.pause":
       case "crew.resume":
@@ -377,7 +357,7 @@ describe("BurrowAction", () => {
   }
 
   it("covers every action the split doc and Phase N §2.2 list", () => {
-    expect(Object.keys(TAGS)).toHaveLength(37);
+    expect(Object.keys(TAGS)).toHaveLength(36);
     expect(describeAction({ t: "crew.resume" })).toBe("crew.resume");
     expect(describeAction({ t: "order.admit", orderId: "o-1" })).toBe("order.admit");
     expect(

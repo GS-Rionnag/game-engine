@@ -31,7 +31,7 @@ const text = (b: Uint8Array) => new TextDecoder().decode(b);
 function studio(extra: Partial<Workbench> = {}) {
   const blobs = new MemoryBlobs();
   let wb = makeWb({
-    config: makeConfig({ studio: true }),
+    config: makeConfig(),
     game,
     brief: { records: [record], approved: 1, nextVersion: 2 },
     ...extra,
@@ -116,16 +116,14 @@ describe("syncDerivedFiles", () => {
           id: "o-1",
           botType: "coder",
           botId: "coder-1",
-          slot: null,
           state: "running",
           attempt: 1,
-          readVersions: {},
           writes: ["src/game/**"],
           module: "game-core",
         }),
       },
       bots: { "coder-1": makeBot({ type: "coder" }) },
-      leases: { writers: {}, held: [{ glob: "src/game/**", order: "o-1" }] },
+      leases: { held: [{ glob: "src/game/**", order: "o-1" }] },
     });
     s.apply(...(await syncDerivedFiles(s.wb(), s.blobs)));
     const port = openStorePort({ wb: s.wb, orderId: "o-1", blobs: s.blobs });

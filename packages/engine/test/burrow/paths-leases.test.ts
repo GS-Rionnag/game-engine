@@ -16,7 +16,7 @@ import {
   WRITE_REFUSAL_CODES,
   type WriteCheck,
 } from "../../src/burrow/paths-leases";
-import type { LeaseTable, Workbench } from "../../src/burrow/types";
+import type { PathLeases, Workbench } from "../../src/burrow/types";
 
 const design = DesignMeta.parse(
   JSON.parse(
@@ -72,12 +72,11 @@ describe("overlaps (folded, whole segments)", () => {
 });
 
 describe("acquire / release", () => {
-  const empty: LeaseTable = { writers: {} };
+  const empty: PathLeases = { held: [] };
 
   it("acquires iff no folded overlap with another order's glob", () => {
     const a = acquire(empty, "o-a", g("src/Game/**"));
     expect(a.held).toEqual([{ glob: "src/Game/**", order: "o-a" }]);
-    expect(a.writers).toEqual({});
     expect(canAcquire(a, "o-b", g("src/game/a.ts"))).toBe(false);
     expect(blocker(a, "o-b", g("src/hud/x.ts", "src/game/a.ts"))).toEqual({
       glob: "src/game/a.ts",
@@ -105,17 +104,16 @@ describe("acquire / release", () => {
     expect(acquire(empty, "o-a", [])).toBe(empty);
   });
 
-  it("release drops every glob of the order and nothing else; a slot-only table is untouched", () => {
+  it("release drops every glob of the order and nothing else", () => {
     const t = acquire(acquire(empty, "o-a", g("src/game/**")), "o-b", g("src/hud/**"));
     const r = release(t, "o-a");
     expect(r.held).toEqual([{ glob: "src/hud/**", order: "o-b" }]);
     expect(canAcquire(r, "o-c", g("src/game/a.ts"))).toBe(true);
-    expect(release(empty, "o-a")).toBe(empty);
+    expect(release(empty, "o-a")).toEqual(empty);
   });
 
   it("never mutates its input", () => {
-    const t: LeaseTable = Object.freeze({
-      writers: Object.freeze({}),
+    const t: PathLeases = Object.freeze({
       held: Object.freeze([Object.freeze({ glob: "src/a.ts", order: "o-a" })]),
     });
     expect(() => acquire(t, "o-b", g("src/b.ts"))).not.toThrow();

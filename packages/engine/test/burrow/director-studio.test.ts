@@ -67,7 +67,7 @@ const APPROVED = {
 
 const studio = (over: Partial<Workbench> = {}): Workbench =>
   makeWb({
-    config: makeConfig({ studio: true, critics: "off" }),
+    config: makeConfig({ critics: "off" }),
     bots: { "director-1": makeBot({ id: "director-1", type: "director", name: "Dee" }) },
     ...over,
   });
@@ -305,7 +305,6 @@ describe("4–9. designer → modules → Builder → tester → Inspector → f
     const live = makeOrder({
       id: "o-c",
       botType: "coder",
-      slot: null,
       state: "running",
       module: "hud",
     });
@@ -378,9 +377,5 @@ describe("4–9. designer → modules → Builder → tester → Inspector → f
     const turn = acts[1] as Extract<BurrowAction, { t: "director.turn" }>;
     expect(turn.rejections.some((r) => r.path === "finish")).toBe(true);
     expect(fallbackTurn(wb, KEYS)).toEqual(fallbackTurn(structuredClone(wb), KEYS));
-  });
-
-  it("a mystery build keeps the old playbook", () => {
-    expect(fallbackTurn(makeWb()).orders?.[0]).toMatchObject({ slot: "lore" });
   });
 });

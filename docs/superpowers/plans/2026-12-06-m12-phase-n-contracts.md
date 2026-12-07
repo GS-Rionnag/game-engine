@@ -216,6 +216,8 @@ Tester `{ verdict, reason, evidence: EvidenceRef[1..6], findings ≤8 }` (the ro
   collected at build end). The reducer refuses writes outside the order's leased globs or failing `refusePath`/limits.
 - **Staleness = the read set.** If any `reads[i]` path's version moved by commit time, the commit is refused and the order
   re-runs on fresh files (`order.rerun`, not counted as a failure; after 3 reruns it fails and escalates). No per-write ifVersion.
+  The committed read set is kept on the order as `OrderRecord.reads: ReadEntry[]` (B0's `readSet`, renamed at D1e once
+  the slot `reads` went).
 - **Leases at admission stay**: `PathLeases { held: { glob, order }[] }`, acquire iff no folded overlap.
 - **Records:** `wb.files: Record<foldKey, FileEntry & { path }>`, `wb.questions: { rounds: QuestionRound[] }`,
   `wb.brief: { records: BriefRecord[] ≤20, approved?: int, nextVersion: int }` (past 20 the reducer drops the oldest

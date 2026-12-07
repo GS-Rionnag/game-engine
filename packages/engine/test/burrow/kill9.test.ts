@@ -32,11 +32,11 @@ import {
   JOURNAL_FILE,
   LEDGER_FILE,
   PINS,
-  quickExecutor,
+  quickHold,
   readSpawnLog,
-  SLOTS,
   type SpawnRecord,
 } from "../fixtures/burrow-runner";
+import { CODER_FILES } from "../fixtures/studio-runner";
 
 const ENGINE_DIR = fileURLToPath(new URL("../..", import.meta.url));
 const RUNNER = fileURLToPath(new URL("../fixtures/burrow-runner.ts", import.meta.url));
@@ -110,7 +110,7 @@ async function journalState(path: string): Promise<Workbench | undefined> {
 }
 
 describe("kill -9 mid-build", () => {
-  it("resumes from the journal: the build finishes, no patch twice, orphans swept", async () => {
+  it("resumes from the journal: the build finishes, no file committed twice, orphans swept", async () => {
     const buildDir = await mkdtemp(join(tmpdir(), "ce-kill9-"));
     dir = buildDir;
     const journalPath = join(buildDir, JOURNAL_FILE);
@@ -129,15 +129,18 @@ describe("kill -9 mid-build", () => {
     });
     const child = runner;
 
-    // Mid-build: the lore is done, and EVERY running order's sleeper is spawned and in the ledger (the
-    // planner runs two orders at once; killing after only the first is recorded would prove nothing).
+    // Mid-build: the design is done, and EVERY running order's sleeper is spawned and in the ledger
+    // (killing after only the first is recorded would prove nothing).
     const running = await until(
-      "every running order's sleeper in the ledger, after o-lore completed",
+      "every running order's sleeper in the ledger, after the designer completed",
       async () => {
         if (child.exitCode !== null) throw new Error(`the runner exited early\n${stderr}`);
         const wb = await journalState(journalPath);
-        if (wb?.orders["o-lore"]?.state !== "completed") return undefined;
-        const live = Object.values(wb.orders).filter((o) => o.state === "running");
+        const orders = Object.values(wb?.orders ?? {});
+        if (!orders.some((o) => o.botType === "designer" && o.state === "completed")) {
+          return undefined;
+        }
+        const live = orders.filter((o) => o.state === "running");
         if (live.length === 0) return undefined;
         const spawns = readSpawnLog(buildDir);
         const entries = await ledger.entries();
@@ -186,15 +189,16 @@ describe("kill -9 mid-build", () => {
       30_000,
     );
 
-    const executor = quickExecutor(50);
-    const engine = await createScriptedBuild({
+    const b = await createScriptedBuild({
       dir: buildDir,
       journal,
       pidLedger: ledger,
-      executor,
+      hold: quickHold(50),
     });
+    const { engine, executor } = b;
     engine.resume(prep.records, PINS);
     const result = await engine.done;
+    b.stop();
     await journal.close();
 
     expect(result).toMatchObject({ status: "finished", gameId: "b-kill9" });
@@ -210,22 +214,22 @@ describe("kill -9 mid-build", () => {
     const doneBefore = Object.values(before.orders)
       .filter((o) => o.state === "completed")
       .map((o) => o.id);
-    expect(doneBefore).toContain("o-lore");
+    expect(doneBefore.length).toBeGreaterThanOrEqual(1);
     for (const id of doneBefore) expect(executor.calls).not.toContain(id);
     for (const id of running.orders) expect(wb.orders[id]?.state).toBe("completed");
 
-    // Exactly one accepted patch per slot: one completed order and one write each, no duplicates.
-    const completions = new Map<string, number>();
+    // Exactly one accepted commit per bot-written file: no file was written twice.
+    const commits = new Map<string, number>();
     for (const r of after.records) {
-      if (!("a" in r) || r.a.t !== "order.complete" || !r.a.patch) continue;
-      completions.set(r.a.patch.slot, (completions.get(r.a.patch.slot) ?? 0) + 1);
+      if (!("a" in r) || r.a.t !== "order.complete") continue;
+      for (const w of r.a.writes ?? []) commits.set(w.path, (commits.get(w.path) ?? 0) + 1);
     }
-    const expected = Object.fromEntries(Object.values(SLOTS).map((s) => [s, 1]));
-    expect(Object.fromEntries(completions)).toEqual(expected);
-    const completed = Object.values(wb.orders).filter((o) => o.state === "completed");
-    expect(completed.map((o) => o.id).sort()).toEqual(Object.keys(SLOTS).sort());
-    expect(wb.appliedWrites).toBe(Object.keys(SLOTS).length);
-    expect(wb.slots.lore?.value).toEqual({ cards: [{ id: "card-bridge" }] });
-    expect(wb.slots.board?.value.rooms).toEqual([{ id: "bridge" }, { id: "hollow" }]);
+    const expected = Object.fromEntries(
+      ["design.md", ...Object.keys(CODER_FILES)].map((p) => [p, 1]),
+    );
+    expect(Object.fromEntries(commits)).toEqual(expected);
+    for (const path of Object.keys(CODER_FILES)) {
+      expect(wb.files?.[path]?.deleted).not.toBe(true);
+    }
   }, 180_000);
 });

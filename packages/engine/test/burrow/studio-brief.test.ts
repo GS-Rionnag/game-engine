@@ -62,8 +62,7 @@ function run(
 }
 
 const types = (events: EventBody[]) => events.map((e) => e.type);
-const studio = (over: Partial<Workbench> = {}) =>
-  makeWb({ config: makeConfig({ studio: true }), ...over });
+const studio = (over: Partial<Workbench> = {}) => makeWb({ config: makeConfig(), ...over });
 
 /** The fixture's round `i` as asked (no answers) and its answers. */
 function asked(i: number): { ask: BurrowAction; answer: [BurrowAction, Meta] } {
@@ -292,7 +291,7 @@ describe("brief lifecycle", () => {
           t: "build.start",
           buildId: "b-test",
           prompt: "p",
-          config: makeConfig({ studio: true }),
+          config: makeConfig(),
         },
       },
       ...actions.map(([a, m], i) => ({
@@ -432,7 +431,7 @@ describe("project.import", () => {
     expect(() => reduce(studio(), importAction({ files: many }), HOST)).toThrow(/too-many-files/);
   });
 
-  it("is only the first action, takes an approved brief, and runs only in studio builds", () => {
+  it("is only the first action and takes an approved brief", () => {
     const afterRound = run(studio(), asked(0).ask).wb;
     expect(() => reduce(afterRound, importAction(), HOST)).toThrow(/first/);
     const twice = run(studio(), [importAction(), HOST]).wb;
@@ -440,9 +439,6 @@ describe("project.import", () => {
     expect(() =>
       reduce(studio(), importAction({ brief: { ...parentBrief, status: "proposed" } }), HOST),
     ).toThrow(/approved/);
-    const mystery = run(makeWb(), [importAction(), HOST]);
-    expect(mystery.wb.files).toBeUndefined();
-    expect(mystery.events).toEqual([]);
   });
 
   it("the parent's brief answers every topic: a remix proposal needs no full rounds", () => {
@@ -555,10 +551,8 @@ describe("completions of roles without write roots", () => {
     makeOrder({
       id: "o-crit",
       botType: "critic",
-      slot: null,
       state: "running",
       attempt: 1,
-      readVersions: {},
     });
   const done = (
     extra: Partial<Extract<BurrowAction, { t: "order.complete" }>> = {},
@@ -581,19 +575,5 @@ describe("completions of roles without write roots", () => {
     expect(run(wb(), done({ noop: "nothing to review" })).wb.orders["o-crit"]?.state).toBe(
       "completed",
     );
-  });
-});
-
-describe("mystery builds", () => {
-  it("ignore every brief and round action", () => {
-    const wb = makeWb();
-    const r = run(wb, asked(0).ask, asked(0).answer, propose(), [
-      { t: "brief.approve", version: 1 },
-      { origin: "host" },
-    ]);
-    expect(r.events).toEqual([]);
-    expect(r.wb.questions).toBeUndefined();
-    expect(r.wb.brief).toBeUndefined();
-    expect({ ...r.wb, seq: 0 }).toEqual(wb);
   });
 });

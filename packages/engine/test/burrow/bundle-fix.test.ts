@@ -68,7 +68,7 @@ const APPROVED = {
 };
 const studio = (over: Partial<Workbench> = {}): Workbench =>
   makeWb({
-    config: makeConfig({ studio: true, critics: "off" }),
+    config: makeConfig({ critics: "off" }),
     bots: { "director-1": makeBot({ id: "director-1", type: "director", name: "Dee" }) },
     questions: { rounds: ROUNDS },
     brief: APPROVED,
@@ -80,7 +80,7 @@ const turnOf = (over: Partial<DirectorTurn>): DirectorTurn => ({
   ...over,
 });
 const done = (id: string, over: Partial<OrderRecord>): OrderRecord =>
-  makeOrder({ id, slot: null, state: "completed", endedAt: APPROVED_AT + 1, ...over });
+  makeOrder({ id, state: "completed", endedAt: APPROVED_AT + 1, ...over });
 
 describe("only the customer waives a fuzz win", () => {
   const fuzz: FindingRecord = {
@@ -134,7 +134,6 @@ describe("an Inspector ruling on an older canon report is no pass", () => {
     keys: async () => ({ project: k("1"), inspector: I }),
   };
   const runner = createChecksRunner({
-    dataset: { kind: "canon-v2-index" } as never,
     clock: new FakeClock(0),
     build,
   });
@@ -142,7 +141,6 @@ describe("an Inspector ruling on an older canon report is no pass", () => {
   const insp = makeOrder({
     id: "o-insp",
     botType: "inspector",
-    slot: null,
     state: "completed",
     createdSeq: 5,
     report: { verdict: "pass" },
@@ -178,7 +176,6 @@ describe("an Inspector ruling on an older canon report is no pass", () => {
         id: "o-i",
         botId: "inspector-1",
         botType: "inspector",
-        slot: null,
         reads: [],
       }),
     }).wb;
@@ -274,7 +271,7 @@ describe("only the customer continues past a budget pause", () => {
 
   it("a studio build needs host origin (B10): engine and absent origins are refused", () => {
     const studioPaused = makeWb({
-      config: makeConfig({ studio: true }),
+      config: makeConfig(),
       costUsd: 20,
       crew: { paused: { reason: "budget", waits: 1 } },
     });
@@ -285,12 +282,12 @@ describe("only the customer continues past a budget pause", () => {
     expect(reduce(studioPaused, { t: "crew.resume" }, { origin: "host" }).wb.crew).toEqual({});
   });
 
-  it("mystery: engine origin is refused; host and an absent origin (pre-B10 journals) continue", () => {
+  it("engine and absent origins are refused; host continues; other pauses resume from the engine", () => {
     expect(() => reduce(paused, { t: "crew.resume" }, { origin: "engine" })).toThrow(
       /only the customer/,
     );
+    expect(() => reduce(paused, { t: "crew.resume" })).toThrow(/only the customer/);
     expect(reduce(paused, { t: "crew.resume" }, { origin: "host" }).wb.crew).toEqual({});
-    expect(reduce(paused, { t: "crew.resume" }).wb.crew).toEqual({});
     const quota = makeWb({ crew: { paused: { reason: "quota", waits: 1 } } });
     expect(reduce(quota, { t: "crew.resume" }, { origin: "engine" }).wb.crew).toEqual({});
   });

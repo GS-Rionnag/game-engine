@@ -7,12 +7,10 @@ import {
   budgetLimits,
   checkBudgets,
   continueStep,
-  DEFAULT_WALL_CLOCK_MS,
   decideBudget,
-  MAX_BOUNCES_PER_SLOT,
+  MAX_BOUNCES_PER_WORK,
   MAX_DIRECTOR_TURNS,
   MAX_ORDERS,
-  MAX_QUESTION_CARDS,
   type OrderRecord,
   type TurnRecord,
   type Workbench,
@@ -78,8 +76,8 @@ describe("checkBudgets", () => {
 
   describe("time", () => {
     it("is not a budget: a build any age is inside every budget", () => {
-      const wb = makeWb({ config: makeConfig({ wallClockMs: 10_000 }) });
-      expect(check(wb, START + 100 * DEFAULT_WALL_CLOCK_MS)).toEqual({
+      const wb = makeWb();
+      expect(check(wb, START + 100 * 3_600_000)).toEqual({
         exceeded: [],
         warn: [],
         stall: 0,
@@ -88,34 +86,26 @@ describe("checkBudgets", () => {
     });
   });
 
-  describe("bounces per slot", () => {
-    it(`${MAX_BOUNCES_PER_SLOT} bounces warn (the one escalation is next); one more is exceeded (fails its order, not the build)`, () => {
-      const one = check(makeWb({ failuresBySlot: { case: MAX_BOUNCES_PER_SLOT - 1 } }));
+  describe("bounces per work item", () => {
+    it(`${MAX_BOUNCES_PER_WORK} bounces warn (the one escalation is next); one more is exceeded (fails its order, not the build)`, () => {
+      const one = check(makeWb({ failuresByWork: { hud: MAX_BOUNCES_PER_WORK - 1 } }));
       expect(one).toMatchObject({ exceeded: [], warn: [] });
 
-      const at = check(makeWb({ failuresBySlot: { case: MAX_BOUNCES_PER_SLOT } }));
+      const at = check(makeWb({ failuresByWork: { hud: MAX_BOUNCES_PER_WORK } }));
       expect(kinds(at.warn)).toEqual(["bounces"]);
-      expect(at.warn[0]?.slot).toBe("case");
+      expect(at.warn[0]?.work).toBe("hud");
 
       const over = check(
-        makeWb({ failuresBySlot: { "dialogue/owl": MAX_BOUNCES_PER_SLOT + 1, case: 0 } }),
+        makeWb({ failuresByWork: { "src/a.ts": MAX_BOUNCES_PER_WORK + 1, hud: 0 } }),
       );
       expect(over.exceeded).toEqual([
-        expect.objectContaining({ kind: "bounces", slot: "dialogue/owl" }),
+        expect.objectContaining({ kind: "bounces", work: "src/a.ts" }),
       ]);
     });
 
-    it("reports every slot, sorted", () => {
-      const r = check(makeWb({ failuresBySlot: { lore: 3, case: 3 } }));
-      expect(r.exceeded.map((x) => x.slot)).toEqual(["case", "lore"]);
-    });
-  });
-
-  describe("question cards", () => {
-    it(`${MAX_QUESTION_CARDS} cards used is exceeded (no more cards)`, () => {
-      expect(check(makeWb({ questionCards: { used: 1, open: false } })).exceeded).toEqual([]);
-      const r = check(makeWb({ questionCards: { used: MAX_QUESTION_CARDS, open: false } }));
-      expect(kinds(r.exceeded)).toEqual(["cards"]);
+    it("reports every work item, sorted", () => {
+      const r = check(makeWb({ failuresByWork: { lore: 3, hud: 3 } }));
+      expect(r.exceeded.map((x) => x.work)).toEqual(["hud", "lore"]);
     });
   });
 
@@ -144,7 +134,7 @@ describe("checkBudgets", () => {
   });
 
   it("is pure: the workbench is not mutated", () => {
-    const wb = makeWb({ turns: turns([0, 0, 0]), failuresBySlot: { case: 3 }, costUsd: 11 });
+    const wb = makeWb({ turns: turns([0, 0, 0]), failuresByWork: { hud: 3 }, costUsd: 11 });
     const copy = structuredClone(wb);
     check(wb);
     expect(wb).toEqual(copy);
@@ -234,7 +224,7 @@ describe("decideBudget", () => {
   });
 
   it("never reads time: a build of any age decides the same", () => {
-    const wb = makeWb({ config: makeConfig({ wallClockMs: 1, softCapUsd: 5, hardCapUsd: 10 }) });
+    const wb = makeWb({ config: makeConfig({ softCapUsd: 5, hardCapUsd: 10 }) });
     expect(decideBudget(wb)).toEqual({ ok: true });
   });
 

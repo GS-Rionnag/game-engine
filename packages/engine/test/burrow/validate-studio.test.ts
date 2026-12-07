@@ -84,7 +84,7 @@ const crew = (): Record<string, BotRecord> =>
 /** A studio workbench with an approved brief, the fixture design and one bot per studio role. */
 const studio = (over: Partial<Workbench> = {}): Workbench =>
   makeWb({
-    config: makeConfig({ studio: true }),
+    config: makeConfig(),
     bots: crew(),
     brief: APPROVED,
     design: DESIGN,
@@ -206,7 +206,7 @@ describe("approved briefs open the gate", () => {
 describe("the reducer enforces the gate too (engine-origin orders bypass validate)", () => {
   const create = (botType: "tester" | "coder" | "archivist", over = {}) => ({
     t: "order.create" as const,
-    order: makeOrder({ id: `o-${botType}`, botType, slot: null, ...over }),
+    order: makeOrder({ id: `o-${botType}`, botType, ...over }),
   });
   const ENGINE = { origin: "engine" as const };
 
@@ -236,11 +236,6 @@ describe("the reducer enforces the gate too (engine-origin orders bypass validat
       reduce(studio({ design: undefined }), { t: "design.set", design: DESIGN }).wb.design,
     ).toEqual(DESIGN);
   });
-
-  it("mystery builds are unchanged: no gate on order.create", () => {
-    const wb = makeWb();
-    expect(reduce(wb, create("tester"), ENGINE).wb.orders["o-tester"]).toBeDefined();
-  });
 });
 
 describe("the ask legacy/studio rule (§2.3, A1a)", () => {
@@ -248,14 +243,6 @@ describe("the ask legacy/studio rule (§2.3, A1a)", () => {
   const legacyAsk = {
     questions: [{ id: "q1", text: "Who?", kind: "text" as const }],
   } as unknown as DirectorTurn["ask"];
-
-  it("refuses a studio ask during a mystery build", () => {
-    const v = validateTurn(turn({ ask: studioAsk }), makeWb(), idx, NOW);
-    expect(v.rejections).toEqual([
-      { path: "ask.studio", reason: expect.stringMatching(/studio build/i) },
-    ]);
-    expect(v.accepted.ask).toBeUndefined();
-  });
 
   it("refuses a legacy ask during a studio build", () => {
     const v = validateTurn(turn({ ask: legacyAsk }), studio(), idx, NOW);
@@ -265,8 +252,8 @@ describe("the ask legacy/studio rule (§2.3, A1a)", () => {
     expect(v.accepted.ask).toBeUndefined();
   });
 
-  it("accepts a studio ask in a studio build, without spending a legacy question card", () => {
-    const wb = studio({ questionCards: { used: 99, open: false } });
+  it("accepts a studio ask", () => {
+    const wb = studio();
     const v = validateTurn(turn({ ask: studioAsk }), wb, idx, NOW);
     expect(v.rejections).toEqual([]);
     expect(v.accepted.ask).toEqual(studioAsk);
@@ -290,13 +277,11 @@ describe("the ask legacy/studio rule (§2.3, A1a)", () => {
 });
 
 describe("role preconditions (§2.6) and checkWrites at creation (§8 B3a)", () => {
-  it("accepts a coder with its module: writes are the module's paths, no slot", () => {
+  it("accepts a coder with its module: writes are the module's paths", () => {
     const v = one(studio(), order("o1", "coder-1", { module: "game-core" }));
     expect(v.rejections).toEqual([]);
     expect(v.orders[0]).toMatchObject({
       botType: "coder",
-      slot: null,
-      reads: [],
       writes: ["src/game/**", "src/main.ts"],
       module: "game-core",
     });
@@ -440,35 +425,5 @@ describe("the design fits the approved brief (§5 B4, §8 N2)", () => {
       ),
     };
     expect(designProblems(bad, BRIEF).map((p) => p.code)).toEqual(["design-path", "design-path"]);
-  });
-});
-
-describe("mystery validation is unchanged", () => {
-  it("still uses slots and refuses studio roles as not available", () => {
-    const wb = makeWb({ bots: { "designer-1": makeBot({ type: "designer" }) } });
-    const v = validateTurn(
-      turn({ spawn: [{ type: "coder", name: "Cody" }], orders: [order("o1", "designer-1")] }),
-      wb,
-      idx,
-      NOW,
-    );
-    expect(v.rejections).toEqual([
-      { path: "spawn[0].type", reason: "role not available yet (coder)" },
-      { path: "orders[0].to", reason: "role not available yet (designer)" },
-    ]);
-  });
-
-  it("a mystery archivist order still gets its lore slot and no brief gate", () => {
-    const wb = makeWb({ bots: { "archivist-1": makeBot({ type: "archivist" }) } });
-    const v = one(wb, order("o1", "archivist-1"));
-    expect(v.rejections).toEqual([]);
-    expect(v.orders[0]).toMatchObject({ slot: "lore" });
-    expect(v.orders[0]?.writes).toBeUndefined();
-  });
-
-  it("a mystery turn's brief is dropped without a rejection, as before", () => {
-    const v = validateTurn(turn({ brief: BRIEF }), makeWb(), idx, NOW);
-    expect(v.rejections).toEqual([]);
-    expect(v.accepted.brief).toBeUndefined();
   });
 });

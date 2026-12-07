@@ -22,7 +22,6 @@ import {
   type FileWrite,
   fold,
   IllegalAction,
-  type JournalRecord,
   MAX_RERUNS,
   type OrderRecord,
   type ReadEntry,
@@ -76,10 +75,8 @@ function coder(o: Partial<OrderRecord> = {}): OrderRecord {
   return makeOrder({
     id: "o-code",
     botType: "coder",
-    slot: null,
     state: "running",
     attempt: 1,
-    readVersions: {},
     writes: ["src/game/**"],
     module: "game-core",
     ...o,
@@ -89,7 +86,7 @@ function coder(o: Partial<OrderRecord> = {}): OrderRecord {
 /** A studio workbench at version 6 with a few files and the given orders. */
 function studio(orders: OrderRecord[] = [coder()], wb: Partial<Workbench> = {}): Workbench {
   return makeWb({
-    config: makeConfig({ studio: true }),
+    config: makeConfig(),
     version: 6,
     files: table(
       rec("src/game/main.ts", 3),
@@ -139,7 +136,7 @@ describe("order.complete commits files (studio)", () => {
     expect(wb.costUsd).toBeCloseTo(0.1);
     expect(wb.orders["o-code"]).toMatchObject({
       state: "completed",
-      readSet: reads,
+      reads: reads,
       report: { summary: "Wrote the loop." },
       costUsd: 0.1,
     });
@@ -280,7 +277,7 @@ describe("read-set staleness and order.rerun", () => {
   it(`fails and escalates on the stale commit after ${MAX_RERUNS} reruns`, () => {
     // The order holds its glob lease (taken at admission, WO12.B3a): a re-start checks it.
     let wb = studio([coder()], {
-      leases: { writers: {}, held: [{ glob: "src/game/**" as PathGlob, order: "o-code" }] },
+      leases: { held: [{ glob: "src/game/**" as PathGlob, order: "o-code" }] },
     });
     const start: BurrowAction = {
       t: "order.start",
@@ -420,7 +417,7 @@ describe("files.engine", () => {
       reduce(busy, { t: "files.engine", reason: "template", files: [put("src/ce/kit.ts")] }),
     ).toThrow(/leased/);
     const held = studio([], {
-      leases: { writers: {}, held: [{ glob: "lore/**" as PathGlob, order: "o-x" }] },
+      leases: { held: [{ glob: "lore/**" as PathGlob, order: "o-x" }] },
     });
     expect(() =>
       reduce(held, { t: "files.engine", reason: "lore", files: [put("lore/a.md")] }),
@@ -565,7 +562,7 @@ describe("budget.raise", () => {
       t: "build.start",
       buildId: "b-1",
       prompt: "p",
-      config: makeConfig({ studio: true }),
+      config: makeConfig(),
     };
     expect(() =>
       fold([
@@ -596,66 +593,5 @@ describe("files.ts carry-forwards (B1a review)", () => {
     if (!r.ok) expect(r.refusal.code).toBe("too-many-writes");
     // Deleting a path already staged replaces that change and fits.
     expect(stage(files, o, del("src/n0.ts")).ok).toBe(true);
-  });
-});
-
-describe("mystery builds are unchanged", () => {
-  /** A mystery journal that also carries studio actions (which a mystery build ignores). */
-  function journal(withStudio: boolean): JournalRecord[] {
-    const config = makeConfig();
-    const actions: BurrowAction[] = [
-      { t: "build.start", buildId: "b-m", prompt: "a mystery", config },
-      { t: "bot.spawn", bot: makeBot() },
-      { t: "order.create", order: makeOrder({ id: "o-lore", queuedAt: 1 }) },
-      { t: "order.admit", orderId: "o-lore" },
-      { t: "order.start", orderId: "o-lore", attempt: 1, readVersions: { lore: 0 } },
-      ...(withStudio
-        ? ([
-            { t: "files.engine", reason: "lore", files: [put("lore/a.md")] },
-            { t: "order.rerun", orderId: "o-lore", stalePaths: ["lore/a.md"] },
-            { t: "game.write", game: GameJson.parse(fixture("game.phaser.json")) },
-            { t: "budget.raise", hardCapUsd: 99 },
-          ] satisfies BurrowAction[])
-        : []),
-      {
-        t: "order.complete",
-        orderId: "o-lore",
-        patch: {
-          slot: "lore",
-          ops: [{ op: "append", field: "cards", items: [{ id: "c1" }] }],
-        },
-        writes: [put("src/x.ts")],
-        reads: [{ kind: "file", path: "design.md", version: 9 }],
-        costUsd: 0.2,
-      },
-      {
-        t: "gate.result",
-        gate: "tester",
-        atVersion: 1,
-        passed: true,
-        detail: { ok: true, reasons: [] },
-      },
-      { t: "build.finish", title: "T", pitch: "P" },
-    ];
-    return actions.map((a, i) => ({ seq: i + 1, at: 100, a }));
-  }
-
-  it("an old mystery journal replays identically; studio actions are ignored", () => {
-    const plain = journal(false);
-    const live = plain.reduce<Workbench | undefined>(
-      (wb, r) => ("a" in r ? reduce(wb ?? makeWb(), r.a, r).wb : wb),
-      undefined,
-    );
-    const folded = fold(plain);
-    expect(folded).toStrictEqual(live);
-    expect(folded.version).toBe(1);
-    expect(folded.files).toBeUndefined();
-    expect(folded.orders["o-lore"]).toMatchObject({ state: "completed", costUsd: 0.2 });
-    expect(folded.orders["o-lore"]?.readSet).toBeUndefined();
-
-    const mixed = fold(journal(true));
-    const { seq: _a, ...m } = mixed;
-    const { seq: _b, ...f } = folded;
-    expect(m).toStrictEqual(f);
   });
 });

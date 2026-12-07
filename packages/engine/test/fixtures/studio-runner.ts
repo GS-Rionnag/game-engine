@@ -54,7 +54,7 @@ import {
   type Workbench,
 } from "../../src/burrow";
 import { indexDataset } from "../../src/checks";
-import { createFsPort } from "../../src/project/fs-port";
+import { createFsPort, type PortBlobs } from "../../src/project/fs-port";
 import { FakeClock } from "../burrow/helpers";
 import { MemoryBlobs } from "./memory-fs-port";
 
@@ -69,9 +69,7 @@ export const STUDIO_CONFIG: BurrowConfig = {
   critics: "off",
   softCapUsd: 5,
   hardCapUsd: 10,
-  wallClockMs: 30 * 60_000,
-  studio: true,
-  pins: { promptHashes: {}, cliVersion: "fake-cli 1.0.0" },
+  pins: { promptHashes: {}, cliVersions: { claude: "fake-cli 1.0.0" } },
 };
 
 /** The design the Designer reports (one coder module, `src/game/**`). */
@@ -84,7 +82,7 @@ export const CODER_FILES: Readonly<Record<string, string>> = {
 };
 
 /** The round cards' context: the mini dataset's characters and landmarks; no Codex, no AI audio. */
-const STUDIO_CARDS: CardContext = {
+export const STUDIO_CARDS: CardContext = {
   codexSignedIn: false,
   aiAudioKeySet: false,
   characters: [
@@ -103,7 +101,7 @@ const PROJECT_INPUTS = ["src/**", "assets/**", "sounds/**", "game.json"];
 const isInput = (p: string): boolean => PROJECT_INPUTS.some((g) => globCovers(g, p));
 
 /** The input keys of `wb` (§2.4), from its committed files; canon and Inspector keys once their inputs exist. */
-function studioKeys(wb: Workbench): GateKeys {
+export function studioKeys(wb: Workbench): GateKeys {
   const inputs = Object.values(wb.files ?? {})
     .filter((f) => !f.deleted && isInput(f.path))
     .map((f) => `${foldKey(f.path)}=${f.hash}`)
@@ -153,10 +151,10 @@ function passingProof(dist: Sha256): ProofResult {
 }
 
 /** Everything the build checks did, in order (`build test`, `proof <order>`, `recheck r-1`, `fuzz`, …). */
-type CheckLog = string[];
+export type CheckLog = string[];
 
 /** The fake `BuildChecks` over the live workbench (`wbOf`). */
-function fakeBuildChecks(wbOf: () => Workbench | undefined, log: CheckLog): BuildChecks {
+export function fakeBuildChecks(wbOf: () => Workbench | undefined, log: CheckLog): BuildChecks {
   const keysNow = (): GateKeys => {
     const wb = wbOf();
     if (!wb) throw new Error("studio-runner: the checks ran before the build");
@@ -253,7 +251,7 @@ function reportFor(role: string): BotReport {
   }
 }
 
-interface StudioExecutor extends BotExecutor {
+export interface StudioExecutor extends BotExecutor {
   /** Order ids, in run order. */
   readonly calls: string[];
 }
@@ -265,8 +263,8 @@ export type ReportOverride = (req: BotRunRequest) => unknown;
  * The fake executor. `afterStaging(req)` (optional) runs after the run staged its files and before it returns: a
  * test can hold a run there (`heldUntilAborted`) to kill the engine mid-run with staged, uncommitted files.
  */
-function studioExecutor(opts: {
-  blobs: MemoryBlobs;
+export function studioExecutor(opts: {
+  blobs: PortBlobs;
   wbOf: () => Workbench | undefined;
   afterStaging?: (req: BotRunRequest) => Promise<void> | void;
   report?: ReportOverride;
@@ -339,12 +337,12 @@ function answerFor(q: StudioQuestion): StudioAnswer {
 }
 
 /** What the customer did in one step, if anything. */
-type CustomerMove =
+export type CustomerMove =
   | { kind: "answered"; round: number; ok: boolean }
   | { kind: "approved"; version: number; ok: boolean };
 
 /** Answers the open round, else approves the pending brief; nothing when the customer has no move. */
-function customerStep(engine: BurrowEngine): CustomerMove | undefined {
+export function customerStep(engine: BurrowEngine): CustomerMove | undefined {
   const wb = engine.workbench();
   if (!wb || wb.status !== "running") return undefined;
   const open: QuestionRound | undefined = wb.questions?.rounds.find((r) => !r.answers);
@@ -425,7 +423,7 @@ export async function createStudioBuild(
     resources: { snapshot: () => ({ at: clock.now(), freeMemMb: 16_000, cpus: 8 }) },
     memo: opts.memo ?? memoryMemo(),
     pidLedger: { record: async () => {}, remove: async () => {} },
-    checks: createChecksRunner({ dataset: mini, clock, build }),
+    checks: createChecksRunner({ clock, build }),
     dataset: { index: indexDataset(mini), worldSummary: "The mini world: a bridge, a lantern." },
     studio: { keys: build.keys, cards: () => STUDIO_CARDS },
     onEvent: (e) => events.push(e),

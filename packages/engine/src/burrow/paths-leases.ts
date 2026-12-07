@@ -2,8 +2,7 @@
  * Path leases and write checks for studio orders (WO12.B3a, Phase N §2.1, §2.2, §2.6). Pure: no `node:*`, no timers.
  *
  * - **Leases.** An order's write globs are leased at admission: `acquire` takes them iff none overlaps (folded, whole
- *   segments) a glob another order holds; `release` drops every glob an order holds. `slots.ts` keeps the mystery
- *   slot leases beside these until D1e.
+ *   segments) a glob another order holds; `release` drops every glob an order holds.
  * - **Write checks.** `checkWrites(type, spec, wb)` resolves the globs an order may write, or says why not: every glob
  *   inside the role's `ROLE_WRITE_ROOTS`, none overlapping `READ_ONLY_FOR_BOTS` (`globsOverlap`, so `src/**` is
  *   refused for touching `src/ce/**`); coder, artist, sound and scribe orders need a design `module` they own (writes

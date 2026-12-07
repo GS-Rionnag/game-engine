@@ -22,6 +22,7 @@ import {
   type ResultMemo,
   readJournal,
   reconcile,
+  UnsupportedBuildError,
 } from "../../src/burrow";
 import {
   FakeClock,
@@ -35,8 +36,8 @@ import {
 } from "./helpers";
 
 const PINS: BurrowPins = {
-  promptHashes: { archivist: "a1", planner: "p1", scribe: "s1" },
-  cliVersion: "cli 1.0",
+  promptHashes: { archivist: "a1", scribe: "s1" },
+  cliVersions: { claude: "cli 1.0" },
 };
 
 /** Records for `actions`, seq 1, 2, 3… at 10 ms apart. */
@@ -44,60 +45,48 @@ function records(actions: BurrowAction[]): JournalRecord[] {
   return actions.map((a, i) => ({ seq: i + 1, at: (i + 1) * 10, a }));
 }
 
-const lorePatch = {
-  slot: "lore",
-  ops: [{ op: "append" as const, field: "cards", items: [{ id: "card-bridge" }] }],
-};
-const casePatch = {
-  slot: "case",
-  ops: [{ op: "set" as const, field: "motive", value: "jealousy" }],
-};
-
-const create = (id: string, botType: "archivist" | "planner" | "scribe", slot: string, seq = 0) =>
-  ({
-    t: "order.create",
-    order: makeOrder({ id, botType, slot, createdSeq: seq }),
-  }) as const;
+/** An Archivist order (the brief gate lets only archivists through before an approval). */
+const create = (id: string, seq = 0) =>
+  ({ t: "order.create", order: makeOrder({ id, createdSeq: seq }) }) as const;
 const admit = (orderId: string): BurrowAction => ({ t: "order.admit", orderId });
-const start = (orderId: string, slot: string): BurrowAction => ({
-  t: "order.start",
+const start = (orderId: string): BurrowAction => ({ t: "order.start", orderId, attempt: 1 });
+const done = (orderId: string): BurrowAction => ({
+  t: "order.complete",
   orderId,
-  attempt: 1,
-  readVersions: { [slot]: 0 },
+  report: { summary: "Lore." },
+  costUsd: 0.1,
 });
 
 /**
- * A mid-build journal: o-lore (archivist) and o-case (planner) completed in that order; o-board
- * running; o-mw admitted; o-fern waiting for input; o-x interrupted (a crash between a pause's
- * `order.end interrupted` and its `order.requeue`); o-later still queued.
+ * A mid-build journal (archivists): o-lore and o-case completed in that order; o-board running; o-mw admitted;
+ * o-fern waiting for input; o-x interrupted (a crash between a pause's `order.end interrupted` and its
+ * `order.requeue`); o-later still queued.
  */
 function midBuild(pins: BurrowPins = PINS): JournalRecord[] {
   return records([
     { t: "build.start", buildId: "b-1", prompt: "a mystery", config: makeConfig({ pins }) },
     { t: "bot.spawn", bot: makeBot({ type: "archivist" }) },
-    { t: "bot.spawn", bot: makeBot({ type: "planner" }) },
-    { t: "bot.spawn", bot: makeBot({ type: "scribe" }) },
-    create("o-lore", "archivist", "lore", 1),
+    create("o-lore", 1),
     admit("o-lore"),
-    start("o-lore", "lore"),
-    { t: "order.complete", orderId: "o-lore", patch: lorePatch, costUsd: 0.1 },
-    create("o-case", "planner", "case", 2),
-    create("o-board", "planner", "board", 3),
-    create("o-mw", "scribe", "dialogue/moth-warden-character", 4),
-    create("o-fern", "scribe", "dialogue/old-fern-character", 5),
-    create("o-x", "archivist", "tuning", 6),
-    create("o-later", "scribe", "art/bridge", 7),
+    start("o-lore"),
+    done("o-lore"),
+    create("o-case", 2),
+    create("o-board", 3),
+    create("o-mw", 4),
+    create("o-fern", 5),
+    create("o-x", 6),
+    create("o-later", 7),
     admit("o-case"),
-    start("o-case", "case"),
-    { t: "order.complete", orderId: "o-case", patch: casePatch, costUsd: 0.1 },
+    start("o-case"),
+    done("o-case"),
     admit("o-board"),
-    start("o-board", "board"),
+    start("o-board"),
     admit("o-mw"),
     admit("o-fern"),
-    start("o-fern", "dialogue/old-fern-character"),
+    start("o-fern"),
     { t: "order.end", orderId: "o-fern", to: "input-required", reason: "which room?" },
     admit("o-x"),
-    start("o-x", "tuning"),
+    start("o-x"),
     {
       t: "order.end",
       orderId: "o-x",
@@ -154,7 +143,7 @@ describe("reconcile", () => {
     const after = fold([...recs, ...more]);
     for (const id of requeue) expect(after.orders[id]?.state).toBe("queued");
     // Leases of the interrupted orders were released, so they can be admitted again.
-    expect(after.leases.writers).toEqual({});
+    expect(after.leases.held).toEqual([]);
   });
 
   it("tolerates a torn journal tail", async () => {
@@ -177,38 +166,40 @@ describe("reconcile", () => {
 
   it("replays from the first completed order whose bot type's prompt changed", () => {
     const recs = midBuild();
-    const planner = { ...PINS, promptHashes: { ...PINS.promptHashes, planner: "p2" } };
-    expect(reconcile(recs, planner).replayFrom).toBe("o-case");
     const archivist = { ...PINS, promptHashes: { ...PINS.promptHashes, archivist: "a2" } };
     expect(reconcile(recs, archivist).replayFrom).toBe("o-lore");
+    expect(reconcile(recs, archivist).replay).toEqual(["o-lore", "o-case"]);
     // A type whose prompt changed but has no completed order replays nothing.
     const scribe = { ...PINS, promptHashes: { ...PINS.promptHashes, scribe: "s2" } };
     expect(reconcile(recs, scribe).replayFrom).toBeUndefined();
     // A hash that appeared (or vanished) is a change.
-    const { planner: _p, ...noPlanner } = PINS.promptHashes;
-    expect(reconcile(recs, { ...PINS, promptHashes: noPlanner }).replayFrom).toBe("o-case");
+    const { archivist: _a, ...noArchivist } = PINS.promptHashes;
+    expect(reconcile(recs, { ...PINS, promptHashes: noArchivist }).replayFrom).toBe("o-lore");
     // A new CLI version invalidates every result: replay from the first completion.
-    expect(reconcile(recs, { ...PINS, cliVersion: "cli 2.0" }).replayFrom).toBe("o-lore");
+    expect(reconcile(recs, { ...PINS, cliVersions: { claude: "cli 2.0" } }).replayFrom).toBe(
+      "o-lore",
+    );
     // The in-flight orders are re-queued either way.
-    expect(reconcile(recs, planner).requeue).toEqual(["o-board", "o-mw", "o-fern", "o-x"]);
+    expect(reconcile(recs, archivist).requeue).toEqual(["o-board", "o-mw", "o-fern", "o-x"]);
   });
 
-  it("skips completions that failed (a patch conflict leaves no result)", () => {
+  it("skips completions that failed (an empty completion leaves no result)", () => {
     const recs = records([
       { t: "build.start", buildId: "b-1", prompt: "p", config: makeConfig({ pins: PINS }) },
       { t: "bot.spawn", bot: makeBot({ type: "archivist" }) },
-      { t: "bot.spawn", bot: makeBot({ type: "planner" }) },
-      create("o-empty", "archivist", "lore", 1),
+      create("o-empty", 1),
       admit("o-empty"),
-      start("o-empty", "lore"),
-      { t: "order.complete", orderId: "o-empty", costUsd: 0 }, // no patch, no noop → failed
-      create("o-case", "planner", "case", 2),
+      start("o-empty"),
+      { t: "order.complete", orderId: "o-empty", costUsd: 0 }, // no report, no noop → failed
+      create("o-case", 2),
       admit("o-case"),
-      start("o-case", "case"),
-      { t: "order.complete", orderId: "o-case", patch: casePatch, costUsd: 0 },
+      start("o-case"),
+      done("o-case"),
     ]);
     expect(fold(recs).orders["o-empty"]?.state).toBe("failed");
-    expect(reconcile(recs, { ...PINS, cliVersion: "cli 2.0" }).replayFrom).toBe("o-case");
+    expect(reconcile(recs, { ...PINS, cliVersions: { claude: "cli 2.0" } }).replayFrom).toBe(
+      "o-case",
+    );
   });
 });
 
@@ -248,7 +239,11 @@ describe("prepareResume", () => {
 
 const ASSESS = { satisfied: false, progressing: true, looping: false, note: "on track" };
 const turn = (over: Partial<DirectorTurn> = {}): DirectorTurn => ({ assessment: ASSESS, ...over });
-const LORE: BotRunOutcome = { kind: "done", patch: lorePatch, costUsd: 0.05 };
+const LORE: BotRunOutcome = {
+  kind: "done",
+  report: { summary: "The bridge lore.", cards: [] },
+  costUsd: 0.05,
+};
 
 interface Rig {
   engine: BurrowEngine;
@@ -284,7 +279,7 @@ function rig(opts: {
     resources: { snapshot: () => ({ at: clock.now(), freeMemMb: 16_000, cpus: 8 }) },
     memo: opts.memo,
     pidLedger: { record: async () => {}, remove: async () => {} },
-    checks: { afterWrite: async () => [], onFinishRefused: async () => [] },
+    checks: { afterOrder: async () => [], onFinishRefused: async () => [] },
     dataset: { index: { bySlug: new Map() }, worldSummary: "A bridge." },
     onEvent: () => {},
     config: { newBuildId: () => "b-1" },
@@ -320,7 +315,7 @@ function memoStore(): ResultMemo & { puts: string[] } {
 
 const T_LORE = turn({
   spawn: [{ type: "archivist", name: "Ash" }],
-  orders: [{ id: "o-lore", to: "archivist-1", task: "Write the lore.", slot: "lore" }],
+  orders: [{ id: "o-lore", to: "archivist-1", task: "Gather the lore." }],
 });
 
 describe("engine.resume", () => {
@@ -350,7 +345,7 @@ describe("engine.resume", () => {
 
   it("reports where to replay from when the app's pins differ from the build's", () => {
     const r = rig({ turns: [], memo: memoStore(), clockStart: 10_000 });
-    const plan = r.engine.resume(midBuild(), { ...PINS, cliVersion: "cli 2.0" });
+    const plan = r.engine.resume(midBuild(), { ...PINS, cliVersions: { claude: "cli 2.0" } });
     expect(plan.replayFrom).toBe("o-lore");
   });
 
@@ -362,10 +357,7 @@ describe("engine.resume", () => {
       script: { "o-lore": { outcome: LORE, delayMs: 1000 } },
       memo,
     });
-    a.engine.start(
-      "a mystery at the old bridge",
-      makeConfig({ critics: "off", studio: false, pins: PINS }),
-    );
+    a.engine.start("a lantern on the old bridge", makeConfig({ critics: "off", pins: PINS }));
     await advance(a, 400);
     expect(fold(a.records).orders["o-lore"]?.state).toBe("running");
     const snapshot = [...a.records];
@@ -382,7 +374,7 @@ describe("engine.resume", () => {
     expect(b.calls).toEqual([]);
     const wb = b.engine.workbench();
     expect(wb?.orders["o-lore"]?.state).toBe("completed");
-    expect(wb?.slots.lore?.value).toEqual({ cards: [{ id: "card-bridge" }] });
+    expect(wb?.orders["o-lore"]?.report).toMatchObject({ summary: "The bridge lore." });
     const ends = b.records.flatMap((x) =>
       "a" in x && "orderId" in x.a && x.a.orderId === "o-lore" ? [x.a.t] : [],
     );
@@ -402,7 +394,6 @@ describe("engine.resume", () => {
 describe("planResume: studio replay by path", () => {
   const SPINS: BurrowPins = {
     promptHashes: { designer: "d1", coder: "c1", artist: "a1", sound: "s1" },
-    cliVersion: "2.0.0",
     cliVersions: { claude: "2.0.0" },
   };
 
@@ -415,7 +406,7 @@ describe("planResume: studio replay by path", () => {
     seq: number,
     id: string,
     botType: "designer" | "coder" | "artist" | "sound",
-    readSet: ReadEntry[],
+    reads: ReadEntry[],
     writes: FileWrite[],
   ): { order: OrderRecord; rec: JournalRecord } {
     return {
@@ -425,7 +416,7 @@ describe("planResume: studio replay by path", () => {
         botId: `${botType}-1`,
         state: "completed",
         createdSeq: seq,
-        readSet,
+        reads,
       }),
       rec: { seq, at: seq, a: { t: "order.complete", orderId: id, writes, costUsd: 0 } },
     };
@@ -436,7 +427,7 @@ describe("planResume: studio replay by path", () => {
     pins: BurrowPins = SPINS,
   ) {
     const wb = makeWb({
-      config: makeConfig({ studio: true, pins }),
+      config: makeConfig({ pins }),
       orders: Object.fromEntries(orders.map((o) => [o.order.id, o.order])),
     });
     return { wb, records: orders.map((o) => o.rec) };
@@ -499,16 +490,13 @@ describe("planResume: studio replay by path", () => {
     expect(planResume(wb, records, now).replay).toEqual(["o-design", "o-art"]);
   });
 
-  it("replays everything when the CLI version changed (per provider; the old pin counts as claude's)", () => {
+  it("replays everything when the CLI version of any provider changed", () => {
     const { wb, records } = studioBuild([design(), core(), art()]);
     const plan = planResume(wb, records, { ...SPINS, cliVersions: { claude: "2.1.0" } });
     expect(plan.replayFrom).toBe("o-design");
     expect(plan.replay).toEqual(["o-design", "o-core", "o-art"]);
-    // The same version, spelled only through the legacy field, is no change.
-    const legacy = studioBuild([design()], { ...SPINS });
-    expect(planResume(legacy.wb, legacy.records, { ...SPINS }).replayFrom).toBeUndefined();
-    const { cliVersions: _c, ...old } = SPINS;
-    expect(planResume(legacy.wb, legacy.records, old).replayFrom).toBeUndefined();
+    const codex = { ...SPINS, cliVersions: { claude: "2.0.0", codex: "0.9.0" } };
+    expect(planResume(wb, records, codex).replayFrom).toBe("o-design");
   });
 
   it("changes nothing when no pin changed, and replays nothing for a role with no completed order", () => {
@@ -517,17 +505,19 @@ describe("planResume: studio replay by path", () => {
     const now = { ...SPINS, promptHashes: { ...SPINS.promptHashes, sound: "s2" } };
     expect(planResume(wb, records, now).replay).toBeUndefined();
   });
+});
 
-  it("leaves mystery plans exactly as they were: no replay list, the CLI pin is cliVersion", () => {
-    const recs = midBuild();
-    const plan = reconcile(recs, {
-      ...PINS,
-      promptHashes: { ...PINS.promptHashes, planner: "p2" },
-    });
-    expect(plan.replayFrom).toBe("o-case");
-    expect("replay" in plan).toBe(false);
-    // `cliVersions` is ignored on a mystery build.
-    const same = reconcile(recs, { ...PINS, cliVersions: { claude: "other" } });
-    expect(same.replayFrom).toBeUndefined();
+describe("an old journal without per-provider CLI pins", () => {
+  it("is refused with a clear unsupported-old-build error, not a crash", () => {
+    const oldPins = {
+      promptHashes: { archivist: "a1" },
+      cliVersion: "cli 1.0",
+    } as unknown as BurrowPins;
+    const recs = records([
+      { t: "build.start", buildId: "b-old", prompt: "p", config: makeConfig({ pins: oldPins }) },
+    ]);
+    expect(() => reconcile(recs, PINS)).toThrow(UnsupportedBuildError);
+    expect(() => reconcile(recs, PINS)).toThrow(/unsupported old build/);
+    expect(() => reconcile(midBuild(), oldPins)).toThrow(/the app's pins have no cliVersions/);
   });
 });

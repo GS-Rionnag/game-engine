@@ -12,7 +12,6 @@ import {
   type SchedulerInput,
   SPAWN_STAGGER_MS,
   schedule,
-  slotHeld,
   type Workbench,
 } from "../../src/burrow";
 import { makeConfig, makeOrder, makeWb } from "./helpers";
@@ -24,14 +23,14 @@ const freeFor = (n: number) => MEM_RESERVE_MB + n * MEM_PER_RUN_MB;
 interface OrdOpts {
   state?: OrderState;
   type?: MakerBotType;
-  slot?: OrderRecord["slot"];
+  writes?: OrderRecord["writes"];
   deps?: OrderId[];
   priority?: number;
   queuedAt?: number;
   prefixKey?: string;
 }
 
-/** An order with its own slot and prefix key unless told otherwise; critics write no slot. */
+/** An order with its own prefix key unless told otherwise; it writes nothing unless `writes` is given. */
 function ord(id: string, o: OrdOpts = {}): OrderRecord {
   const botType = o.type ?? "archivist";
   const base = makeOrder({ id, botType, botId: `${botType}-1` });
@@ -43,25 +42,25 @@ function ord(id: string, o: OrdOpts = {}): OrderRecord {
       ...(o.priority !== undefined ? { priority: o.priority } : {}),
     },
     state: o.state ?? "queued",
-    slot: o.slot !== undefined ? o.slot : botType === "critic" ? null : `dialogue/${id}`,
+    ...(o.writes ? { writes: o.writes } : {}),
     queuedAt: o.queuedAt ?? 0,
     prefixKey: o.prefixKey ?? id,
   };
 }
 
-/** A workbench holding `orders`; admitted/running/input-required ones hold their write lease. */
+/** A workbench holding `orders`; admitted/running/input-required ones hold their write leases. */
 function wbOf(orders: OrderRecord[], crew: CrewSize = "large"): Workbench {
-  const writers: Record<string, OrderId> = {};
-  for (const o of orders) {
-    if (o.slot && ["admitted", "running", "input-required"].includes(o.state))
-      writers[o.slot] = o.id;
-  }
+  const held = orders
+    .filter((o) => ["admitted", "running", "input-required"].includes(o.state))
+    .flatMap((o) => (o.writes ?? []).map((glob) => ({ glob, order: o.id })));
   return makeWb({
     config: makeConfig({ crew }),
     orders: Object.fromEntries(orders.map((o) => [o.id, o])),
-    leases: { writers },
+    leases: { held },
   });
 }
+
+const DESIGN = { type: "designer" as const, writes: ["design.md"] };
 
 function inp(wb: Workbench, over: Partial<SchedulerInput> = {}): SchedulerInput {
   return {
@@ -92,28 +91,21 @@ describe("scheduler: waits", () => {
     expect(schedule(inp(wb)).waits).toEqual({ b: "dependency" });
   });
 
-  it("scope: a write slot leased by another order blocks admission", () => {
-    const wb = wbOf([
-      ord("a", { state: "running", slot: "lore" }),
-      ord("b", { slot: "lore" }),
-      ord("c"),
-    ]);
+  it("scope: a path leased by another order blocks admission", () => {
+    const wb = wbOf([ord("a", { ...DESIGN, state: "running" }), ord("b", DESIGN), ord("c")]);
     const r = schedule(inp(wb));
     expect(r.waits).toEqual({ b: "scope" });
     expect(r.admit).toEqual(["c"]);
   });
 
-  it("scope: two queued orders for one slot — only the better-ranked is admitted", () => {
-    const wb = wbOf([
-      ord("a", { slot: "case", queuedAt: 5 }),
-      ord("b", { slot: "case", queuedAt: 1 }),
-    ]);
+  it("scope: two queued orders for one path — only the better-ranked is admitted", () => {
+    const wb = wbOf([ord("a", { ...DESIGN, queuedAt: 5 }), ord("b", { ...DESIGN, queuedAt: 1 })]);
     const r = schedule(inp(wb));
     expect(r.admit).toEqual(["b"]);
     expect(r.waits).toEqual({ a: "scope" });
   });
 
-  it("scope: orders without a write slot (critics) are never scope-blocked", () => {
+  it("scope: orders that write nothing (critics) are never scope-blocked", () => {
     const wb = wbOf([ord("c1", { type: "critic" }), ord("c2", { type: "critic" })]);
     expect(schedule(inp(wb)).admit).toEqual(["c1", "c2"]);
   });
@@ -156,12 +148,12 @@ describe("scheduler: waits", () => {
     expect(r.admit).toEqual(["p"]);
   });
 
-  it("per-type cap: a 4th scribe waits while other types still run", () => {
+  it("per-type cap: a 4th tester waits while other types still run", () => {
     const wb = wbOf([
-      ord("s1", { type: "scribe", state: "running" }),
-      ord("s2", { type: "scribe", state: "running" }),
-      ord("s3", { type: "scribe", state: "running" }),
-      ord("s4", { type: "scribe" }),
+      ord("s1", { type: "tester", state: "running" }),
+      ord("s2", { type: "tester", state: "running" }),
+      ord("s3", { type: "tester", state: "running" }),
+      ord("s4", { type: "tester" }),
       ord("a1"),
     ]);
     const r = schedule(inp(wb));
@@ -198,12 +190,9 @@ describe("scheduler: waits", () => {
   });
 
   it("input-required orders keep their lease but do not use a run slot", () => {
-    const wb = wbOf([ord("a", { state: "input-required", slot: "lore" }), ord("b")], "small");
+    const wb = wbOf([ord("a", { ...DESIGN, state: "input-required" }), ord("b")], "small");
     expect(schedule(inp(wb, { throttle: 1 })).admit).toEqual(["b"]);
-    const blocked = wbOf([
-      ord("a", { state: "input-required", slot: "lore" }),
-      ord("b", { slot: "lore" }),
-    ]);
+    const blocked = wbOf([ord("a", { ...DESIGN, state: "input-required" }), ord("b", DESIGN)]);
     expect(schedule(inp(blocked)).waits).toEqual({ b: "scope" });
   });
 });
@@ -283,8 +272,8 @@ describe("scheduler: spawn stagger", () => {
   const three = () =>
     wbOf([
       ord("a", { type: "archivist", queuedAt: 1 }),
-      ord("b", { type: "planner", queuedAt: 2 }),
-      ord("c", { type: "scribe", queuedAt: 3 }),
+      ord("b", { type: "tester", queuedAt: 2 }),
+      ord("c", { type: "inspector", queuedAt: 3 }),
     ]);
 
   it("starts at most one order per call; wakeAt is one stagger later", () => {
@@ -329,7 +318,7 @@ describe("scheduler: spawn stagger", () => {
 describe("scheduler: same-prefix hold", () => {
   const leader = ord("lead", { state: "running", prefixKey: "P" });
   const sibling = () => ord("sib", { prefixKey: "P", queuedAt: 5 });
-  const other = () => ord("other", { type: "planner" });
+  const other = () => ord("other", { type: "tester" });
   const mk = () => wbOf([leader, sibling(), other()]);
 
   it("a sibling waits (as 'dependency') while the leader has no first event; others go on", () => {
@@ -409,14 +398,6 @@ describe("runCap", () => {
     });
     expect(runCap(i)).toBe(4); // 2400 / 600
     expect(runCap(i, "m")).toBe(3); // ⌊2400 / 750⌋
-  });
-});
-
-describe("slotHeld", () => {
-  it("returns the holder of a leased slot, or undefined", () => {
-    const wb = makeWb({ leases: { writers: { lore: "o-1" } } });
-    expect(slotHeld(wb, "lore")).toBe("o-1");
-    expect(slotHeld(wb, "case")).toBeUndefined();
   });
 });
 

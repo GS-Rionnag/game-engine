@@ -1,18 +1,19 @@
 /**
  * Content-addressed memo of bot run results: key = sha256 of the canonical JSON of
- * `{promptFileHash, model, effort, inputSlice}` (object keys sorted at every depth, so key order never matters).
+ * `{promptFileHash, model, effort, inputSlice, provider, cliVersion}` (object keys sorted at every depth, so key order
+ * never matters).
  * The file memo keeps one `<key>.json` per result, written to a temp file and renamed into place; an unreadable or
  * malformed file is a miss.
  *
- * Studio (WO12.B8): the key adds the provider (always `"claude"`: every bot runs on Claude) and the CLI version, so a
- * new CLI never hits an old result. A result stores the commit's `writes` (and `reads`, `report`); a hit is valid only
+ * WO12.B8: the key carries the provider (always `"claude"`: every bot runs on Claude) and the CLI version, so a new
+ * CLI never hits an old result. A result stores the commit's `writes` (and `reads`, `report`); a hit is valid only
  * if every blob those writes name still exists, which the host checks through the injected `hasBlob` (this module
  * never imports the blob store). A result with writes and no `hasBlob` is a miss: it cannot be verified.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BotRunOutcome, OrderRecord } from "./types";
+import type { BotRunOutcome } from "./types";
 
 /** Every bot runs on Claude (owner direction): a constant key field, never a per-role choice. */
 const MEMO_PROVIDER = "claude";
@@ -22,8 +23,8 @@ export interface MemoKeyInput {
   model: string;
   effort: string;
   inputSlice: unknown;
-  /** Studio: the CLI version the run used. Present → the key also carries the provider. Mystery leaves it out. */
-  cliVersion?: string | undefined;
+  /** The CLI version the run used. */
+  cliVersion: string;
 }
 
 export interface ResultMemo {
@@ -43,26 +44,10 @@ function canonicalJson(v: unknown): string {
 
 export function memoKey(input: MemoKeyInput): string {
   const { promptFileHash, model, effort, inputSlice, cliVersion } = input;
-  const studio = cliVersion === undefined ? {} : { provider: MEMO_PROVIDER, cliVersion };
+  const provider = MEMO_PROVIDER;
   return createHash("sha256")
-    .update(canonicalJson({ promptFileHash, model, effort, inputSlice, ...studio }))
+    .update(canonicalJson({ promptFileHash, model, effort, inputSlice, provider, cliVersion }))
     .digest("hex");
-}
-
-/**
- * The `memoKey` an order's `order.complete` carries. Mystery keeps the first key an order got (absent when it already
- * has one). Studio always records the fresh key (absent for a memo hit): `order.rerun` drops a stale run's key, and
- * the re-run records the key it was computed with. A noop keeps its key like any other result (the engine adds it
- * to every studio `order.complete`, noop or not).
- * @public
- */
-export function completionMemoKey(
-  order: Pick<OrderRecord, "memoKey">,
-  fresh: string | undefined,
-  studio: boolean,
-): string | undefined {
-  if (studio) return fresh;
-  return order.memoKey === undefined ? fresh : undefined;
 }
 
 const KEY = /^[0-9a-f]{64}$/;

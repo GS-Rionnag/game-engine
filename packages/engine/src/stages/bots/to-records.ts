@@ -3,7 +3,7 @@
  * validated report) into the Burrow actions that record it. Pure: no I/O, inputs are never mutated. The engine loop
  * calls it inside the run's try (WO12.B10), so `invalid` retries; it adds the memo key itself (noop or not).
  *
- * Error boundary (as in `to-patch.ts`): a mistake by the CALLER (a role that has no studio report) throws
+ * Error boundary: a mistake by the CALLER (a role that has no studio report) throws
  * `ToRecordsCallerError`; `{ kind: "invalid" }` is for problems in the MODEL's output (it fails its report schema,
  * names an asset it did not write, wrote more files than one order may), which a retry with the reason can fix. A
  * hostile report never throws: it is `invalid`.
@@ -42,7 +42,7 @@ export type ToRecordsResult =
   | { kind: "declined"; reason: string }
   | { kind: "invalid"; reason: string };
 
-/** `toRecords` was asked about a role that has no studio report (director, critic, the mystery's planner…). A caller bug. @public */
+/** `toRecords` was asked about a role that has no studio report (director, critic…). A caller bug. @public */
 export class ToRecordsCallerError extends Error {
   constructor(readonly role: string) {
     super(`${role} has no studio report to record`);

@@ -2,13 +2,14 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type BotRunOutcome, completionMemoKey, createFileMemo, memoKey } from "../../src/burrow";
+import { type BotRunOutcome, createFileMemo, memoKey } from "../../src/burrow";
 
 const base = {
   promptFileHash: "abc",
   model: "sonnet",
   effort: "low",
   inputSlice: { a: 1, b: [1, 2] },
+  cliVersion: "2.0.0",
 };
 
 describe("memoKey", () => {
@@ -21,6 +22,7 @@ describe("memoKey", () => {
         effort: "low",
         model: "sonnet",
         promptFileHash: "abc",
+        cliVersion: "2.0.0",
       }),
     ).toBe(k);
   });
@@ -82,11 +84,7 @@ describe("createFileMemo", () => {
 const H1 = "1".repeat(64);
 const H2 = "2".repeat(64);
 
-describe("memoKey: studio", () => {
-  it("is the mystery key until a CLI version is given", () => {
-    expect(memoKey({ ...base, cliVersion: undefined })).toBe(memoKey(base));
-  });
-
+describe("memoKey: the CLI version", () => {
   it("adds the provider and the CLI version: a new CLI is a miss", () => {
     const k = memoKey({ ...base, cliVersion: "2.1.0" });
     expect(k).not.toBe(memoKey(base));
@@ -184,18 +182,5 @@ describe("createFileMemo: committed writes", () => {
       await writeFile(join(dir, `${k}.json`), JSON.stringify({ kind: "done", costUsd: 0, writes }));
       expect(await memo.get(k)).toBeUndefined();
     }
-  });
-});
-
-describe("completionMemoKey", () => {
-  it("mystery keeps the first key an order got", () => {
-    expect(completionMemoKey({}, "new", false)).toBe("new");
-    expect(completionMemoKey({ memoKey: "first" }, "new", false)).toBeUndefined();
-  });
-
-  it("studio always records the fresh key: a stale run's key is not reused on the re-run", () => {
-    expect(completionMemoKey({ memoKey: "stale-run" }, "fresh", true)).toBe("fresh");
-    expect(completionMemoKey({}, "fresh", true)).toBe("fresh");
-    expect(completionMemoKey({ memoKey: "stale-run" }, undefined, true)).toBeUndefined();
   });
 });

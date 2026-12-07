@@ -12,38 +12,35 @@
  * | turns  | turns ≥ `maxDirectorTurns` | `pause`                                             |
  * | cost   | spent ≥ soft cap         | `notice` (once, to the Director)                      |
  *
- * `checkBudgets` keeps the softer signals: the "few left" warnings, the bounce and card limits (a slot
- * past its bounces fails its order and goes to the Director; no new card past the second) and the
- * stall counter. The forced final turn comes from the stall counter reaching 3.
+ * `checkBudgets` keeps the softer signals: the "few left" warnings, the bounce limit (a work item past its
+ * bounces fails its order and goes to the Director) and the stall counter. The forced final turn comes from the stall counter reaching 3.
  *
  * The limits in force live in the workbench (`wb.limits`, WO12.B9b): the reducer lifts them on a "continue"
  * (`crew.resume` from a budget pause → `continueStep`) and on a host `budget.raise` (→ `applyRaise`). Every reader
  * (the engine, `validate`, the ledger) goes through `budgetLimits`.
  */
-import type { Slot } from "@ce/contracts";
 import {
   CONTINUE_COST_STEP_SHARE,
   CONTINUE_ORDERS_STEP,
   CONTINUE_TURNS_STEP,
-  MAX_BOUNCES_PER_SLOT,
+  MAX_BOUNCES_PER_WORK,
   MAX_DIRECTOR_TURNS,
   MAX_ORDERS,
-  MAX_QUESTION_CARDS,
   STALL_FORCE_FINAL_TURNS,
 } from "./constants";
 import type { BudgetLimits, Workbench } from "./types";
 
 export type { BudgetLimits } from "./types";
 
-export type BudgetKind = "turns" | "orders" | "bounces" | "cards";
+export type BudgetKind = "turns" | "orders" | "bounces";
 
 /** One budget at or near its limit. @public */
 export interface BudgetBreach {
   kind: BudgetKind;
   used: number;
   limit: number;
-  /** `bounces` only: the slot. */
-  slot?: Slot;
+  /** `bounces` only: the work key (a module id, else the sorted folded writes). */
+  work?: string;
   /** Plain words for the Director's ledger. */
   reason: string;
 }
@@ -237,8 +234,8 @@ function stallOf(wb: Workbench): StallCount {
 
 /**
  * The softer budget signals of the build. Time is not a budget (the arguments stay for the callers'
- * sake). Breaches are listed in `BudgetKind` order, bounces by slot. `exceeded` means nothing more of
- * that kind is allowed (a slot past its bounces fails its order; no new question card) and fails nothing.
+ * sake). Breaches are listed in `BudgetKind` order, bounces by work key. `exceeded` means nothing more of
+ * that kind is allowed (a work item past its bounces fails its order) and fails nothing.
  */
 export function checkBudgets(
   wb: Workbench,
@@ -271,35 +268,26 @@ export function checkBudgets(
     });
   }
 
-  for (const slot of Object.keys(wb.failuresBySlot).sort()) {
-    const n = wb.failuresBySlot[slot] ?? 0;
-    if (n > MAX_BOUNCES_PER_SLOT) {
+  const failures = wb.failuresByWork ?? {};
+  for (const work of Object.keys(failures).sort()) {
+    const n = failures[work] ?? 0;
+    if (n > MAX_BOUNCES_PER_WORK) {
       exceeded.push({
         kind: "bounces",
         used: n,
-        limit: MAX_BOUNCES_PER_SLOT,
-        slot,
-        reason: `${slot} failed or bounced ${n} times, past ${MAX_BOUNCES_PER_SLOT} and its escalation`,
+        limit: MAX_BOUNCES_PER_WORK,
+        work,
+        reason: `${work} failed or bounced ${n} times, past ${MAX_BOUNCES_PER_WORK} and its escalation`,
       });
-    } else if (n === MAX_BOUNCES_PER_SLOT) {
+    } else if (n === MAX_BOUNCES_PER_WORK) {
       warn.push({
         kind: "bounces",
         used: n,
-        limit: MAX_BOUNCES_PER_SLOT,
-        slot,
-        reason: `${slot} failed or bounced ${n} times; the next attempt is its one escalation`,
+        limit: MAX_BOUNCES_PER_WORK,
+        work,
+        reason: `${work} failed or bounced ${n} times; the next attempt is its one escalation`,
       });
     }
-  }
-
-  const cards = wb.questionCards.used;
-  if (cards >= MAX_QUESTION_CARDS) {
-    exceeded.push({
-      kind: "cards",
-      used: cards,
-      limit: MAX_QUESTION_CARDS,
-      reason: `both question cards are used; no more questions to the player`,
-    });
   }
 
   const stall = stallOf(wb);

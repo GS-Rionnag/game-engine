@@ -7,14 +7,14 @@
  * ones before: cancel → retire → spawn → brief → orders → mute → ask → waive. So a retire may count a same-turn
  * cancel, a spawn may use room a retire freed, and an order may go to a bot spawned this turn.
  *
- * Studio builds (`config.studio`, WO12.B4, Phase N §2.1, §2.3, §2.6): orders carry no slot. Each one passes, in order,
+ * Orders (WO12.B4, Phase N §2.1, §2.3, §2.6) write files, not slots. Each one passes, in order,
  * the brief gate (`orderGateProblem`: only Archivist orders before the first approval; a pending revision, or a brief
  * proposed in the same turn, holds every other role), a non-empty `writes`, `checkWrites` (module roles need their own
  * design module; designer/Builder/archivist may not name one; the Builder only while the test build fails), and the
  * role's readiness: makers need the design to fit the approved brief (`designProblems`), the Inspector captured text,
  * the tester a clean test build, a critic a passed proof. A studio order can't be met by a dependency: the Director
- * orders it once its inputs exist. The ask takes `studio` only in a studio build and the legacy list only otherwise;
- * a turn's `brief` is checked with `canPropose`. Mystery-only roles (planner, tinker, tuner) are refused.
+ * orders it once its inputs exist. The ask takes a studio round (`ask.studio`); the legacy list is refused. A turn's
+ * `brief` is checked with `canPropose`. Roles outside `STUDIO_ROLES` (planner, tinker, tuner) are refused.
  * With the current input keys (`GateKeys`, WO12.B6) readiness is judged at them: the tester needs a clean test build
  * of the current files, a critic a passed proof of the current dist, the Inspector captured text from a proof of the
  * current dist — a stale `test.ok` or proof satisfies none of them. Without keys only the records' own links count.
@@ -33,7 +33,6 @@ import {
   type OrderState,
   type PathGlob,
   refusePath,
-  type Slot,
   STUDIO_ROLES,
 } from "@ce/contracts";
 import {
@@ -44,129 +43,11 @@ import {
   studioAskProblems,
 } from "./brief-gate";
 import { budgetLimits } from "./budgets";
-import { CREW_CAPS, MAX_QUESTION_CARDS, slotKind } from "./constants";
+import { CREW_CAPS } from "./constants";
 import { FUZZ_PERSONA, type GateKeys } from "./gates";
 import { isTerminal } from "./order-machine";
 import { checkWrites, type WriteRefusalCode, type WriteSpec } from "./paths-leases";
-import { deriveSlot, hasRole, resolveReads, UnknownRoleError } from "./slots";
 import type { BotRecord, DatasetIndex, OrderRecord, Rejection, Workbench } from "./types";
-
-/**
- * One unmet precondition. `by` lists what a dependency must write to meet it: an exact slot
- * (`dialogue/owl`) or a kind (`case`, `dialogue`). Empty when no dependency can meet it.
- */
-interface Need {
-  reason: string;
-  by: readonly string[];
-}
-
-type NeedsOf = (spec: OrderSpec, wb: Workbench, slot: Slot | null) => Need[];
-
-const CONTENT_KINDS = ["lore", "case", "board", "dialogue", "art", "blueprint", "tuning"] as const;
-
-/** The case file's cast (`{ id, role? }` entries; `role: "player"` is the playable character). */
-function castOf(wb: Workbench): { id: string; player: boolean }[] | null {
-  const cast = wb.slots.case?.value.cast;
-  if (!Array.isArray(cast)) return null;
-  const out: { id: string; player: boolean }[] = [];
-  for (const c of cast) {
-    const m = c as { id?: unknown; role?: unknown } | null;
-    if (typeof m?.id === "string") out.push({ id: m.id, player: m.role === "player" });
-  }
-  return out;
-}
-
-const need = (reason: string, ...by: string[]): Need => ({ reason, by });
-const has = (wb: Workbench, slot: string): boolean => wb.slots[slot] !== undefined;
-
-export const NEEDS: Partial<Record<MakerBotType, NeedsOf>> = {
-  archivist: () => [],
-  planner: (_s, wb) => {
-    const cards = wb.slots.lore?.value.cards;
-    return Array.isArray(cards) && cards.length > 0
-      ? []
-      : [need("the planner needs a lore slot with at least one card", "lore")];
-  },
-  scribe: (_s, wb, slot) => {
-    const c = wb.slots.case;
-    if (!c) return [need("the scribe needs a locked case file; there is none yet", "case")];
-    if (!c.locked) return [need("the scribe needs the case file locked; it isn't yet", "case")];
-    const slug = slot?.slice("dialogue/".length) ?? "";
-    const cast = castOf(wb) ?? [];
-    return cast.some((m) => m.id === slug)
-      ? []
-      : [need(`${slug} is not in the locked case file's cast`)];
-  },
-  artist: (_s, wb) => (has(wb, "case") ? [] : [need("the artist needs a case file", "case")]),
-  tinker: (_s, wb) => {
-    const out: Need[] = [];
-    if (!has(wb, "case")) out.push(need("the tinker needs a case file", "case"));
-    if (!has(wb, "board")) out.push(need("the tinker needs a board", "board"));
-    const cast = castOf(wb);
-    if (cast === null) {
-      out.push(need("the tinker needs dialogue for every non-player cast member", "dialogue"));
-    } else {
-      for (const m of cast) {
-        const d = `dialogue/${m.id}`;
-        if (!m.player && !has(wb, d)) out.push(need(`the tinker needs ${d}`, d));
-      }
-    }
-    return out;
-  },
-  tuner: (_s, wb) =>
-    has(wb, "blueprint") ? [] : [need("the tuner needs a blueprint", "blueprint")],
-  inspector: (_s, wb) =>
-    Object.keys(wb.slots).some((s) => (CONTENT_KINDS as readonly string[]).includes(slotKind(s)))
-      ? []
-      : [need("the inspector needs at least one content slot to inspect", ...CONTENT_KINDS)],
-  critic: (_s, wb) =>
-    has(wb, "blueprint") ? [] : [need("a critic needs a blueprint", "blueprint")],
-};
-
-/**
- * Typed order preconditions on the current workbench; `null` when met, else the reason.
- * - archivist: none (it reads the dataset).
- * - planner: a `lore` slot whose `cards` list has ≥ 1 card.
- * - scribe: a locked case file whose cast has the slug of its `dialogue/<slug>` slot.
- * - artist: a case file.
- * - tinker: case + board + `dialogue/<id>` for every non-player cast member (`role !== "player"`).
- * - tuner: a blueprint.
- * - inspector: at least one content slot (lore, case, board, dialogue, art, blueprint, tuning).
- * - critic: a blueprint.
- *
- * In `validateTurn`, an unmet precondition is still met by dependencies: each missing slot must be
- * written by an order in the transitive `dependsOn` closure that will still run (an accepted order of
- * this turn, or an existing order that is not completed, failed, canceled or rejected). A completed
- * dependency doesn't count (it already ran and left the slot missing). A scribe slug outside a locked
- * cast can't be met by any dependency.
- */
-export const PRECONDITIONS: Partial<
-  Record<MakerBotType, (spec: OrderSpec, wb: Workbench, slot: Slot | null) => string | null>
-> = Object.fromEntries(
-  Object.entries(NEEDS).map(([type, needs]) => [
-    type,
-    (spec: OrderSpec, wb: Workbench, slot: Slot | null) =>
-      needs(spec, wb, slot)
-        .map((n) => n.reason)
-        .join("; ") || null,
-  ]),
-);
-
-/** `type`'s precondition check; throws `UnknownRoleError` for a role with no entry. */
-export function preconditionOf(
-  type: MakerBotType,
-): (spec: OrderSpec, wb: Workbench, slot: Slot | null) => string | null {
-  const check = Object.hasOwn(PRECONDITIONS, type) ? PRECONDITIONS[type] : undefined;
-  if (check === undefined) throw new UnknownRoleError(type);
-  return check;
-}
-
-/** `type`'s unmet needs; throws `UnknownRoleError` for a role with no entry. */
-function needsOf(type: MakerBotType): NeedsOf {
-  const needs = Object.hasOwn(NEEDS, type) ? NEEDS[type] : undefined;
-  if (needs === undefined) throw new UnknownRoleError(type);
-  return needs;
-}
 
 export interface TurnValidation {
   /** The turn with every rejected item removed (an emptied list is dropped). */
@@ -182,21 +63,11 @@ const IN_FLIGHT: readonly OrderState[] = ["admitted", "running", "input-required
 /** Existing orders that will never complete. */
 const DEAD: readonly OrderState[] = ["failed", "canceled", "rejected"];
 
-/** Whether every engine table (write/read slots, needs, preconditions) has an entry for `type`. */
-export const isKnownRole = (type: string): boolean =>
-  hasRole(type) && Object.hasOwn(NEEDS, type) && Object.hasOwn(PRECONDITIONS, type);
-
 const isMaker = (t: string): t is MakerBotType => t !== "director";
-/** The plain reason for a role the engine has no table entry for yet. */
-const notYet = (type: string) => `role not available yet (${type})`;
 const STUDIO_ROLE_SET: ReadonlySet<string> = new Set(STUDIO_ROLES);
-/** A role a studio build may spawn and order (every studio role but the director). */
-const isStudioRole = (type: string): boolean => type !== "director" && STUDIO_ROLE_SET.has(type);
-/** Whether `type` can be spawned and ordered in this build; else the plain reason. */
-const roleProblem = (type: string, studio: boolean): string | null => {
-  if (studio) return isStudioRole(type) ? null : `the ${type} is not a studio role`;
-  return isKnownRole(type) ? null : notYet(type);
-};
+/** Whether `type` can be spawned and ordered (every studio role but the director); else the plain reason. */
+const roleProblem = (type: string): string | null =>
+  type !== "director" && STUDIO_ROLE_SET.has(type) ? null : `the ${type} is not a studio role`;
 const nameKey = (n: string) => n.trim().toLowerCase();
 
 /** Why an item is rejected: `at` is appended to the item's path (`""`, `.to`, `.refs[1]`). */
@@ -211,10 +82,9 @@ interface Cand {
   spec: OrderSpec;
   bot: BotRecord;
   type: MakerBotType;
-  slot: Slot | null;
 }
 
-/** What an accepted studio order resolved to (`writes` absent: decided at admission). */
+/** What an accepted order resolved to (`writes` absent: decided at admission). */
 interface Granted {
   writes?: PathGlob[];
   module?: ModuleId;
@@ -419,7 +289,6 @@ export function validateTurn(
   keys?: GateKeys,
 ): TurnValidation {
   const rej: Record<string, Rejection[]> = {};
-  const studio = wb.config.studio === true;
   /** Keeps the items without a problem; records a rejection for each one with. In item order. */
   const sift = <T>(
     field: string,
@@ -466,7 +335,7 @@ export function validateTurn(
   const spawned = sift("spawn", turn.spawn, (s) => {
     const name = s.name.trim();
     if (!isMaker(s.type)) return bad(".type", `${s.type} can't be spawned`);
-    const role = roleProblem(s.type, studio);
+    const role = roleProblem(s.type);
     if (role) return bad(".type", role);
     if (name.length === 0 || name.length > 32) {
       return bad(".name", "a bot name must be 1 to 32 characters");
@@ -492,8 +361,8 @@ export function validateTurn(
     return null;
   });
 
-  // brief (studio only; a mystery build drops it, as before): the reducer's own `canPropose`.
-  let brief = studio ? turn.brief : undefined;
+  // brief: the reducer's own `canPropose`.
+  let brief = turn.brief;
   if (brief !== undefined) {
     const why = canPropose(wb, brief);
     if (why.length > 0) {
@@ -519,15 +388,10 @@ export function validateTurn(
     return j === -1 ? null : bad(`.pair[${j}]`, `there is no bot ${m.pair?.[j]}`);
   });
 
-  // ask: `studio` only in a studio build, the legacy list only otherwise (§2.3, A1a); a legacy ask spends one
-  // question card, ≤ MAX_QUESTION_CARDS per build.
+  // ask: a studio round only (§2.3, A1a); the legacy question list is refused.
   let ask = turn.ask;
-  if (ask?.studio !== undefined && !studio) {
-    const reason = "A studio question round needs a studio build; ask legacy questions instead";
-    rej.ask = [{ path: "ask.studio", reason }];
-    ask = undefined;
-  } else if (ask?.questions !== undefined && studio) {
-    const reason = "A studio build asks through a studio round (ask.studio), not legacy questions";
+  if (ask?.questions !== undefined) {
+    const reason = "A build asks through a studio round (ask.studio), not legacy questions";
     rej.ask = [{ path: "ask.questions", reason }];
     ask = undefined;
   } else if (ask?.studio !== undefined) {
@@ -536,11 +400,6 @@ export function validateTurn(
       rej.ask = [{ path: "ask.studio", reason: why.map((r) => r.message).join("; ") }];
       ask = undefined;
     }
-  } else if (ask && wb.questionCards.used >= MAX_QUESTION_CARDS) {
-    rej.ask = [
-      { path: "ask", reason: `the build has used its ${MAX_QUESTION_CARDS} question cards` },
-    ];
-    ask = undefined;
   }
 
   // waive: a known finding that isn't about lore, and not a fuzz win (only the customer waives one, §2.4).
@@ -579,7 +438,7 @@ export function validateTurn(
   return { accepted, rejections, orders: records, bots: newBots };
 }
 
-/** Checks that need only the order itself: id, bot, refs, slot, known and live dependencies. */
+/** Checks that need only the order itself: id, bot, refs, known and live dependencies. */
 function checkOrder(
   spec: OrderSpec,
   wb: Workbench,
@@ -592,25 +451,12 @@ function checkOrder(
   if (!bot) return bad(".to", `there is no bot ${spec.to}`);
   if (!bot.alive) return bad(".to", `bot ${spec.to} is retired`);
   if (!isMaker(bot.type)) return bad(".to", `${bot.type} ${spec.to} takes no orders`);
-  const studio = wb.config.studio === true;
-  const role = roleProblem(bot.type, studio);
+  const role = roleProblem(bot.type);
   if (role) return bad(".to", role);
   const r = (spec.refs ?? []).findIndex((s) => !idx.bySlug.has(s));
   if (r !== -1) return bad(`.refs[${r}]`, `unknown dataset slug ${spec.refs?.[r]}`);
-  if (studio) {
-    // Studio orders write files, not slots: `checkWrites` and the role's preconditions run in `decide`.
-    const deps = dependsOnProblem(spec, wb, turnIds);
-    return deps ?? { bot, type: bot.type, slot: null };
-  }
-  const derived = deriveSlot(bot.type, spec, wb);
-  if ("error" in derived) return bad(spec.slot ? ".slot" : "", derived.error);
-  const slot = derived.slot;
-  // With no cast yet, a scribe's slug must at least be in the dataset.
-  const slug = slot?.slice("dialogue/".length) ?? "";
-  if (bot.type === "scribe" && castOf(wb) === null && !idx.bySlug.has(slug)) {
-    return bad(".slot", `${slug} is not a dataset slug`);
-  }
-  return dependsOnProblem(spec, wb, turnIds) ?? { bot, type: bot.type, slot };
+  // `checkWrites` and the role's preconditions run in `decide`.
+  return dependsOnProblem(spec, wb, turnIds) ?? { bot, type: bot.type };
 }
 
 /** Every dependency is an existing order that may still complete, or one of this turn's; else the problem. */
@@ -687,8 +533,6 @@ function validateOrders(
         botId: c.bot.id,
         botType: c.type,
         origin: "director",
-        slot: c.slot,
-        reads: wb.config.studio ? [] : resolveReads(c.type, wb),
         state: "queued",
         attempt: 0,
         createdSeq: wb.seq + 1 + records.length,
@@ -707,7 +551,7 @@ function validateOrders(
 
 /**
  * The checks that need the turn's other decisions (`c`'s same-turn dependencies are decided): the problem, or what
- * the accepted order resolved to (a studio order's writes and module; nothing for a mystery order).
+ * the accepted order resolved to (its writes and module).
  */
 function decide(
   c: Cand,
@@ -735,44 +579,10 @@ function decide(
       `${c.bot.name} leads the ${c.type}s: its first order needs a styleNote`,
     );
   }
-  if (wb.config.studio) {
-    const r = studioOrder(c.type, c.spec, wb, briefThisTurn ? "this-turn" : undefined, keys);
-    if (!r.ok) return bad("", r.message);
-    const { ok: _ok, ...granted } = r;
-    return granted;
-  }
-  const producers = producersFor(c.spec, wb, accepted);
-  const unmet = needsOf(c.type)(c.spec, wb, c.slot).filter(
-    (n) => !producers.some((s) => n.by.includes(s) || n.by.includes(slotKind(s))),
-  );
-  if (unmet.length === 0) return {};
-  const via = unmet.some((n) => n.by.length > 0) ? " (or depend on an order that writes it)" : "";
-  return bad("", `${unmet.map((n) => n.reason).join("; ")}${via}`);
-}
-
-/** Slots written by orders in `spec`'s transitive `dependsOn` closure that will still run. */
-function producersFor(
-  spec: OrderSpec,
-  wb: Workbench,
-  accepted: ReadonlyMap<OrderId, Cand>,
-): Slot[] {
-  const out: Slot[] = [];
-  const seen = new Set<OrderId>();
-  const stack = [...(spec.dependsOn ?? [])];
-  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const same = accepted.get(id);
-    const old = wb.orders[id];
-    if (same) {
-      if (same.slot) out.push(same.slot);
-      stack.push(...(same.spec.dependsOn ?? []));
-    } else if (old) {
-      if (old.slot && old.state !== "completed" && !DEAD.includes(old.state)) out.push(old.slot);
-      stack.push(...(old.spec.dependsOn ?? []));
-    }
-  }
-  return out;
+  const r = studioOrder(c.type, c.spec, wb, briefThisTurn ? "this-turn" : undefined, keys);
+  if (!r.ok) return bad("", r.message);
+  const { ok: _ok, ...granted } = r;
+  return granted;
 }
 
 /** Cycles among the candidates' same-turn dependency edges (Tarjan), each in discovery order. */

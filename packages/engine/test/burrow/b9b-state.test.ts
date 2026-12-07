@@ -38,46 +38,45 @@ const orders = (n: number): Record<string, OrderRecord> =>
     ]),
   );
 
+const HOST = { origin: "host" } as const;
 const DEFAULTS = { hardCapUsd: 10, maxOrders: MAX_ORDERS, maxDirectorTurns: MAX_DIRECTOR_TURNS };
 
 describe("a continue lifts the paused limit in the workbench", () => {
-  const paused = (over: Partial<Workbench> = {}, studio = false): Workbench =>
+  const paused = (over: Partial<Workbench> = {}): Workbench =>
     makeWb({
-      config: makeConfig({ softCapUsd: 5, hardCapUsd: 10, studio }),
+      config: makeConfig({ softCapUsd: 5, hardCapUsd: 10 }),
       costUsd: 16,
       crew: { paused: { reason: "budget", waits: 1 } },
       ...over,
     });
 
-  it.each([false, true])(
-    "crew.resume from a budget pause stores the step from max(used, limit) (studio %s)",
-    (studio) => {
-      const r = reduce(paused({}, studio), { t: "crew.resume" }, { origin: "host" });
-      expect(r.wb.limits).toEqual({ ...DEFAULTS, hardCapUsd: 21 });
-      expect(budgetLimits(r.wb).hardCapUsd).toBe(21);
-      expect(decideBudget(r.wb)).not.toHaveProperty("pause");
-      expect(r.events).toEqual([{ type: "crew.resumed" }]);
-    },
-  );
+  it("crew.resume from a budget pause stores the step from max(used, limit)", () => {
+    const r = reduce(paused(), { t: "crew.resume" }, HOST);
+    expect(r.wb.limits).toEqual({ ...DEFAULTS, hardCapUsd: 21 });
+    expect(budgetLimits(r.wb).hardCapUsd).toBe(21);
+    expect(decideBudget(r.wb)).not.toHaveProperty("pause");
+    expect(r.events).toEqual([{ type: "crew.resumed" }]);
+  });
 
   it("steps stack: each continue lifts from the limit the one before stored", () => {
-    let wb = reduce(paused({ costUsd: 10 }), { t: "crew.resume" }).wb;
+    let wb = reduce(paused({ costUsd: 10 }), { t: "crew.resume" }, HOST).wb;
     expect(wb.limits?.hardCapUsd).toBe(15);
     wb = reduce(
       { ...wb, costUsd: 15, crew: { paused: { reason: "budget", waits: 1 } } },
-      {
-        t: "crew.resume",
-      },
+      { t: "crew.resume" },
+      HOST,
     ).wb;
     expect(wb.limits?.hardCapUsd).toBe(20);
   });
 
   it("a resume from another pause, or with nothing at its limit, changes no limit", () => {
-    const customer = reduce(paused({ crew: { paused: { reason: "customer", waits: 1 } } }), {
-      t: "crew.resume",
-    });
+    const customer = reduce(
+      paused({ crew: { paused: { reason: "customer", waits: 1 } } }),
+      { t: "crew.resume" },
+      HOST,
+    );
     expect(customer.wb.limits).toBeUndefined();
-    const under = reduce(paused({ costUsd: 1 }), { t: "crew.resume" });
+    const under = reduce(paused({ costUsd: 1 }), { t: "crew.resume" }, HOST);
     expect(under.wb.limits).toBeUndefined();
   });
 
@@ -103,11 +102,11 @@ describe("a continue lifts the paused limit in the workbench", () => {
       { t: "bot.spawn", bot: makeBot() },
       { t: "order.create", order: makeOrder({ id: "o-lore", queuedAt: 1 }) },
       { t: "order.admit", orderId: "o-lore" },
-      { t: "order.start", orderId: "o-lore", attempt: 1, readVersions: { lore: 0 } },
+      { t: "order.start", orderId: "o-lore", attempt: 1 },
       {
         t: "order.complete",
         orderId: "o-lore",
-        patch: { slot: "lore", ops: [{ op: "append", field: "cards", items: [{ id: "c1" }] }] },
+        report: { summary: "The lore." },
         costUsd: 0.25,
       },
       { t: "crew.pause", reason: "budget" },
@@ -122,7 +121,12 @@ describe("a continue lifts the paused limit in the workbench", () => {
       },
       { t: "crew.resume" },
     ];
-    const records: JournalRecord[] = actions.map((a, i) => ({ seq: i + 1, at: 100, a }));
+    const records: JournalRecord[] = actions.map((a, i) => ({
+      seq: i + 1,
+      at: 100,
+      a,
+      ...(a.t === "crew.resume" ? HOST : {}),
+    }));
     const wb = fold(records);
     expect(wb.limits).toEqual({ ...DEFAULTS, hardCapUsd: 0.35 });
     expect(decideBudget(wb)).toEqual(expect.objectContaining({ notice: "soft" }));
@@ -142,7 +146,7 @@ describe("a continue lifts the paused limit in the workbench", () => {
 
 describe("budget.raise (host origin) goes through applyRaise into wb.limits", () => {
   const studio = (over: Partial<Workbench> = {}): Workbench =>
-    makeWb({ config: makeConfig({ studio: true, hardCapUsd: 10 }), ...over });
+    makeWb({ config: makeConfig({ hardCapUsd: 10 }), ...over });
 
   it("stores the raised limits and keeps the others", () => {
     const r = reduce(
@@ -185,7 +189,7 @@ describe("budget.raise (host origin) goes through applyRaise into wb.limits", ()
 
 describe("files.engine: the narrowed reason table", () => {
   const idle = (over: Partial<Workbench> = {}): Workbench =>
-    makeWb({ config: makeConfig({ studio: true }), ...over });
+    makeWb({ config: makeConfig(), ...over });
   const engine = (
     reason: Extract<BurrowAction, { t: "files.engine" }>["reason"],
     ...files: FileWrite[]
@@ -225,7 +229,7 @@ describe("order.create runs the studio duplicate guard by work key", () => {
   };
   const wbOf = (over: Partial<Workbench> = {}): Workbench =>
     makeWb({
-      config: makeConfig({ studio: true }),
+      config: makeConfig(),
       bots: { "coder-1": makeBot({ id: "coder-1", type: "coder" }) },
       brief: { records: [approved], approved: 1, nextVersion: 2 },
       ...over,
@@ -235,7 +239,6 @@ describe("order.create runs the studio duplicate guard by work key", () => {
       id,
       botId: "coder-1",
       botType: "coder",
-      slot: null,
       reads: [],
       spec: { id, to: "coder-1", task: "code", module },
       module,

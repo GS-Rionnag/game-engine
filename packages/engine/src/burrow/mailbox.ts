@@ -29,18 +29,15 @@
  *      write, rewrite, draft, compose, create, make, build, paint, draw, fix, redo, do, update, change,
  *      edit, revise, replace, rename, add, insert, remove, delete, assign, generate, produce, implement,
  *      tune, assemble, polish. "do not", "don't", "make sure/certain" and a verb used as a label
- *      ("Update: …") don't count. The sentence must also name work: a slot id or kind
+ *      ("Update: …") don't count. The sentence must also name work: a work word
  *      (lore, case, board, dialogue, art, blueprint, report, tuning) or an artifact noun (line, scene,
  *      clue, card, sprite, prop, room, intro, ending, file, entry, section, text, palette…).
  * Not caught on purpose: bare "write more" (no object), hints ("you might want to…"), questions that
  * aren't requests, anything in past tense. Those are chatter, not assignments.
  *
- * Disagreement and scope-conflict detection use the same style of cue matching on the log; their
- * subjects are slot ids found in the text, plus dataset slugs found in any order's `refs`.
- *
- * Studio builds (`config.studio`, WO12.B3b): the subject of work is a project path (case-folded; owned by the
- * order whose write lease overlaps it) or `module <id>` (owned by the order building that module), found in the
- * text the same way slot ids are. A mystery build never reads paths or modules.
+ * Disagreement and scope-conflict detection use the same style of cue matching on the log. The subject of work
+ * (WO12.B3b) is a project path (case-folded; owned by the order whose write lease overlaps it) or `module <id>`
+ * (owned by the order building that module) found in the text, plus dataset slugs found in any order's `refs`.
  */
 import {
   type BotId,
@@ -68,12 +65,11 @@ export const PEER_TRAFFIC_WINDOW = 40;
 
 // ── Types ───────────────────────────────────────────────────────────────────────────────────────
 
-/** What a type address is about: the slot, project path, design module or dataset slug whose owner is meant. */
+/** What a type address is about: the project path, design module or dataset slug whose owner is meant. */
 export interface Subject {
-  slot?: string;
-  /** Studio: a project path (or glob); its owner holds the lease that overlaps it. */
+  /** A project path (or glob); its owner holds the lease that overlaps it. */
   path?: string;
-  /** Studio: a design module id; its owner is the order building it. */
+  /** A design module id; its owner is the order building it. */
   module?: string;
   slug?: string;
 }
@@ -102,7 +98,7 @@ export type FlagKind = "disagreement" | "scope-conflict" | "work-assignment" | "
 /** A reason to wake the Director early. Flags are deduped by `kind` + `subject`. */
 export interface Flag {
   kind: FlagKind;
-  /** disagreement/scope-conflict: the slot or slug; work-assignment: `from->to`; traffic: `peer-traffic`. */
+  /** disagreement/scope-conflict: the path, module or slug; work-assignment: `from->to`; traffic: `peer-traffic`. */
   subject: string;
   detail: string;
   /** The seq of the first message that raised it. */
@@ -148,29 +144,11 @@ export interface FlagWindow {
   untilSeq?: number;
 }
 
-// ── Slots and owners ────────────────────────────────────────────────────────────────────────────
-
-/** A keyed slot id, or a fixed slot kind named as a thing ("the case file", "the board slot"). */
-const SLOT_ID =
-  /\b(?:(?:dialogue|art)\/[a-z0-9][a-z0-9-]*|(?:lore|case|board|blueprint|report|tuning)(?=\s+(?:slot|file|cards?)\b))/g;
-
-/** The bot that owns `slot`: the lease holder, else the latest non-dead order that wrote it. */
-function slotOwner(wb: Workbench, slot: string): BotId | null {
-  const holder = wb.leases.writers[slot];
-  const held = holder === undefined ? undefined : wb.orders[holder];
-  if (held) return held.botId;
-  let best: { botId: BotId; createdSeq: number } | null = null;
-  for (const o of Object.values(wb.orders)) {
-    if (o.slot !== slot || o.state === "canceled" || o.state === "rejected") continue;
-    if (!best || o.createdSeq >= best.createdSeq)
-      best = { botId: o.botId, createdSeq: o.createdSeq };
-  }
-  return best?.botId ?? null;
-}
+// ── Owners ────────────────────────────────────────────────────────────────────────────────────
 
 const LIVE_ORDER: readonly string[] = ["admitted", "running", "input-required"];
 
-/** Studio: the bot whose write lease overlaps `path`, else the latest non-dead order whose writes do. */
+/** The bot whose write lease overlaps `path`, else the latest non-dead order whose writes do. */
 function pathOwner(wb: Workbench, path: string): BotId | null {
   let best: { botId: BotId; createdSeq: number } | null = null;
   for (const o of Object.values(wb.orders)) {
@@ -184,7 +162,7 @@ function pathOwner(wb: Workbench, path: string): BotId | null {
   return best?.botId ?? null;
 }
 
-/** Studio: the bot building design module `id`: a live order of it, else the latest non-dead one. */
+/** The bot building design module `id`: a live order of it, else the latest non-dead one. */
 function moduleOwner(wb: Workbench, id: string): BotId | null {
   let best: { botId: BotId; createdSeq: number } | null = null;
   for (const o of Object.values(wb.orders)) {
@@ -198,12 +176,12 @@ function moduleOwner(wb: Workbench, id: string): BotId | null {
   return best?.botId ?? null;
 }
 
-/** Bots owning a dataset slug: they hold a `<kind>/<slug>` slot or have it in an order's refs. */
+/** Bots owning a dataset slug: they have it in an order's refs. */
 function slugOwners(wb: Workbench, slug: string): Set<BotId> {
   const out = new Set<BotId>();
   for (const o of Object.values(wb.orders)) {
     if (o.state === "canceled" || o.state === "rejected") continue;
-    if (o.slot?.endsWith(`/${slug}`) || o.spec.refs?.includes(slug)) out.add(o.botId);
+    if (o.spec.refs?.includes(slug)) out.add(o.botId);
   }
   return out;
 }
@@ -211,8 +189,8 @@ function slugOwners(wb: Workbench, slug: string): Set<BotId> {
 const isLive = (wb: Workbench, id: BotId): boolean => wb.bots[id]?.alive === true;
 
 /**
- * Who `to` means. A bot id must be live. A type address names the one owner of the subject (slot or
- * slug) among the live bots of that type; with no subject, or an ownerless one, the type must have
+ * Who `to` means. A bot id must be live. A type address names the one owner of the subject (path, module
+ * or slug) among the live bots of that type; with no subject, or an ownerless one, the type must have
  * exactly one live bot. Several owners, several candidates or none → a reason.
  * Never a broadcast: only a string id or type is an address.
  */
@@ -240,7 +218,6 @@ export function resolveRecipient(
   const live = Object.values(wb.bots).filter((b) => b.alive && b.type === type.data);
   const owners = new Set<BotId>();
   const named: [string | undefined, BotId | null][] = [
-    [subject?.slot, subject?.slot !== undefined ? slotOwner(wb, subject.slot) : null],
     [subject?.path, subject?.path !== undefined ? pathOwner(wb, subject.path) : null],
     [
       subject?.module !== undefined ? `module ${subject.module}` : undefined,
@@ -268,7 +245,7 @@ export function resolveRecipient(
   if (candidates.length === 0) return { ok: false, reason: `no live ${type.data} to receive it` };
   return {
     ok: false,
-    reason: `ambiguous: ${candidates.length} ${type.data}s (${candidates.join(", ")}); name the bot or give the slot/slug`,
+    reason: `ambiguous: ${candidates.length} ${type.data}s (${candidates.join(", ")}); name the bot or give the path, module or slug`,
   };
 }
 
@@ -356,16 +333,12 @@ const OWN_INTENT = new RegExp(
 const DISAGREE =
   /\b(?:disagree|contradict(?:s|ed|ion)?|incorrect|wrong|not\s+true|inconsistent|doesn'?t\s+match|does\s+not\s+match|conflicts?\s+with|mismatch)\b/i;
 
-function slotsIn(text: string): string[] {
-  return [...new Set(text.match(SLOT_ID) ?? [])];
-}
-
 /** A project file or folder as written in prose; trailing sentence punctuation is trimmed afterwards. */
 const PATH_IN_TEXT =
   /(?<![A-Za-z0-9_./-])(?:design\.md|game\.json|brief\.md|(?:src|assets|sounds|lore)\/[A-Za-z0-9_][A-Za-z0-9._/-]*)/gi;
 const MODULE_IN_TEXT = /\bmodule\s+([a-z0-9][a-z0-9-]*)/gi;
 
-/** Studio: the project paths (folded) and `module <id>` (of a module the design or an order names) in `text`. */
+/** The project paths (folded) and `module <id>` (of a module the design or an order names) in `text`. */
 function projectRefsIn(wb: Workbench, text: string): string[] {
   const out = new Set<string>();
   for (const m of text.match(PATH_IN_TEXT) ?? []) {
@@ -384,20 +357,15 @@ function projectRefsIn(wb: Workbench, text: string): string[] {
   return [...out];
 }
 
-/** What the work in `text` is about: studio paths and modules, or mystery slot ids. */
-function workRefsIn(wb: Workbench, text: string): string[] {
-  return wb.config.studio ? projectRefsIn(wb, text) : slotsIn(text);
-}
-
 function knownSlugs(wb: Workbench): Set<string> {
   const out = new Set<string>();
   for (const o of Object.values(wb.orders)) for (const r of o.spec.refs ?? []) out.add(r);
   return out;
 }
 
-/** Subjects a text is about: slot ids found in it, plus any known slug that appears as a word. */
+/** Subjects a text is about: paths and modules found in it, plus any known slug that appears as a word. */
 function subjectsIn(wb: Workbench, text: string, slugs: Set<string>): string[] {
-  const out = new Set(workRefsIn(wb, text));
+  const out = new Set(projectRefsIn(wb, text));
   for (const slug of slugs) {
     if (new RegExp(`(?<![a-z0-9/-])${slug}(?![a-z0-9-])`, "i").test(text)) out.add(slug);
   }
@@ -434,12 +402,10 @@ class FlagBag {
   }
 }
 
-function slotHolderOtherThan(wb: Workbench, ref: string, bot: BotId): BotId | null {
-  const owner = !wb.config.studio
-    ? slotOwner(wb, ref)
-    : ref.startsWith("module ")
-      ? moduleOwner(wb, ref.slice("module ".length))
-      : pathOwner(wb, ref);
+function ownerOtherThan(wb: Workbench, ref: string, bot: BotId): BotId | null {
+  const owner = ref.startsWith("module ")
+    ? moduleOwner(wb, ref.slice("module ".length))
+    : pathOwner(wb, ref);
   return owner !== null && owner !== bot ? owner : null;
 }
 
@@ -457,8 +423,8 @@ function detect(wb: Workbench, msgs: PeerLog[]): Flag[] {
       );
     }
     if (OWN_INTENT.test(m.text)) {
-      for (const ref of workRefsIn(wb, m.text)) {
-        const other = slotHolderOtherThan(wb, ref, m.from);
+      for (const ref of projectRefsIn(wb, m.text)) {
+        const other = ownerOtherThan(wb, ref, m.from);
         if (other !== null) {
           bag.add(
             "scope-conflict",

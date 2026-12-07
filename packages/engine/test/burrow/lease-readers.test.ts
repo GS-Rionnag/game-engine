@@ -50,7 +50,6 @@ function sord(id: string, o: Opts = {}): OrderRecord {
       ...(o.writes !== undefined ? { writes: o.writes } : {}),
       ...(o.deps !== undefined ? { dependsOn: o.deps } : {}),
     },
-    slot: null,
     state: o.state ?? "queued",
     queuedAt: o.queuedAt ?? 0,
     prefixKey: id,
@@ -65,10 +64,10 @@ function studioWb(
   extra: Partial<Workbench> = {},
 ): Workbench {
   return makeWb({
-    config: makeConfig({ crew: "large", studio: true }),
+    config: makeConfig({ crew: "large" }),
     design,
     orders: Object.fromEntries(orders.map((o) => [o.id, o])),
-    leases: { writers: {}, held },
+    leases: { held },
     ...extra,
   });
 }
@@ -158,18 +157,6 @@ describe("scheduler under config.studio: path leases", () => {
     expect(r.start).toEqual(["a"]);
     expect(r.refused).toBeUndefined();
   });
-
-  it("a mystery build ignores modules and writes: no refusals, slot leases as before", () => {
-    const o = { ...sord("m", { module: "no-such-module" }), slot: "lore" };
-    const wb = makeWb({
-      config: makeConfig({ crew: "large" }),
-      orders: { m: o },
-      leases: { writers: {} },
-    });
-    const r = schedule(inp(wb));
-    expect(r.admit).toEqual(["m"]);
-    expect(r.refused).toBeUndefined();
-  });
 });
 
 describe("dupGuard by work key (studio)", () => {
@@ -177,8 +164,8 @@ describe("dupGuard by work key (studio)", () => {
     const live = sord("a", { module: "hud", state: "running", resolved: true });
     const wb = studioWb([live]);
     const next = sord("b", { module: "hud" });
-    expect(dupGuard(wb, null, next)).toEqual({ kind: "attach", to: "a" });
-    expect(dupGuard(wb, null, sord("c", { module: "game-core" }))).toEqual({ kind: "new" });
+    expect(dupGuard(wb, next)).toEqual({ kind: "attach", to: "a" });
+    expect(dupGuard(wb, sord("c", { module: "game-core" }))).toEqual({ kind: "new" });
   });
 
   it("attaches orders on the same writes that differ only in case, order and nothing else", () => {
@@ -189,47 +176,39 @@ describe("dupGuard by work key (studio)", () => {
     });
     const wb = studioWb([live]);
     const same = sord("b", { type: "builder", writes: ["src/bar.ts", "src/foo.ts"] });
-    expect(dupGuard(wb, null, same)).toEqual({ kind: "attach", to: "a" });
+    expect(dupGuard(wb, same)).toEqual({ kind: "attach", to: "a" });
     const other = sord("c", { type: "builder", writes: ["src/bar.ts"] });
-    expect(dupGuard(wb, null, other)).toEqual({ kind: "new" });
+    expect(dupGuard(wb, other)).toEqual({ kind: "new" });
   });
 
   it("ignores terminal and already-attached orders; attaches to the earliest live one", () => {
     const done = { ...sord("a", { module: "hud" }), state: "completed" as const, createdSeq: 1 };
     const attached = { ...sord("b", { module: "hud" }), attachedTo: "c", createdSeq: 2 };
     const live = { ...sord("c", { module: "hud" }), createdSeq: 3 };
-    expect(dupGuard(studioWb([done, attached, live]), null, sord("d", { module: "hud" }))).toEqual({
+    expect(dupGuard(studioWb([done, attached, live]), sord("d", { module: "hud" }))).toEqual({
       kind: "attach",
       to: "c",
     });
-    expect(dupGuard(studioWb([done]), null, sord("d", { module: "hud" }))).toEqual({
+    expect(dupGuard(studioWb([done]), sord("d", { module: "hud" }))).toEqual({
       kind: "new",
     });
   });
 
   it("escalates a work key with two failures, by module or by writes", () => {
     const wb = studioWb([], [], { failuresByWork: { hud: 2, "src/foo.ts": 3 } });
-    expect(dupGuard(wb, null, sord("a", { module: "hud" }))).toEqual({
+    expect(dupGuard(wb, sord("a", { module: "hud" }))).toEqual({
       kind: "escalate",
       failures: 2,
     });
-    expect(dupGuard(wb, null, sord("b", { type: "builder", writes: ["src/FOO.ts"] }))).toEqual({
+    expect(dupGuard(wb, sord("b", { type: "builder", writes: ["src/FOO.ts"] }))).toEqual({
       kind: "escalate",
       failures: 3,
     });
-    expect(dupGuard(wb, null, sord("c", { module: "game-core" }))).toEqual({ kind: "new" });
+    expect(dupGuard(wb, sord("c", { module: "game-core" }))).toEqual({ kind: "new" });
   });
 
-  it("an order that writes nothing is always new; a mystery build keys on the slot", () => {
-    expect(dupGuard(studioWb([]), null, sord("a", { type: "critic" }))).toEqual({ kind: "new" });
-    const live = makeOrder({ id: "a", slot: "lore", state: "running" });
-    const wb = makeWb({ orders: { a: live } });
-    expect(dupGuard(wb, "lore")).toEqual({ kind: "attach", to: "a" });
-    // a studio order handed to a mystery build is still keyed by its slot
-    expect(dupGuard(wb, "lore", sord("b", { module: "hud" }))).toEqual({
-      kind: "attach",
-      to: "a",
-    });
+  it("an order that writes nothing is always new", () => {
+    expect(dupGuard(studioWb([]), sord("a", { type: "critic" }))).toEqual({ kind: "new" });
   });
 });
 
@@ -257,7 +236,7 @@ describe("cost lines by role and module", () => {
         sord("c", { module: "hud", queuedAt: 3 }),
       ],
       [],
-      { config: makeConfig({ crew: "large", studio: true }) },
+      { config: makeConfig({ crew: "large" }) },
     );
     expect(notices(wb).join(" ")).toContain("2 independent orders");
   });
@@ -375,19 +354,5 @@ describe("mailbox subjects are project paths or `module <id>` (studio)", () => {
       subject: { path: "src/hud/bar.ts" },
     });
     expect(r.ok && r.routed.to).toBe("coder-hud");
-  });
-
-  it("a mystery build does not read paths as subjects", () => {
-    const wb = { ...crew(), config: makeConfig({ crew: "large" }) };
-    wb.messages = [
-      {
-        seq: 1,
-        from: "coder-core",
-        to: "artist-1",
-        kind: "heads-up",
-        text: "I'll rewrite src/hud/bar.ts.",
-      },
-    ];
-    expect(flagsFor(wb, { sinceSeq: 0 })).toEqual([]);
   });
 });

@@ -31,20 +31,18 @@ function studio(
     id: "o-1",
     botType,
     botId: `${botType}-1`,
-    slot: null,
     state: "running",
     attempt: 1,
-    readVersions: {},
     writes: globs,
     ...(botType === "coder" ? { module: "game-core" } : {}),
   });
   let wb = makeWb({
-    config: makeConfig({ studio: true }),
+    config: makeConfig(),
     version: seeded.version,
     files: seeded.files,
     orders: { "o-1": order },
     bots: { [`${botType}-1`]: makeBot({ type: botType }) },
-    leases: { writers: {}, held: globs.map((glob) => ({ glob, order: "o-1" })) },
+    leases: { held: globs.map((glob) => ({ glob, order: "o-1" })) },
     ...extra,
   });
   const apply = (a: BurrowAction) => {

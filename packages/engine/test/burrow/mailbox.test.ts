@@ -16,21 +16,21 @@ import {
 } from "../../src/burrow";
 import { makeBot, makeOrder, makeWb } from "./helpers";
 
-/** A crew: two scribes (one per dialogue slot), a planner, an archivist, a tinker; no tuner. */
+/** A crew: two scribes (one text file each), a designer, an archivist, a coder; no sound. */
 function crewWb(extra: Partial<Parameters<typeof makeWb>[0]> = {}) {
   const bots = [
     makeBot({ id: "archivist-1", type: "archivist", name: "Dusty" }),
-    makeBot({ id: "planner-1", type: "planner", name: "Plotz" }),
+    makeBot({ id: "designer-1", type: "designer", name: "Dez" }),
 
     makeBot({ id: "scribe-2", type: "scribe", name: "Quill Bill" }),
-    makeBot({ id: "tinker-1", type: "tinker", name: "Bolt" }),
+    makeBot({ id: "coder-1", type: "coder", name: "Cody" }),
   ];
   const orders = [
     makeOrder({
       id: "o-1",
       botId: "scribe-1",
       botType: "scribe",
-      slot: "dialogue/moth-warden",
+      writes: ["src/text/moth-warden.ts"],
       state: "running",
       spec: { id: "o-1", to: "scribe-1", task: "t", refs: ["moth-warden"] },
     }),
@@ -38,22 +38,27 @@ function crewWb(extra: Partial<Parameters<typeof makeWb>[0]> = {}) {
       id: "o-2",
       botId: "scribe-2",
       botType: "scribe",
-      slot: "dialogue/baker",
+      writes: ["src/text/baker.ts"],
       state: "running",
       spec: { id: "o-2", to: "scribe-2", task: "t", refs: ["baker"] },
     }),
     makeOrder({
       id: "o-3",
-      botId: "planner-1",
-      botType: "planner",
-      slot: "case",
+      botId: "designer-1",
+      botType: "designer",
+      writes: ["design.md"],
       state: "completed",
     }),
   ];
   return makeWb({
     bots: Object.fromEntries(bots.map((b) => [b.id, b])),
     orders: Object.fromEntries(orders.map((o) => [o.id, o])),
-    leases: { writers: { "dialogue/moth-warden": "o-1", "dialogue/baker": "o-2" } },
+    leases: {
+      held: [
+        { glob: "src/text/moth-warden.ts", order: "o-1" },
+        { glob: "src/text/baker.ts", order: "o-2" },
+      ],
+    },
     ...extra,
   });
 }
@@ -75,68 +80,70 @@ function words(n: number): string {
 
 describe("resolveRecipient", () => {
   it("accepts a live bot id", () => {
-    expect(resolveRecipient(crewWb(), "scribe-1", "planner-1")).toEqual({
+    expect(resolveRecipient(crewWb(), "scribe-1", "designer-1")).toEqual({
       ok: true,
-      botId: "planner-1",
+      botId: "designer-1",
     });
   });
 
   it("rejects an unknown id and a retired bot", () => {
     const wb = crewWb();
     expect(resolveRecipient(wb, "scribe-1", "ghost-9").ok).toBe(false);
-    wb.bots["planner-1"] = makeBot({ id: "planner-1", type: "planner", alive: false });
-    const r = resolveRecipient(wb, "scribe-1", "planner-1");
+    wb.bots["designer-1"] = makeBot({ id: "designer-1", type: "designer", alive: false });
+    const r = resolveRecipient(wb, "scribe-1", "designer-1");
     expect(r).toMatchObject({ ok: false });
     expect((r as { reason: string }).reason).toMatch(/retired|not alive/);
   });
 
   it("resolves a type address to the one live bot of that type", () => {
-    expect(resolveRecipient(crewWb(), "scribe-1", "planner")).toEqual({
+    expect(resolveRecipient(crewWb(), "scribe-1", "designer")).toEqual({
       ok: true,
-      botId: "planner-1",
+      botId: "designer-1",
     });
   });
 
-  it("resolves a type address to exactly the owner of the subject slot", () => {
+  it("resolves a type address to exactly the owner of the subject path", () => {
     const wb = crewWb();
-    expect(resolveRecipient(wb, "planner-1", "scribe", { slot: "dialogue/baker" })).toEqual({
+    expect(resolveRecipient(wb, "designer-1", "scribe", { path: "src/text/baker.ts" })).toEqual({
       ok: true,
       botId: "scribe-2",
     });
-    expect(resolveRecipient(wb, "planner-1", "scribe", { slot: "dialogue/moth-warden" })).toEqual({
+    expect(
+      resolveRecipient(wb, "designer-1", "scribe", { path: "src/text/moth-warden.ts" }),
+    ).toEqual({
       ok: true,
       botId: "scribe-1",
     });
   });
 
-  it("resolves a type address by the subject slug (refs and keyed slots)", () => {
+  it("resolves a type address by the subject slug (refs)", () => {
     const wb = crewWb();
-    expect(resolveRecipient(wb, "planner-1", "scribe", { slug: "baker" })).toEqual({
+    expect(resolveRecipient(wb, "designer-1", "scribe", { slug: "baker" })).toEqual({
       ok: true,
       botId: "scribe-2",
     });
   });
 
   it("rejects an ambiguous type address (two scribes, no subject)", () => {
-    const r = resolveRecipient(crewWb(), "planner-1", "scribe");
+    const r = resolveRecipient(crewWb(), "designer-1", "scribe");
     expect(r).toMatchObject({ ok: false });
     expect((r as { reason: string }).reason).toMatch(/ambiguous/);
   });
 
   it("rejects a type address with no live bot of that type", () => {
-    const r = resolveRecipient(crewWb(), "scribe-1", "tuner");
+    const r = resolveRecipient(crewWb(), "scribe-1", "sound");
     expect(r).toMatchObject({ ok: false });
-    expect((r as { reason: string }).reason).toMatch(/no live tuner/);
+    expect((r as { reason: string }).reason).toMatch(/no live sound/);
   });
 
   it("rejects when the subject's owner is not of the addressed type", () => {
-    const r = resolveRecipient(crewWb(), "scribe-1", "tinker", { slot: "dialogue/baker" });
+    const r = resolveRecipient(crewWb(), "scribe-1", "coder", { path: "src/text/baker.ts" });
     expect(r).toMatchObject({ ok: false });
     expect((r as { reason: string }).reason).toMatch(/owned by scribe-2/);
   });
 
   it("rejects a type address that resolves to the sender", () => {
-    const r = resolveRecipient(crewWb(), "scribe-1", "scribe", { slot: "dialogue/moth-warden" });
+    const r = resolveRecipient(crewWb(), "scribe-1", "scribe", { path: "src/text/moth-warden.ts" });
     expect(r).toMatchObject({ ok: false });
     expect((r as { reason: string }).reason).toMatch(/yourself/);
   });
@@ -147,7 +154,7 @@ describe("resolveRecipient", () => {
       expect(resolveRecipient(wb, "scribe-1", to).ok).toBe(false);
     }
     // @ts-expect-error a list of recipients is not an address
-    expect(resolveRecipient(wb, "scribe-1", ["planner-1", "tinker-1"]).ok).toBe(false);
+    expect(resolveRecipient(wb, "scribe-1", ["designer-1", "coder-1"]).ok).toBe(false);
   });
 
   it("does not let peers address the Director", () => {
@@ -160,9 +167,9 @@ describe("resolveRecipient", () => {
 describe("checkPeerMessage: heads-up", () => {
   const headsUp = (over: Partial<PeerMessage> = {}): PeerMessage => ({
     from: "scribe-1",
-    to: "planner-1",
+    to: "designer-1",
     kind: "heads-up",
-    text: "FYI dialogue/moth-warden now says the key is brass.",
+    text: "FYI src/text/moth-warden.ts now says the key is brass.",
     ...over,
   });
 
@@ -172,7 +179,7 @@ describe("checkPeerMessage: heads-up", () => {
     if (!r.ok) return;
     expect(r.routed).toMatchObject({
       from: "scribe-1",
-      to: "planner-1",
+      to: "designer-1",
       kind: "heads-up",
       queued: false,
       needsRun: false,
@@ -184,7 +191,7 @@ describe("checkPeerMessage: heads-up", () => {
   it("resolves a type address through the subject", () => {
     const r = checkPeerMessage(
       crewWb(),
-      headsUp({ from: "planner-1", to: "scribe", subject: { slot: "dialogue/baker" } }),
+      headsUp({ from: "designer-1", to: "scribe", subject: { path: "src/text/baker.ts" } }),
     );
     expect(r.ok && r.routed.to).toBe("scribe-2");
   });
@@ -195,23 +202,23 @@ describe("checkPeerMessage: heads-up", () => {
   });
 
   it("drops a message from or to a muted bot", () => {
-    const wb = crewWb({ mutes: [{ bot: "planner-1" }] });
+    const wb = crewWb({ mutes: [{ bot: "designer-1" }] });
     expect(checkPeerMessage(wb, headsUp())).toMatchObject({ ok: false, code: "muted" });
-    expect(checkPeerMessage(wb, headsUp({ from: "planner-1", to: "scribe-1" }))).toMatchObject({
+    expect(checkPeerMessage(wb, headsUp({ from: "designer-1", to: "scribe-1" }))).toMatchObject({
       ok: false,
       code: "muted",
     });
   });
 
   it("drops a message between a muted pair, in either direction", () => {
-    const wb = crewWb({ mutes: [{ pair: ["scribe-1", "planner-1"] }] });
+    const wb = crewWb({ mutes: [{ pair: ["scribe-1", "designer-1"] }] });
     expect(checkPeerMessage(wb, headsUp())).toMatchObject({ ok: false, code: "muted" });
-    expect(checkPeerMessage(wb, headsUp({ from: "planner-1", to: "scribe-1" }))).toMatchObject({
+    expect(checkPeerMessage(wb, headsUp({ from: "designer-1", to: "scribe-1" }))).toMatchObject({
       ok: false,
       code: "muted",
     });
     // another pair is untouched
-    expect(checkPeerMessage(wb, headsUp({ to: "tinker-1" })).ok).toBe(true);
+    expect(checkPeerMessage(wb, headsUp({ to: "coder-1" })).ok).toBe(true);
   });
 
   it("drops a message on a muted thread", () => {
@@ -238,7 +245,7 @@ describe("checkPeerMessage: heads-up", () => {
   it("rejects a work-assignment attempt and flags it", () => {
     const wb = crewWb();
     const attempts = [
-      "Please rewrite dialogue/baker so it mentions the key.",
+      "Please rewrite src/text/baker.ts so it mentions the key.",
       "You should add a clue to the case file.",
       "Can you fix the art for the lamp?",
       "Write the ending scene now.",
@@ -250,7 +257,7 @@ describe("checkPeerMessage: heads-up", () => {
       const r = checkPeerMessage(wb, headsUp({ text }));
       expect(r, text).toMatchObject({ ok: false, code: "work-assignment" });
       expect(r.flags, text).toEqual([
-        expect.objectContaining({ kind: "work-assignment", subject: "scribe-1->planner-1" }),
+        expect.objectContaining({ kind: "work-assignment", subject: "scribe-1->designer-1" }),
       ]);
     }
   });
@@ -258,7 +265,7 @@ describe("checkPeerMessage: heads-up", () => {
   it("lets ordinary heads-ups through (the heuristic is conservative)", () => {
     const wb = crewWb();
     const fine = [
-      "Heads-up: dialogue/baker says the lamp is brass, my art uses copper.",
+      "Heads-up: src/text/baker.ts says the lamp is brass, my art uses copper.",
       "Please note the lamp is brass in the lore.",
       "Don't rewrite my art slot, it is in progress.",
       "Do not touch the case file yet, I am reading it.",
@@ -274,21 +281,21 @@ describe("checkPeerMessage: heads-up", () => {
     }
   });
 
-  it("flags a scope conflict: a bot says it will change a slot someone else holds", () => {
+  it("flags a scope conflict: a bot says it will change a path someone else holds", () => {
     const r = checkPeerMessage(
       crewWb(),
-      headsUp({ text: "I'll rewrite dialogue/baker to match my new lore." }),
+      headsUp({ text: "I'll rewrite src/text/baker.ts to match my new lore." }),
     );
     expect(r.ok).toBe(true);
     expect(r.flags).toEqual([
-      expect.objectContaining({ kind: "scope-conflict", subject: "dialogue/baker" }),
+      expect.objectContaining({ kind: "scope-conflict", subject: "src/text/baker.ts" }),
     ]);
   });
 
-  it("does not flag a bot talking about its own slot", () => {
+  it("does not flag a bot talking about its own path", () => {
     const r = checkPeerMessage(
       crewWb(),
-      headsUp({ text: "I'll rewrite dialogue/moth-warden once the case settles." }),
+      headsUp({ text: "I'll rewrite src/text/moth-warden.ts once the case settles." }),
     );
     expect(r.ok).toBe(true);
     expect(r.flags).toEqual([]);
@@ -298,7 +305,7 @@ describe("checkPeerMessage: heads-up", () => {
 describe("checkPeerMessage: ask and answers", () => {
   const ask = (over: Partial<PeerMessage> = {}): PeerMessage => ({
     from: "scribe-1",
-    to: "planner-1",
+    to: "designer-1",
     kind: "ask",
     text: "Is the baker alone at midnight?",
     orderId: "o-1",
@@ -330,38 +337,38 @@ describe("checkPeerMessage: ask and answers", () => {
   });
 
   it("rejects a consult from a callee (depth 1)", () => {
-    // planner-1 is being consulted by scribe-1 right now, so it cannot consult in turn.
+    // designer-1 is being consulted by scribe-1 right now, so it cannot consult in turn.
     const wb = crewWb({
       messages: [
-        log("scribe-1", "planner-1", "ask", "Is it midnight?", {
+        log("scribe-1", "designer-1", "ask", "Is it midnight?", {
           threadId: "th-1",
           orderId: "o-1",
         }),
       ],
     });
-    const r = checkPeerMessage(wb, ask({ from: "planner-1", to: "tinker-1", orderId: "o-3" }));
+    const r = checkPeerMessage(wb, ask({ from: "designer-1", to: "coder-1", orderId: "o-3" }));
     expect(r).toMatchObject({ ok: false, code: "depth" });
   });
 
   it("allows an ask once the callee's thread is answered", () => {
     const wb = crewWb({
       messages: [
-        log("scribe-1", "planner-1", "ask", "Is it midnight?", {
+        log("scribe-1", "designer-1", "ask", "Is it midnight?", {
           threadId: "th-1",
           orderId: "o-1",
         }),
-        log("planner-1", "scribe-1", "consult", "Yes.", { threadId: "th-1" }),
+        log("designer-1", "scribe-1", "consult", "Yes.", { threadId: "th-1" }),
       ],
     });
-    const r = checkPeerMessage(wb, ask({ from: "planner-1", to: "tinker-1", orderId: "o-3" }));
+    const r = checkPeerMessage(wb, ask({ from: "designer-1", to: "coder-1", orderId: "o-3" }));
     expect(r.ok).toBe(true);
   });
 
   it("allows at most 2 consults per order", () => {
     expect(MAX_CONSULTS_PER_ORDER).toBe(2);
     const answered = (n: number) => [
-      log("scribe-1", "planner-1", "ask", `q${n}`, { threadId: `th-${n}`, orderId: "o-1" }),
-      log("planner-1", "scribe-1", "consult", `a${n}`, { threadId: `th-${n}` }),
+      log("scribe-1", "designer-1", "ask", `q${n}`, { threadId: `th-${n}`, orderId: "o-1" }),
+      log("designer-1", "scribe-1", "consult", `a${n}`, { threadId: `th-${n}` }),
     ];
     const one = crewWb({ messages: answered(1) });
     expect(checkPeerMessage(one, ask()).ok).toBe(true);
@@ -373,7 +380,7 @@ describe("checkPeerMessage: ask and answers", () => {
 
   it("queues a second ask while the bot has an open thread (not a rejection)", () => {
     const wb = crewWb({
-      messages: [log("scribe-1", "planner-1", "ask", "q1", { threadId: "th-1", orderId: "o-1" })],
+      messages: [log("scribe-1", "designer-1", "ask", "q1", { threadId: "th-1", orderId: "o-1" })],
     });
     const r = checkPeerMessage(wb, ask({ text: "q2" }));
     expect(r.ok).toBe(true);
@@ -382,7 +389,7 @@ describe("checkPeerMessage: ask and answers", () => {
 
   it("queues an ask for a callee that is busy with another consult", () => {
     const wb = crewWb({
-      messages: [log("scribe-1", "planner-1", "ask", "q1", { threadId: "th-1", orderId: "o-1" })],
+      messages: [log("scribe-1", "designer-1", "ask", "q1", { threadId: "th-1", orderId: "o-1" })],
     });
     const r = checkPeerMessage(wb, ask({ from: "scribe-2", orderId: "o-2" }));
     expect(r.ok && r.routed.queued).toBe(true);
@@ -395,10 +402,10 @@ describe("checkPeerMessage: ask and answers", () => {
 
   it("accepts an answer on the open thread and routes it back with no run", () => {
     const wb = crewWb({
-      messages: [log("scribe-1", "planner-1", "ask", "q", { threadId: "th-1", orderId: "o-1" })],
+      messages: [log("scribe-1", "designer-1", "ask", "q", { threadId: "th-1", orderId: "o-1" })],
     });
     const r = checkPeerMessage(wb, {
-      from: "planner-1",
+      from: "designer-1",
       to: "scribe-1",
       kind: "consult",
       text: "Yes, alone.",
@@ -412,10 +419,10 @@ describe("checkPeerMessage: ask and answers", () => {
   it("rejects an answer over 150 words", () => {
     expect(MAX_ANSWER_WORDS).toBe(150);
     const wb = crewWb({
-      messages: [log("scribe-1", "planner-1", "ask", "q", { threadId: "th-1", orderId: "o-1" })],
+      messages: [log("scribe-1", "designer-1", "ask", "q", { threadId: "th-1", orderId: "o-1" })],
     });
     const answer = (n: number): PeerMessage => ({
-      from: "planner-1",
+      from: "designer-1",
       to: "scribe-1",
       kind: "consult",
       text: words(n),
@@ -427,7 +434,7 @@ describe("checkPeerMessage: ask and answers", () => {
 
   it("rejects an answer with no open thread to the target", () => {
     const r = checkPeerMessage(crewWb(), {
-      from: "planner-1",
+      from: "designer-1",
       to: "scribe-1",
       kind: "consult",
       text: "Yes.",
@@ -438,13 +445,13 @@ describe("checkPeerMessage: ask and answers", () => {
 
   it("rejects an answer that assigns work and flags it", () => {
     const wb = crewWb({
-      messages: [log("scribe-1", "planner-1", "ask", "q", { threadId: "th-1", orderId: "o-1" })],
+      messages: [log("scribe-1", "designer-1", "ask", "q", { threadId: "th-1", orderId: "o-1" })],
     });
     const r = checkPeerMessage(wb, {
-      from: "planner-1",
+      from: "designer-1",
       to: "scribe-1",
       kind: "consult",
-      text: "Yes. Now rewrite dialogue/moth-warden to say so.",
+      text: "Yes. Now rewrite src/text/moth-warden.ts to say so.",
       threadId: "th-1",
     });
     expect(r).toMatchObject({ ok: false, code: "work-assignment" });
@@ -457,28 +464,28 @@ describe("mailFor and formatMail", () => {
     nextSeq = 10;
     const wb = crewWb({
       messages: [
-        log("scribe-1", "planner-1", "heads-up", "old news"),
-        log("scribe-1", "planner-1", "heads-up", "the key is brass", { orderId: "o-1" }),
-        log("scribe-2", "tinker-1", "heads-up", "not for planner"),
-        log("scribe-1", "planner-1", "ask", "a question is not mail", { threadId: "th-1" }),
+        log("scribe-1", "designer-1", "heads-up", "old news"),
+        log("scribe-1", "designer-1", "heads-up", "the key is brass", { orderId: "o-1" }),
+        log("scribe-2", "coder-1", "heads-up", "not for planner"),
+        log("scribe-1", "designer-1", "ask", "a question is not mail", { threadId: "th-1" }),
       ],
     });
-    const notes = mailFor(wb, "planner-1", 10);
+    const notes = mailFor(wb, "designer-1", 10);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ from: "scribe-1", text: "the key is brass", seq: 11 });
 
     expect(notes[0]?.provenance).toContain("scribe");
     expect(notes[0]?.provenance).toContain("o-1");
-    expect(mailFor(wb, "planner-1", 0)).toHaveLength(2);
+    expect(mailFor(wb, "designer-1", 0)).toHaveLength(2);
   });
 
   it("skips mail made unwelcome by a later mute", () => {
     nextSeq = 1;
     const wb = crewWb({
-      messages: [log("scribe-1", "planner-1", "heads-up", "hello")],
-      mutes: [{ pair: ["planner-1", "scribe-1"] }],
+      messages: [log("scribe-1", "designer-1", "heads-up", "hello")],
+      mutes: [{ pair: ["designer-1", "scribe-1"] }],
     });
-    expect(mailFor(wb, "planner-1", 0)).toEqual([]);
+    expect(mailFor(wb, "designer-1", 0)).toEqual([]);
   });
 
   it("formats nothing for no mail", () => {
@@ -520,53 +527,53 @@ describe("flagsFor", () => {
   it("collapses a burst of work-assignment attempts on one pair into one flag", () => {
     nextSeq = 1;
     const messages = Array.from({ length: 10 }, () =>
-      log("scribe-1", "planner-1", "heads-up", "Please rewrite the case file."),
+      log("scribe-1", "designer-1", "heads-up", "Please rewrite the case file."),
     );
     const flags = flagsFor(crewWb({ messages }), { sinceSeq: 0 });
     const wa = flags.filter((f) => f.kind === "work-assignment");
     expect(wa).toHaveLength(1);
-    expect(wa[0]).toMatchObject({ subject: "scribe-1->planner-1", count: 10, seq: 1 });
+    expect(wa[0]).toMatchObject({ subject: "scribe-1->designer-1", count: 10, seq: 1 });
   });
 
   it("keeps different subjects apart", () => {
     nextSeq = 1;
     const messages = [
-      log("scribe-1", "planner-1", "heads-up", "Please rewrite the case file."),
-      log("scribe-2", "planner-1", "heads-up", "Please rewrite the case file."),
+      log("scribe-1", "designer-1", "heads-up", "Please rewrite the case file."),
+      log("scribe-2", "designer-1", "heads-up", "Please rewrite the case file."),
     ];
     const wa = flagsFor(crewWb({ messages }), { sinceSeq: 0 }).filter(
       (f) => f.kind === "work-assignment",
     );
-    expect(wa.map((f) => f.subject)).toEqual(["scribe-1->planner-1", "scribe-2->planner-1"]);
+    expect(wa.map((f) => f.subject)).toEqual(["scribe-1->designer-1", "scribe-2->designer-1"]);
   });
 
-  it("flags disagreement: opposing statements by two bots on the same slot", () => {
+  it("flags disagreement: opposing statements by two bots on the same path", () => {
     nextSeq = 1;
     const messages = [
       log(
         "scribe-1",
-        "planner-1",
+        "designer-1",
         "heads-up",
-        "dialogue/moth-warden: the warden never saw the key.",
+        "src/text/moth-warden.ts: the warden never saw the key.",
       ),
       log(
-        "planner-1",
+        "designer-1",
         "scribe-1",
         "heads-up",
-        "I disagree: dialogue/moth-warden contradicts the case file, the warden saw the key.",
+        "I disagree: src/text/moth-warden.ts contradicts the case file, the warden saw the key.",
       ),
     ];
     const flags = flagsFor(crewWb({ messages }), { sinceSeq: 0 });
     expect(flags).toEqual([
-      expect.objectContaining({ kind: "disagreement", subject: "dialogue/moth-warden" }),
+      expect.objectContaining({ kind: "disagreement", subject: "src/text/moth-warden.ts" }),
     ]);
   });
 
   it("flags disagreement on a dataset slug taken from the orders' refs", () => {
     nextSeq = 1;
     const messages = [
-      log("scribe-2", "planner-1", "heads-up", "baker was at the mill all night."),
-      log("planner-1", "scribe-2", "heads-up", "That is wrong, baker was home."),
+      log("scribe-2", "designer-1", "heads-up", "baker was at the mill all night."),
+      log("designer-1", "scribe-2", "heads-up", "That is wrong, baker was home."),
     ];
     const flags = flagsFor(crewWb({ messages }), { sinceSeq: 0 });
     expect(flags).toEqual([expect.objectContaining({ kind: "disagreement", subject: "baker" })]);
@@ -575,8 +582,8 @@ describe("flagsFor", () => {
   it("does not flag a lone doubt, or the same bot disagreeing with itself", () => {
     nextSeq = 1;
     const messages = [
-      log("scribe-1", "planner-1", "heads-up", "dialogue/moth-warden is wrong in the draft."),
-      log("scribe-1", "tinker-1", "heads-up", "I disagree about dialogue/moth-warden, still."),
+      log("scribe-1", "designer-1", "heads-up", "src/text/moth-warden.ts is wrong in the draft."),
+      log("scribe-1", "coder-1", "heads-up", "I disagree about src/text/moth-warden.ts, still."),
     ];
     expect(flagsFor(crewWb({ messages }), { sinceSeq: 0 })).toEqual([]);
   });
@@ -584,10 +591,10 @@ describe("flagsFor", () => {
   it("flags a scope conflict found in the log", () => {
     nextSeq = 1;
     const messages = [
-      log("scribe-1", "planner-1", "heads-up", "I will rewrite dialogue/baker myself."),
+      log("scribe-1", "designer-1", "heads-up", "I will rewrite src/text/baker.ts myself."),
     ];
     expect(flagsFor(crewWb({ messages }), { sinceSeq: 0 })).toEqual([
-      expect.objectContaining({ kind: "scope-conflict", subject: "dialogue/baker" }),
+      expect.objectContaining({ kind: "scope-conflict", subject: "src/text/baker.ts" }),
     ]);
   });
 
@@ -596,8 +603,8 @@ describe("flagsFor", () => {
     const send = (n: number) =>
       Array.from({ length: n }, (_, i) =>
         i % 2
-          ? log("scribe-1", "planner-1", "heads-up", `note ${i}`)
-          : log("planner-1", "scribe-1", "heads-up", `note ${i}`),
+          ? log("scribe-1", "designer-1", "heads-up", `note ${i}`)
+          : log("designer-1", "scribe-1", "heads-up", `note ${i}`),
       );
     const at = flagsFor(crewWb({ messages: send(PEER_TRAFFIC_MAX) }), { sinceSeq: 0 });
     expect(at.filter((f) => f.kind === "traffic")).toEqual([]);
@@ -608,7 +615,7 @@ describe("flagsFor", () => {
 
   it("counts traffic per window of actions: spread-out messages do not trip it", () => {
     const messages = Array.from({ length: PEER_TRAFFIC_MAX + 3 }, (_, i) =>
-      log("scribe-1", "planner-1", "heads-up", `note ${i}`, {}),
+      log("scribe-1", "designer-1", "heads-up", `note ${i}`, {}),
     ).map((m, i) => ({ ...m, seq: 1 + i * PEER_TRAFFIC_WINDOW }));
     expect(flagsFor(crewWb({ messages }), { sinceSeq: 0 })).toEqual([]);
   });
@@ -616,8 +623,8 @@ describe("flagsFor", () => {
   it("only looks at messages inside the window", () => {
     nextSeq = 1;
     const messages = [
-      log("scribe-1", "planner-1", "heads-up", "Please rewrite the case file."),
-      log("scribe-1", "planner-1", "heads-up", "fine"),
+      log("scribe-1", "designer-1", "heads-up", "Please rewrite the case file."),
+      log("scribe-1", "designer-1", "heads-up", "fine"),
     ];
     expect(flagsFor(crewWb({ messages }), { sinceSeq: 1 })).toEqual([]);
     expect(flagsFor(crewWb({ messages }), { sinceSeq: 0, untilSeq: 0 })).toEqual([]);
@@ -631,11 +638,11 @@ describe("flagsFor", () => {
         {
           seq: 1,
           from: "customer",
-          to: "planner-1",
+          to: "designer-1",
           kind: "say",
           text: "Please rewrite the case file.",
         },
-        { seq: 2, from: "engine", to: "planner-1", kind: "bounce", text: "Fix the case file." },
+        { seq: 2, from: "engine", to: "designer-1", kind: "bounce", text: "Fix the case file." },
       ],
     });
     expect(flagsFor(wb, { sinceSeq: 0 })).toEqual([]);

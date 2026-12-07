@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type BuildChecks,
   type BurrowAction,
+  composeStudioInspectorBrief,
   createChecksRunner,
   type FileRecord,
   type GateKeys,
@@ -97,7 +98,6 @@ const coderOrder = (over: Partial<OrderRecord> = {}): OrderRecord =>
     id: "o-code",
     botId: "coder-1",
     botType: "coder",
-    slot: null,
     reads: [],
     state: "completed",
     module: "game-core",
@@ -108,7 +108,7 @@ const coderOrder = (over: Partial<OrderRecord> = {}): OrderRecord =>
 
 function studio(over: Partial<Workbench> = {}): Workbench {
   return makeWb({
-    config: makeConfig({ studio: true, critics: "off" }),
+    config: makeConfig({ critics: "off" }),
     status: "running",
     brief: { records: [approved], approved: 1, nextVersion: 2 },
     design: DESIGN,
@@ -149,8 +149,6 @@ function checks(over: Partial<BuildChecks> = {}, keysOf?: (wb: Workbench) => Gat
 
 const runner = (build?: BuildChecks) =>
   createChecksRunner({
-    // Studio checks never read the mystery dataset index (canon goes through BuildChecks).
-    dataset: { kind: "canon-v2-index" } as never,
     clock: new FakeClock(500),
     ...(build ? { build } : {}),
   });
@@ -199,7 +197,6 @@ describe("afterOrder: build on a project change, bounce errors to the last write
       origin: "engine",
       botId: "coder-1",
       botType: "coder",
-      slot: null,
       module: "game-core",
       spec: { module: "game-core" },
       state: "queued",
@@ -216,7 +213,6 @@ describe("afterOrder: build on a project change, bounce errors to the last write
       id: "o-build",
       botId: "builder-1",
       botType: "builder",
-      slot: null,
       reads: [],
       state: "completed",
       writes: ["src/hud/bar.ts"],
@@ -293,12 +289,9 @@ describe("afterOrder: build on a project change, bounce errors to the last write
     expect(acts[1]).toMatchObject({ msg: { to: "director-1" } });
   });
 
-  it("nothing without build checks, in a mystery build, or after the build ended", async () => {
+  it("nothing without build checks, or after the build ended", async () => {
     expect(await runner().afterOrder(studio(), "o-code", ["src/game/main.ts"])).toEqual([]);
     const b = checks();
-    expect(
-      await runner(b).afterOrder(studio({ config: makeConfig() }), "o-code", ["src/game/main.ts"]),
-    ).toEqual([]);
     expect(
       await runner(b).afterOrder(studio({ status: "finished" }), "o-code", ["src/a.ts"]),
     ).toEqual([]);
@@ -307,7 +300,7 @@ describe("afterOrder: build on a project change, bounce errors to the last write
 
 describe("afterOrder: the Inspector's ruling is a gate record at the inspector key", () => {
   const inspector = (over: Partial<OrderRecord>): OrderRecord =>
-    makeOrder({ id: "o-insp", botType: "inspector", slot: null, state: "completed", ...over });
+    makeOrder({ id: "o-insp", botType: "inspector", state: "completed", ...over });
   const at = (o: OrderRecord) =>
     studio({
       orders: { "o-insp": o },
@@ -361,7 +354,7 @@ describe("onFinishRefused (studio): the checks at fresh keys, in gate order", ()
     expect(b.canon).toHaveBeenCalledWith(STRINGS, ENTRIES);
     expect(acts[4]).toMatchObject({ t: "canon.result", key: C });
     const order = (acts[6] as Extract<BurrowAction, { t: "order.create" }>).order;
-    expect(order).toMatchObject({ botType: "inspector", origin: "engine", slot: null });
+    expect(order).toMatchObject({ botType: "inspector", origin: "engine" });
     expect(order.spec.task).toContain("look at the hats");
     expect(() => reduceAll(wb, acts)).not.toThrow();
   });
@@ -396,7 +389,7 @@ describe("onFinishRefused (studio): the checks at fresh keys, in gate order", ()
     ]);
     const busy = studio({
       build: { test: CLEAN },
-      orders: { "o-t": makeOrder({ id: "o-t", botType: "tester", slot: null, state: "running" }) },
+      orders: { "o-t": makeOrder({ id: "o-t", botType: "tester", state: "running" }) },
     });
     expect(await runner(checks()).onFinishRefused(busy)).toEqual([]);
   });
@@ -421,9 +414,111 @@ describe("onFinishRefused (studio): the checks at fresh keys, in gate order", ()
     );
   });
 
-  it("a mystery build keeps the old path", async () => {
+  it("schedules nothing before a brief is approved", async () => {
     const b = checks();
     expect(await runner(b).onFinishRefused(makeWb({ version: 0 }))).toEqual([]);
-    expect(b.keys).not.toHaveBeenCalled();
+  });
+});
+
+describe("ported from the mystery checks tests", () => {
+  const issue = (id: string, severity: "error" | "warning", message: string) => ({
+    issueId: id,
+    severity,
+    code: "unknown-slug" as const,
+    message,
+    path: "strings[0]",
+    slugs: ["moth-king"],
+  });
+
+  it("composeStudioInspectorBrief lists warnings to rule on, errors for context, and the Director's hint", () => {
+    expect(composeStudioInspectorBrief(studio())).toContain("Canon has not run yet.");
+    const wb = studio({
+      canon: {
+        atVersion: 1,
+        key: C,
+        report: {
+          errors: [issue("e-1", "error", "No such slug.")],
+          warnings: [issue("w-1", "warning", "Name   drift\n here.")],
+        },
+      },
+    });
+    const brief = composeStudioInspectorBrief(wb, `  ${"look at the hats ".repeat(40)}`);
+    expect(brief).toContain(`for build ${wb.buildId}`);
+    expect(brief).toContain("## Warnings to adjudicate (1)");
+    expect(brief).toContain(
+      "- w-1 [unknown-slug] @ strings[0]: Name drift here. (slugs: moth-king)",
+    );
+    expect(brief).toContain("## Errors (1; no waiver, listed for context)");
+    expect(brief).toContain("- e-1 [unknown-slug]");
+    const hint = brief.split("> ")[1] ?? "";
+    expect(hint.startsWith("look at the hats")).toBe(true);
+    expect(hint.length).toBeLessThanOrEqual(400);
+    expect(composeStudioInspectorBrief(wb)).not.toContain("Director's hint");
+  });
+
+  it("hires an Inspector when none is alive, and orders a live one otherwise", async () => {
+    const ready = { passedProof: PROOF, proof: { ...PROOF, key: k("7") } };
+    const gone = makeBot({ id: "inspector-1", type: "inspector", name: "Inspector", alive: false });
+    const base = studio(ready);
+    const hired = await runner(checks()).onFinishRefused(
+      { ...base, bots: { ...base.bots, "inspector-1": gone } },
+      [{ gate: "inspector", reason: "x" }],
+    );
+    // Only the Inspector is allowed: canon has not run, so nothing at all is scheduled yet.
+    expect(hired).toEqual([]);
+    const all = await runner(checks()).onFinishRefused({
+      ...base,
+      bots: { ...base.bots, "inspector-1": gone },
+    });
+    const spawn = all.find((a) => a.t === "bot.spawn") as Extract<BurrowAction, { t: "bot.spawn" }>;
+    expect(spawn.bot).toMatchObject({ id: "inspector-2", type: "inspector", name: "Inspector" });
+    const order = all.find((a) => a.t === "order.create") as Extract<
+      BurrowAction,
+      { t: "order.create" }
+    >;
+    expect(order.order.botId).toBe("inspector-2");
+
+    const live = makeBot({ id: "inspector-1", type: "inspector", name: "Ida" });
+    const reuse = await runner(checks()).onFinishRefused({
+      ...base,
+      bots: { ...base.bots, "inspector-1": live },
+    });
+    expect(reuse.some((a) => a.t === "bot.spawn")).toBe(false);
+    expect(reuse.find((a) => a.t === "order.create")).toMatchObject({
+      order: { botId: "inspector-1", botType: "inspector" },
+    });
+  });
+
+  it("afterOrder escalates to the Director when the files' writer is retired", async () => {
+    const base = studio();
+    const wb = {
+      ...base,
+      bots: { ...base.bots, "coder-1": makeBot({ id: "coder-1", type: "coder", alive: false }) },
+    };
+    const bad = failing([err("src/game/main.ts")]);
+    const acts = await runner(checks({ buildCheck: vi.fn(async () => bad) })).afterOrder(
+      wb,
+      "o-code",
+      ["src/game/main.ts"],
+    );
+    expect(kinds(acts)).toEqual(["build.result", "message"]);
+    expect(acts[1]).toMatchObject({ msg: { to: "director-1", kind: "bounce" } });
+    expect((acts[1] as Extract<BurrowAction, { t: "message" }>).msg.text).toMatch(
+      /coder-1, who wrote these files, is retired/,
+    );
+  });
+
+  it("is deterministic and never mutates its input", async () => {
+    const bad = failing([err("src/game/main.ts")]);
+    const wb = studio({ passedProof: PROOF, proof: { ...PROOF, key: k("7") } });
+    const before = structuredClone(wb);
+    const once = async () => ({
+      after: await runner(checks({ buildCheck: vi.fn(async () => bad) })).afterOrder(wb, "o-code", [
+        "src/game/main.ts",
+      ]),
+      refused: await runner(checks()).onFinishRefused(wb, undefined, "hint"),
+    });
+    expect(await once()).toEqual(await once());
+    expect(wb).toEqual(before);
   });
 });

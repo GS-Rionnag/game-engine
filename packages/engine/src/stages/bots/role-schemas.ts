@@ -1,9 +1,9 @@
 /**
  * Role reports of the studio bots (WO12.B5, Phase N §2.1). One strict, bounded zod schema per role. The catalogue
- * names them (`STUDIO_SCHEMAS`), `to-records.ts` turns a validated report into Burrow actions. They sit beside the
- * mystery schemas in `schemas.ts`, which D1a deletes.
+ * names them (`STUDIO_SCHEMAS`), `to-records.ts` turns a validated report into Burrow actions. The lore card and the
+ * critics' judge schema live here too; the Director's turn and the other critic schemas are the contracts' own.
  *
- * Rules (as in `schemas.ts`): every array and string is bounded, every field has a `.describe()` the model reads, and
+ * Rules: every array and string is bounded, every field has a `.describe()` the model reads, and
  * `noop` / `decline` come FIRST (models fill fields in schema order). A report then continues with `summary ≤ 400` and
  * `asks ≤ 3`, and the role's own fields. With `noop` or `decline` set the rest is ignored, so the fields that are
  * only meaningful for real work (the Designer's `meta`, an artist's assets, the Archivist's cards) are optional in the
@@ -24,10 +24,13 @@ import {
   ArtSource,
   type AssetKind,
   CanonClaim,
+  DatasetEntityType,
+  DatasetSlug,
   DesignMeta,
   EvidenceRef,
   FILE_LIMITS,
   Finding,
+  FindingId,
   foldKey,
   globCovers,
   MakerBotType,
@@ -39,7 +42,54 @@ import {
 } from "@ce/contracts";
 import { z } from "zod";
 import type { BotReport, TesterReport as BurrowTesterReport } from "../../burrow/types";
-import { LoreCard } from "./schemas";
+
+const Slug = DatasetSlug.max(80).describe("Dataset slug (lowercase letters, digits, dashes).");
+
+/** One lore card (built by code from the dataset; not an LLM output). */
+const LoreCard = z
+  .strictObject({
+    id: Slug.describe("The entry's slug."),
+    type: DatasetEntityType.describe("What kind of entity this is."),
+    name: z.string().max(80).describe("Display name."),
+    oneLiner: z.string().max(200).describe("One sentence on who or what this is."),
+    fields: z
+      .record(z.string().max(40), z.string().max(400))
+      .refine((r) => Object.keys(r).length <= 12, { message: "at most 12 fields" })
+      .describe("Named facts from the entry (at most 12), e.g. occupation, signatureLook."),
+    related: z
+      .array(
+        z.strictObject({
+          relation: z
+            .string()
+            .regex(/^[a-z][a-z_]{0,63}$/)
+            .max(64)
+            .describe("Relationship type, snake_case."),
+          slug: Slug.describe("The other entity."),
+        }),
+      )
+      .max(12)
+      .describe("Relationships to other entities (at most 12)."),
+  })
+  .describe("A lore card: the facts a maker may rely on for one dataset entry.");
+
+/** Critic judge (Haiku): clusters duplicate findings. Not a maker output, so no noop/decline. */
+export const CriticJudge = z
+  .strictObject({
+    clusters: z
+      .array(
+        z.strictObject({
+          findingIds: z
+            .array(FindingId.max(12))
+            .min(1)
+            .max(12)
+            .describe("Findings that are the same problem."),
+          summary: z.string().max(200).describe("One sentence naming the shared problem."),
+        }),
+      )
+      .max(5)
+      .describe("Up to 5 groups of duplicate findings, most serious first."),
+  })
+  .describe("Your grouping of the pooled findings.");
 
 const noop = z
   .string()
@@ -312,7 +362,7 @@ export const TesterReport = z
 
 // ── Tables ───────────────────────────────────────────────────────────────────────────────────────
 
-/** The studio report schemas by name: what a catalogue entry's `schema` may name besides `schemas.ts`'s. */
+/** The studio report schemas by name: what a catalogue entry's `schema` may name besides the Director's and critics'. */
 export const STUDIO_SCHEMAS = {
   ArchivistReport,
   DesignerReport,

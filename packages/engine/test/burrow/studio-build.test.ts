@@ -228,7 +228,6 @@ describe("studio run outcomes (B10)", () => {
           t: "order.create",
           order: makeOrder({
             id: "o-bad",
-            slot: null,
             spec: { id: "o-bad", to: "archivist-1", task: "write code", writes: ["src/x.ts"] },
           }),
         },
@@ -250,12 +249,10 @@ describe("studio run outcomes (B10)", () => {
   }, 30_000);
 });
 
-describe("studio by default, and the customer's budget commands (C4, B10)", () => {
-  it("a config without `studio` starts a studio build; a budget pause continues only on host commands", async () => {
-    const { studio: _s, ...unflagged } = STUDIO_CONFIG;
+describe("the customer's budget commands (C4, B10)", () => {
+  it("a budget pause continues only on host commands", async () => {
     const b = await createStudioBuild();
-    b.engine.start(STUDIO_PROMPT, { ...unflagged, softCapUsd: 0.02, hardCapUsd: 0.05 });
-    expect(b.engine.workbench()?.config.studio).toBe(true);
+    b.engine.start(STUDIO_PROMPT, { ...STUDIO_CONFIG, softCapUsd: 0.02, hardCapUsd: 0.05 });
 
     const paused = () => b.engine.workbench()?.crew.paused?.reason === "budget";
     expect(await drive(b, paused)).toBe(true);

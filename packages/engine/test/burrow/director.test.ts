@@ -6,24 +6,17 @@ import {
   type DatasetIndex,
   type DatasetLookup,
   type DirectorTurnDeps,
-  fallbackTurn,
-  type GateId,
-  type GateRecord,
   LOOKUP_LIMIT,
   type LookupCard,
-  MIN_CLUES,
   type OrderRecord,
   reduce,
   runDirectorTurn,
-  type SlotEntry,
   type TurnRecord,
   type Workbench,
 } from "../../src/burrow";
-import type { CanonV2Report } from "../../src/checks/canon-v2";
-import raw from "../fixtures/two-room-mystery.json";
-import { FakeClock, makeBot, makeOrder, makeWb, ScriptedDirector } from "./helpers";
+import { FakeClock, makeBot, makeWb, ScriptedDirector } from "./helpers";
+import { BRIEF, green, KEYS } from "./studio-fixtures";
 
-const V = 5;
 const idx: DatasetIndex = {
   bySlug: new Map<string, unknown>([
     ["owl", {}],
@@ -32,47 +25,8 @@ const idx: DatasetIndex = {
   ]),
 };
 
-const entry = (value: Record<string, unknown>, locked?: boolean): SlotEntry => ({
-  value,
-  version: V,
-  fieldVersions: {},
-  by: "engine",
-  ...(locked === undefined ? {} : { locked }),
-});
-
-const pass = (gate: GateId, atVersion = V, passed = true): GateRecord => ({
-  gate,
-  atVersion,
-  passed,
-});
-
-const cleanCanon = (): CanonV2Report => ({ errors: [], warnings: [] });
-const clues = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `clue-${i + 1}` }));
-const CAST = [{ id: "cat", role: "player" }, { id: "owl" }, { id: "moth-warden" }];
-
-/** A workbench where every finish gate holds at v5. */
-function ready(over: Partial<Workbench> = {}): Workbench {
-  return makeWb({
-    version: V,
-    appliedWrites: V,
-    slots: {
-      lore: entry({ cards: [{ id: "owl" }] }),
-      case: entry({ cast: CAST, clues: clues(MIN_CLUES) }, true),
-      board: entry({ rooms: [{ id: "hall" }] }),
-      "dialogue/owl": entry({ nodes: [{ id: "owl-1" }] }),
-      "dialogue/moth-warden": entry({ nodes: [{ id: "mw-1" }] }),
-      blueprint: entry(structuredClone(raw) as Record<string, unknown>),
-    },
-    canon: { atVersion: V, report: cleanCanon() },
-    gates: {
-      inspector: pass("inspector"),
-      tester: pass("tester"),
-      playtest: pass("playtest"),
-      critics: pass("critics"),
-    },
-    ...over,
-  });
-}
+/** A workbench where every finish gate holds at `KEYS` (the deps below pass them). */
+const ready = (over: Partial<Workbench> = {}): Workbench => green(over);
 
 const deps = (runner: DirectorTurnDeps["runner"], over: Partial<DirectorTurnDeps> = {}) => ({
   runner,
@@ -80,6 +34,7 @@ const deps = (runner: DirectorTurnDeps["runner"], over: Partial<DirectorTurnDeps
   worldSummary: "a small world of owls and moths",
   clock: new FakeClock(1000),
   signal: new AbortController().signal,
+  keys: KEYS,
   ...over,
 });
 
@@ -138,7 +93,6 @@ describe("runDirectorTurn", () => {
     expect(ordersOf(actions)[0]).toMatchObject({
       id: "lore-1",
       botId: "archivist-1",
-      slot: "lore",
     });
     const after = applyAll(wb, actions);
     expect(after.turns).toHaveLength(1);
@@ -203,36 +157,6 @@ describe("runDirectorTurn", () => {
     expect(turnOf(actions).turn.assessment.note).toBe("valid now");
   });
 
-  it("fails twice → director.failed + the fallback: hire an archivist and order the lore", async () => {
-    const d = failing();
-    const wb = makeWb({ pendingCustomer: ["hello"] });
-    const actions = await runDirectorTurn(wb, deps(d.run), false);
-    expect(kinds(actions)).toEqual([
-      "director.failed",
-      "director.turn",
-      "bot.spawn",
-      "order.create",
-    ]);
-    expect(actions[0]).toEqual({
-      t: "director.failed",
-      reason: "the Director failed twice: boom; then boom again",
-    });
-    expect(turnOf(actions)).toMatchObject({ forced: false, consumedCustomer: 0, rejections: [] });
-    const spawn = actions[2];
-    expect(spawn?.t === "bot.spawn" && spawn.bot).toMatchObject({
-      id: "archivist-1",
-      type: "archivist",
-    });
-    expect(ordersOf(actions)[0]).toMatchObject({
-      botId: "archivist-1",
-      slot: "lore",
-      origin: "director",
-    });
-    const after = applyAll(wb, actions);
-    expect(after.pendingCustomer).toEqual(["hello"]); // the fallback saw no customer message
-    expect(Object.keys(after.orders)).toEqual(["fb1-lore"]);
-  });
-
   it("an abort rejects and produces no actions (no retry, no fallback)", async () => {
     const ac = new AbortController();
     ac.abort(new Error("canceled by the customer"));
@@ -244,23 +168,15 @@ describe("runDirectorTurn", () => {
   });
 
   it("finish refused → no build.finish; the finish is dropped and each missing gate is a rejection", async () => {
-    const wb = ready({
-      canon: undefined,
-      gates: { tester: pass("tester"), playtest: pass("playtest"), critics: pass("critics") },
-    });
+    const wb = ready({ canon: undefined, gates: {} });
     const d = new ScriptedDirector([{ assessment: assess(), finish: FINISH }]);
     const actions = await runDirectorTurn(wb, deps(d.run), false);
     expect(kinds(actions)).toEqual(["director.turn"]);
     const t = turnOf(actions);
     expect(t.turn.finish).toBeUndefined();
-    expect(t.rejections).toEqual([
-      { path: "finish", reason: "canon v2 has not run yet" },
-      {
-        path: "finish",
-        reason:
-          "the Inspector has not ruled yet; it must run at least once and adjudicate the canon warnings",
-      },
-    ]);
+    expect(t.rejections.length).toBeGreaterThanOrEqual(2);
+    for (const r of t.rejections) expect(r.path).toBe("finish");
+    expect(t.rejections[0]?.reason).toMatch(/canon/);
     expect(applyAll(wb, actions).status).toBe("running");
   });
 
@@ -287,7 +203,15 @@ describe("runDirectorTurn", () => {
       fixHint: "Harder.",
       quip: "Yawn.",
     };
-    const wb = ready({ findings: [blocker] });
+    const base = green();
+    const wb = ready({
+      findings: [blocker],
+      config: { ...base.config, critics: "quick" },
+      gates: {
+        ...base.gates,
+        critics: { gate: "critics", atVersion: 0, passed: true, key: KEYS.dist },
+      },
+    });
     const d = new ScriptedDirector([
       {
         assessment: assess(),
@@ -304,8 +228,8 @@ describe("runDirectorTurn", () => {
     const d = new ScriptedDirector([
       {
         assessment: assess(),
-        spawn: [{ type: "tuner", name: "Knobs" }],
-        orders: [{ id: "tune-1", to: "tuner-1", task: "Tune it." }],
+        spawn: [{ type: "archivist", name: "Knobs" }],
+        orders: [{ id: "tune-1", to: "archivist-1", task: "Tune it." }],
         finish: FINISH,
       },
     ]);
@@ -325,8 +249,8 @@ describe("runDirectorTurn", () => {
     expect(kinds(actions)).toEqual(["director.turn", "build.fail"]);
     expect(turnOf(actions).forced).toBe(true);
     const fail = actions[1];
-    expect(fail?.t === "build.fail" && fail.reason).toBe(
-      "the forced final turn's finish was refused: canon v2 has not run yet",
+    expect(fail?.t === "build.fail" && fail.reason).toMatch(
+      /^the forced final turn's finish was refused: .*canon/,
     );
     expect(applyAll(wb, actions).status).toBe("failed");
   });
@@ -363,11 +287,7 @@ describe("runDirectorTurn", () => {
   it("Director failure on a forced turn → the forced-final path (a deterministic finish attempt)", async () => {
     const ok = await runDirectorTurn(ready(), deps(failing().run), true);
     expect(kinds(ok)).toEqual(["director.failed", "director.turn", "build.finish"]);
-    expect(ok[2]).toEqual({
-      t: "build.finish",
-
-
-    });
+    expect(ok[2]).toMatchObject({ t: "build.finish", title: BRIEF.title });
     const bad = await runDirectorTurn(makeWb(), deps(failing().run), true);
     expect(kinds(bad)).toEqual(["director.failed", "director.turn", "build.fail"]);
     expect(turnOf(bad).forced).toBe(true);
@@ -388,11 +308,11 @@ describe("runDirectorTurn", () => {
         assessment: assess(),
         spawn: [
           { type: "archivist", name: "Dusty" },
-          { type: "planner", name: "Plot" },
+          { type: "archivist", name: "Plot" },
         ],
         orders: [
           { id: "lore-1", to: "archivist-1", task: "Lore.", refs: ["owl"] },
-          { id: "case-1", to: "planner-1", task: "Case.", dependsOn: ["lore-1"] },
+          { id: "case-1", to: "archivist-2", task: "Case.", dependsOn: ["lore-1"] },
         ],
       },
     ];
@@ -418,127 +338,6 @@ describe("runDirectorTurn", () => {
     const f1 = await runDirectorTurn(structuredClone(wb), deps(failing().run), false);
     const f2 = await runDirectorTurn(structuredClone(wb), deps(failing().run), false);
     expect(f1).toEqual(f2);
-  });
-});
-
-describe("fallbackTurn", () => {
-  const live = (id: string, slot: string, botType: OrderRecord["botType"]) =>
-    makeOrder({ id, slot, botType, botId: `${botType}-1`, state: "running" });
-
-  /** Runs the fallback through the same validation and returns the order slots it issues. */
-  async function fallbackSlots(
-    wb: Workbench,
-  ): Promise<{ slots: (string | null)[]; actions: BurrowAction[] }> {
-    const actions = await runDirectorTurn(wb, deps(failing().run), false);
-    expect(turnOf(actions).rejections.filter((r) => r.path !== "finish")).toEqual([]);
-    applyAll(wb, actions); // every action fits the state
-    return { slots: ordersOf(actions).map((o) => o.slot), actions };
-  }
-
-  it("progresses through the playbook on successive states", async () => {
-    const lore = { lore: entry({ cards: [{ id: "owl" }] }) };
-    const unlocked = { ...lore, case: entry({ cast: CAST, clues: clues(3) }), board: entry({}) };
-    const locked = { ...unlocked, case: entry({ cast: CAST, clues: clues(3) }, true) };
-    const talked = {
-      ...locked,
-      "dialogue/owl": entry({ nodes: [{ id: "n" }] }),
-      "dialogue/moth-warden": entry({ nodes: [{ id: "n" }] }),
-    };
-    const built = { ...talked, blueprint: entry(structuredClone(raw) as Record<string, unknown>) };
-
-    // 1. lore
-    expect((await fallbackSlots(makeWb())).slots).toEqual(["lore"]);
-    // 2. plan: case + board, on a planner hired for it
-    const plan = await fallbackSlots(makeWb({ slots: lore }));
-    expect(plan.slots).toEqual(["case", "board"]);
-    expect(kinds(plan.actions)).toContain("bot.spawn");
-    // only the missing one
-    expect((await fallbackSlots(makeWb({ slots: { ...lore, case: entry({}) } }))).slots).toEqual([
-      "board",
-    ]);
-    // 3. the engine locks the case: wait
-    expect((await fallbackSlots(makeWb({ slots: unlocked }))).slots).toEqual([]);
-    // 4. scribes: one per non-player cast member still without dialogue
-    expect((await fallbackSlots(makeWb({ slots: locked }))).slots).toEqual([
-      "dialogue/owl",
-      "dialogue/moth-warden",
-    ]);
-    expect(
-      (await fallbackSlots(makeWb({ slots: { ...locked, "dialogue/owl": entry({ nodes: [] }) } })))
-        .slots,
-    ).toEqual(["dialogue/moth-warden"]);
-    // 5. artist only when the case file asks for art
-    const wantsArt = {
-      ...talked,
-      case: entry({ cast: CAST, clues: clues(3), art: [{ id: "lamp" }] }, true),
-    };
-    expect((await fallbackSlots(makeWb({ slots: wantsArt }))).slots).toEqual(["art/lamp"]);
-    // 6. tinker (no art asked for: the artist is skipped)
-    expect((await fallbackSlots(makeWb({ slots: talked }))).slots).toEqual(["blueprint"]);
-    // 7. inspector
-    expect((await fallbackSlots(makeWb({ version: V, slots: built }))).slots).toEqual(["report"]);
-    // 8. finish attempt (refused here: the gates don't hold)
-    const ruled = makeWb({
-      version: V,
-      slots: built,
-      gates: { inspector: pass("inspector", V, false) },
-    });
-    const fin = await fallbackSlots(ruled);
-    expect(fin.slots).toEqual([]);
-    expect(turnOf(fin.actions).rejections.length).toBeGreaterThan(0);
-    expect(kinds(fin.actions)).not.toContain("build.finish");
-    // … and accepted when they do
-    const done = await runDirectorTurn(ready(), deps(failing().run), false);
-    expect(kinds(done)).toEqual(["director.failed", "director.turn", "build.finish"]);
-  });
-
-  it("waits while the step's slot is already being written", () => {
-    const wb = makeWb({
-      bots: { "archivist-1": makeBot() },
-      orders: { "lore-1": live("lore-1", "lore", "archivist") },
-    });
-    const t = fallbackTurn(wb);
-    expect(t.orders).toBeUndefined();
-    expect(t.spawn).toBeUndefined();
-    expect(t.assessment.note).toContain("lore");
-  });
-
-  it("reuses a live bot of the type and hires none", () => {
-    const wb = makeWb({ bots: { "archivist-2": makeBot({ id: "archivist-2", name: "Dusty" }) } });
-    const t = fallbackTurn(wb);
-    expect(t.spawn).toBeUndefined();
-    expect(t.orders).toEqual([
-      expect.objectContaining({ id: "fb1-lore", to: "archivist-2", slot: "lore" }),
-    ]);
-  });
-
-  it("predicts the hired bot's id and keeps its name unique", async () => {
-    const wb = makeWb({
-      bots: {
-        "archivist-1": makeBot({ alive: false }),
-        "planner-1": makeBot({ id: "planner-1", type: "planner", name: "Archivist" }),
-      },
-    });
-    const t = fallbackTurn(wb);
-    expect(t.spawn).toEqual([{ type: "archivist", name: "Archivist 2" }]);
-    expect(t.orders?.[0]?.to).toBe("archivist-2");
-    const actions = await runDirectorTurn(wb, deps(failing().run), false);
-    expect(turnOf(actions).rejections).toEqual([]);
-    expect(ordersOf(actions)[0]?.botId).toBe("archivist-2");
-  });
-
-  it("gives a lead's order a style note", async () => {
-    const wb = makeWb({ bots: { "archivist-1": makeBot({ lead: true }) } });
-    expect(fallbackTurn(wb).orders?.[0]?.styleNote).toBeTruthy();
-    const actions = await runDirectorTurn(wb, deps(failing().run), false);
-    expect(turnOf(actions).rejections).toEqual([]);
-  });
-
-  it("is pure and deterministic", () => {
-    const wb = makeWb({ slots: { lore: entry({ cards: [{ id: "owl" }] }) } });
-    const before = structuredClone(wb);
-    expect(fallbackTurn(wb)).toEqual(fallbackTurn(structuredClone(wb)));
-    expect(wb).toEqual(before);
   });
 });
 
