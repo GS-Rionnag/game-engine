@@ -26,6 +26,8 @@ export interface Rng {
 }
 
 const UINT32_RANGE = 0x1_0000_0000;
+/** Captured at module evaluation, before game code can patch it. */
+const $imul = Math.imul;
 
 function assertUint32(n: unknown, what: string): asserts n is number {
   if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n >= UINT32_RANGE) {
@@ -37,7 +39,7 @@ function assertUint32(n: unknown, what: string): asserts n is number {
 export function seedFromString(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
-    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+    h = $imul(h ^ s.charCodeAt(i), 0x01000193);
   }
   return h >>> 0;
 }
@@ -54,8 +56,8 @@ export function createRng(seed: number | string): Rng {
   const uint32 = (): number => {
     s = (s + 0x6d2b79f5) >>> 0;
     let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    t = $imul(t ^ (t >>> 15), t | 1);
+    t ^= t + $imul(t ^ (t >>> 7), t | 61);
     return (t ^ (t >>> 14)) >>> 0;
   };
   const next = (): number => uint32() / UINT32_RANGE;
