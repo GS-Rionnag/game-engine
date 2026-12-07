@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -7,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +18,7 @@ import { ProviderError, type ProviderEvent } from "@ce/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ClaudeProvider } from "../src/providers/claude/adapter";
+import { SCHEMA_FAILURE } from "../src/providers/claude/stream";
 
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const Mystery = z.object({ title: z.string(), suspects: z.array(z.string()) });
@@ -807,6 +810,99 @@ process.stdin.resume(); process.stdin.on("end", () => {
     expect(argv).not.toContain("--bare");
   });
 
+  it("passes the system prompt as a content-addressed file, with the required isolation flags (S1 rows 2b, 6, 11)", async () => {
+    const { script, out } = recorder();
+    vi.stubEnv("CE_CLAUDE_PATH", script);
+    const big = `Role prompt.
+${"skill text ".repeat(4000)}`; // ~44 KB: too long for a Windows command line
+    await new ClaudeProvider().run({ ...base, systemPrompt: big, prompt: "x", output: Mystery });
+    const { argv } = recorded(out);
+    expect(argv).not.toContain("--append-system-prompt");
+    const file = argv[argv.indexOf("--append-system-prompt-file") + 1] ?? "";
+    expect(readFileSync(file, "utf8")).toBe(big);
+    expect(file).toContain(createHash("sha256").update(big, "utf8").digest("hex"));
+    for (const flag of ["--disable-slash-commands", "--exclude-dynamic-system-prompt-sections"]) {
+      expect(argv.filter((a) => a === flag)).toHaveLength(1);
+    }
+    expect(argv[argv.indexOf("--setting-sources") + 1]).toBe("");
+    expect(argv.join(" ").length).toBeLessThan(8_000);
+    // the same text reuses the same file
+    await new ClaudeProvider().run({ ...base, systemPrompt: big, prompt: "y", output: Mystery });
+    expect(recorded(out).argv[argv.indexOf("--append-system-prompt-file") + 1]).toBe(file);
+  });
+
+  it("keeps prompt files in a private per-process mkdtemp folder, never a fixed shared path", async () => {
+    const text = `Secret world summary ${Math.random()}`;
+    const hash = createHash("sha256").update(text, "utf8").digest("hex");
+    // Another local user pre-creates the fixed path a naive adapter would use, with a swapped file.
+    const shared = join(tmpdir(), "ce-claude-prompts");
+    mkdirSync(shared, { recursive: true });
+    const planted = join(shared, `${hash}.md`);
+    writeFileSync(planted, "planted");
+    try {
+      const { script, out } = recorder();
+      vi.stubEnv("CE_CLAUDE_PATH", script);
+      await new ClaudeProvider().run({ ...base, systemPrompt: text, prompt: "x", output: Mystery });
+      const { argv } = recorded(out);
+      const file = argv[argv.indexOf("--append-system-prompt-file") + 1] ?? "";
+      expect(file).not.toBe(planted);
+      expect(dirname(file)).not.toBe(shared);
+      expect(basename(dirname(file))).toMatch(/^ce-prompts-.{6}$/);
+      expect(dirname(dirname(file))).toBe(tmpdir());
+      expect(readFileSync(file, "utf8")).toBe(text);
+      if (process.platform !== "win32") {
+        expect(statSync(dirname(file)).mode & 0o777).toBe(0o700);
+        expect(statSync(file).mode & 0o777).toBe(0o600);
+      }
+    } finally {
+      rmSync(planted, { force: true });
+      if (readdirSync(shared).length === 0) rmSync(shared, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the result event, not the exit code: structured-output retries exhausted vs max turns (S1 rows 5b, 5c)", async () => {
+    const result = (o: object, code: number) =>
+      writeScript(
+        `res-${Math.random().toString(36).slice(2)}.mjs`,
+        `process.stdin.resume(); process.stdin.on("end", () => {
+  process.stdout.write(${JSON.stringify(JSON.stringify({ type: "result", ...o }))} + "\\n");
+  process.exitCode = ${code};
+});`,
+      );
+    vi.stubEnv(
+      "CE_CLAUDE_PATH",
+      result({ subtype: "error_max_structured_output_retries", is_error: true }, 1),
+    );
+    await expect(
+      new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery }),
+    ).rejects.toMatchObject({ kind: "bad-output", message: SCHEMA_FAILURE.retriesExhausted });
+    vi.stubEnv(
+      "CE_CLAUDE_PATH",
+      result(
+        {
+          subtype: "error_max_turns",
+          is_error: true,
+          terminal_reason: "max_turns",
+          errors: ["Reached maximum number of turns (5)"],
+        },
+        1,
+      ),
+    );
+    await expect(
+      new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery }),
+    ).rejects.toMatchObject({ kind: "exited" });
+    vi.stubEnv(
+      "CE_CLAUDE_PATH",
+      result(
+        { subtype: "success", is_error: false, result: "prose", terminal_reason: "completed" },
+        0,
+      ),
+    );
+    await expect(
+      new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery }),
+    ).rejects.toMatchObject({ kind: "bad-output", message: SCHEMA_FAILURE.noStructuredOutput });
+  });
+
   it("emits none of the bot flags when no bot option is set", async () => {
     const { script, out } = recorder();
     vi.stubEnv("CE_CLAUDE_PATH", script);
@@ -1070,6 +1166,10 @@ process.stdin.resume(); process.stdin.on("end", () => {
       expect(init.plugins).toContain("b0-kit");
       expect(init.plugins).toContain("cc-plugin-privacy"); // built-ins are reported too: the caller filters
       expect(init.plugins.every((p) => typeof p === "string")).toBe(true);
+      // R1 / S1 row 2c: only the plugins whose path is not "builtin"
+      expect((inits[0] as { nonBuiltinPlugins: string[] }).nonBuiltinPlugins).toEqual(["b0-kit"]);
+      // R1 fix: skills and slash commands are reported, so the init check can refuse them
+      expect((inits[0] as { slashCommands: string[] }).slashCommands).toContain("deep-research");
     });
 
     it("surfaces a failed MCP server with its status", async () => {

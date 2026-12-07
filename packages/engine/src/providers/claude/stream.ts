@@ -6,6 +6,17 @@ const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 
+/**
+ * The `bad-output` messages of a schema failure (R1 A7, S1 rows 5a/5c): the CLI ended without a valid structured
+ * output after its own schema retries, or the adapter's zod check refused the one it gave. The executor may retry these once; every other error it never retries.
+ */
+export const SCHEMA_FAILURE = {
+  noStructuredOutput: "Claude result has no structured_output",
+  retriesExhausted: "Claude ran out of structured output retries",
+  /** The CLI accepted the output, but the zod schema (stricter than its JSON Schema) refused it. */
+  shapeMismatch: "Claude output did not match the expected shape",
+} as const;
+
 // Text fallbacks, used only when the result carries no structured error fields.
 const AUTH_RE =
   /invalid api key|please run \/login|not logged in|failed to authenticate|authentication[_ ]error|\bunauthorized\b|api error: 401\b/i;
@@ -101,6 +112,33 @@ export async function parseClaudeStream(
     throw new ProviderError("bad-output", "Claude stream ended without a result");
   }
 
+  try {
+    checkResult(result, rejected, rejectedResetsAt);
+  } catch (e) {
+    // A failed run still cost what the CLI reports: the executor counts it (R1 A7 budget cap).
+    throw e instanceof ProviderError ? e.withCost(num(result.total_cost_usd)) : e;
+  }
+  const costUsd = num(result.total_cost_usd);
+  const usage = readUsage(result.usage);
+  return {
+    structured: result.structured_output,
+    ...(costUsd !== undefined && { costUsd }),
+    ...(usage !== undefined && { usage }),
+    durationMs: num(result.duration_ms) ?? 0,
+  };
+}
+
+/** Throws the `ProviderError` a result that is not a success with a structured output means. */
+function checkResult(
+  result: Record<string, unknown>,
+  rejected: boolean,
+  rejectedResetsAt: number | undefined,
+): void {
+  // The CLI's own structured-output retry limit (S1 row 5c): a schema failure, whatever `is_error` and the exit say.
+  if (result.subtype === "error_max_structured_output_retries") {
+    throw new ProviderError("bad-output", SCHEMA_FAILURE.retriesExhausted);
+  }
+
   if (result.is_error === true) {
     const errors = Array.isArray(result.errors)
       ? result.errors.filter((x): x is string => typeof x === "string")
@@ -132,14 +170,14 @@ export async function parseClaudeStream(
   }
 
   if (result.structured_output === undefined) {
-    throw new ProviderError("bad-output", "Claude result has no structured_output");
+    // Only a `success` with no output is a schema failure (S1 row 5a); any other ending (a turn or budget stop that
+    // was not flagged `is_error`) is a stop, never retried as a bad report.
+    if (str(result.subtype) !== "success") {
+      throw new ProviderError(
+        "exited",
+        str(result.subtype) ?? "Claude ended without a result subtype",
+      );
+    }
+    throw new ProviderError("bad-output", SCHEMA_FAILURE.noStructuredOutput);
   }
-  const costUsd = num(result.total_cost_usd);
-  const usage = readUsage(result.usage);
-  return {
-    structured: result.structured_output,
-    ...(costUsd !== undefined && { costUsd }),
-    ...(usage !== undefined && { usage }),
-    durationMs: num(result.duration_ms) ?? 0,
-  };
 }

@@ -57,30 +57,27 @@ describe("studio catalogue", () => {
     for (const role of NEW) {
       const e = entryOf(cat, role);
       expect(e.writes, role).toEqual([...ROLE_WRITE_ROOTS[role]]);
-      expect(e.plugin).toBeUndefined();
+      expect(Object.keys(e)).not.toContain("plugin");
       expect(e.tools).toBe("");
       expect(Object.keys(e)).not.toContain("provider");
     }
   });
 
-  it("gives code-writing roles the fs server and the tester the play server", () => {
-    for (const role of ["designer", "coder", "sound", "builder", "artist", "scribe"] as const) {
-      expect(studioRun(role).mcp, role).toContain("fs");
+  it("gives every studio LLM role the one ce server (R1 A3), and the tester 80 turns at $1", () => {
+    for (const role of STUDIO_ROLES) {
+      expect(studioRun(role).mcp, role).toEqual(role === "director" ? [] : ["ce"]);
     }
-    expect(studioRun("tester").mcp).toEqual(["play"]);
-    expect(studioRun("scribe").mcp).toEqual(["fs", "consult"]);
-    expect(studioRun("archivist").mcp).toEqual([]);
+    expect(studioRun("tester")).toMatchObject({ maxTurns: 80, maxBudgetUsd: 1 });
     for (const role of STUDIO_ROLES) {
       for (const m of studioRun(role).mcp) expect(MCP_SERVERS).toContain(m);
     }
   });
 
-  it("runs every studio run on a Claude alias with tools from the enum, no plugin without tools", () => {
+  it("runs every studio run on a Claude alias with no built-in tools", () => {
     for (const role of STUDIO_ROLES) {
       const run = studioRun(role);
       expect(["sonnet", "haiku", "opus"]).toContain(run.model);
-      expect(["", "Skill,Read"]).toContain(run.tools);
-      if (run.tools === "") expect(run.plugin).toBeUndefined();
+      expect(run.tools).toBe("");
       expect(run.maxTurns).toBeGreaterThanOrEqual(3);
     }
   });
@@ -103,7 +100,8 @@ describe("studio catalogue", () => {
       expect(bad({ writes: ["src/../x/**"] }).success).toBe(false);
       expect(bad({ writes: ["src/*.ts"] }).success).toBe(false);
       expect(bad({ writes: ["src/**", "src/**"] }).success).toBe(false);
-      expect(bad({ mcp: ["fs", "shell"] }).success).toBe(false);
+      expect(bad({ mcp: ["ce", "shell"] }).success).toBe(false);
+      expect(bad({ mcp: ["fs"] }).success).toBe(false);
       expect(bad({ tools: "Bash" }).success).toBe(false);
     });
     it("vets a variant's globs against the roots too", () => {

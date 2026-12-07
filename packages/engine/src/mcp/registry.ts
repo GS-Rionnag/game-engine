@@ -8,6 +8,8 @@
  */
 import type { StudioRole } from "@ce/contracts";
 import { z } from "zod";
+import type { LookupCard } from "../burrow/director";
+import type { KitView } from "../kit";
 import type { FsPort, FsPortCode } from "../project/fs-port";
 import { MCP_HTTP_LIMITS } from "./http-server";
 import { TOOL_NAME_PATTERN, type ToolDef } from "./protocol";
@@ -87,24 +89,66 @@ export function defineTool<I>(t: {
 
 const FS_READ = ["fs_read", "fs_list", "fs_search"] as const;
 const FS_ALL = [...FS_READ, "fs_write", "fs_edit", "fs_delete"] as const;
+const KIT = ["kit_list", "kit_read"] as const;
+const WORLD = ["world_search", "world_get"] as const;
 
 /**
- * Which tools each role's session lists (§1.6). The designer's roots allow only `design.md`, so it has no edit or
- * delete; media tools arrive in R/P, `world_*` in R, the play server in Q.
+ * Which tools each role's session lists (§1.6, R/Q plan A11). The designer's roots allow only `design.md`, so it has
+ * no edit or delete. Every LLM role reads its skills through `kit_*`; the world tools go to the roles that use lore;
+ * `build_check` also goes to scribe, artist and sound, since they write TS under `src/`. The archivist's list is its
+ * LLM path (a free-text query; its code path has no session). Media tools arrive in P, the play tools in Q1.
  */
 export const ROLE_TOOLS: Readonly<Record<StudioRole, readonly string[]>> = {
-  coder: [...FS_ALL, "build_check"],
-  builder: [...FS_ALL, "build_check"],
-  scribe: FS_ALL,
-  artist: FS_ALL,
-  sound: FS_ALL,
-  designer: [...FS_READ, "fs_write"],
-  inspector: [...FS_READ, "strings_extract"],
+  coder: [...FS_ALL, "build_check", ...KIT, ...WORLD],
+  builder: [...FS_ALL, "build_check", ...KIT],
+  scribe: [...FS_ALL, "build_check", ...KIT, ...WORLD],
+  artist: [...FS_ALL, "build_check", ...KIT, ...WORLD],
+  sound: [...FS_ALL, "build_check", ...KIT],
+  designer: [...FS_READ, "fs_write", ...KIT, ...WORLD],
+  inspector: [...FS_READ, "strings_extract", ...KIT, ...WORLD],
   director: [],
-  archivist: [],
-  tester: [],
-  critic: [],
+  archivist: [...KIT, ...WORLD],
+  tester: [...KIT],
+  critic: [...KIT],
 };
+
+/** The world as the `world_*` tools read it: the Director's lookup, plus full lore cards when the host has them. */
+export interface WorldLookup {
+  bySlug(slug: string): LookupCard | undefined;
+  /** Best matches first, at most `limit`. */
+  search(query: string, limit: number): readonly LookupCard[];
+  /** The full lore card of `slug` (fields, relations), when the dataset offers more than the lookup card. */
+  loreCard?(slug: string): unknown;
+}
+
+/** What a run's tools read beyond its port (R1): its role's kit view and the build's world. @public */
+export interface RunContext {
+  kit?: KitView;
+  world?: WorldLookup;
+}
+
+/**
+ * Per-run tool context, keyed by the run's `FsPort` (one port per run, R1 A5): the executor binds it before it opens
+ * the session and unbinds it when the run ends, so a tool never sees another run's (or another build's) context.
+ */
+export interface RunContexts {
+  /** Binds `c` to `port`; the returned function unbinds it (idempotent). */
+  bind(port: FsPort, c: RunContext): () => void;
+  of(port: FsPort): RunContext | undefined;
+}
+
+export function createRunContexts(): RunContexts {
+  const byPort = new WeakMap<FsPort, RunContext>();
+  return {
+    bind(port, c) {
+      byPort.set(port, c);
+      return () => {
+        if (byPort.get(port) === c) byPort.delete(port);
+      };
+    },
+    of: (port) => byPort.get(port),
+  };
+}
 
 /** The CLI permission for a tool on the `ce` server. */
 export const toolPermission = (name: string): string => `mcp__${MCP_SERVER_NAME}__${name}`;

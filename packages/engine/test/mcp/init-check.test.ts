@@ -1,6 +1,6 @@
 /** WO12.W3: the startup check fails loudly on anything but exactly `ce`, connected, with exactly the role's tools. */
 import { describe, expect, it } from "vitest";
-import { checkMcpInit } from "../../src/mcp/init-check";
+import { BOT_ALLOWED_BUILTINS, checkMcpInit, checkNoToolInit } from "../../src/mcp/init-check";
 
 const session = { toolPermissions: () => ["mcp__ce__fs_read", "mcp__ce__fs_write"] };
 const ce = { name: "ce", status: "connected" };
@@ -27,6 +27,53 @@ describe("checkMcpInit", () => {
     const r = checkMcpInit({ mcpServers, tools }, session, []);
     expect(r.ok).toBe(false);
     expect(r.ok === false && r.reason).toMatch(reason);
+  });
+
+  it("a bot run allows StructuredOutput only, and only builtin plugins (S1 rows 2c, 4)", () => {
+    // the exact init.tools S1 saw with --tools "" and --json-schema
+    const s1 = ["StructuredOutput", ...tools];
+    expect(
+      checkMcpInit(
+        { mcpServers: [ce], tools: s1, nonBuiltinPlugins: [] },
+        session,
+        BOT_ALLOWED_BUILTINS,
+      ),
+    ).toEqual({
+      ok: true,
+    });
+    expect(
+      checkMcpInit({ mcpServers: [ce], tools: [...s1, "Bash"] }, session, BOT_ALLOWED_BUILTINS),
+    ).toEqual({ ok: false, reason: 'tools not allowed for a bot: "Bash"' });
+    expect(
+      checkMcpInit(
+        { mcpServers: [ce], tools: s1, nonBuiltinPlugins: ["my-plugin"] },
+        session,
+        BOT_ALLOWED_BUILTINS,
+      ),
+    ).toEqual({ ok: false, reason: 'plugins not allowed for a bot: "my-plugin"' });
+  });
+
+  it("fails when any skill or slash command reached the run (a config-dir or plugin leak)", () => {
+    const clean = { mcpServers: [ce], tools, skills: [], slashCommands: [], nonBuiltinPlugins: [] };
+    expect(checkMcpInit(clean, session, [])).toEqual({ ok: true });
+    expect(checkMcpInit({ ...clean, skills: ["ce-s1-canary"] }, session, [])).toEqual({
+      ok: false,
+      reason: 'skills not allowed for a bot: "ce-s1-canary"',
+    });
+    expect(checkMcpInit({ ...clean, slashCommands: ["review"] }, session, [])).toEqual({
+      ok: false,
+      reason: 'slash commands not allowed for a bot: "review"',
+    });
+  });
+
+  it("checkNoToolInit (the Director): no MCP, only StructuredOutput, no skills, commands or plugins", () => {
+    const clean = { mcpServers: [], tools: ["StructuredOutput"], skills: [], slashCommands: [] };
+    expect(checkNoToolInit(clean)).toEqual({ ok: true });
+    expect(checkNoToolInit({ ...clean, mcpServers: [ce] }).ok).toBe(false);
+    expect(checkNoToolInit({ ...clean, tools: ["StructuredOutput", "Bash"] }).ok).toBe(false);
+    expect(checkNoToolInit({ ...clean, skills: ["x"] }).ok).toBe(false);
+    expect(checkNoToolInit({ ...clean, slashCommands: ["x"] }).ok).toBe(false);
+    expect(checkNoToolInit({ ...clean, nonBuiltinPlugins: ["x"] }).ok).toBe(false);
   });
 
   it("fails on a built-in outside the allow list (WebFetch, Bash)", () => {

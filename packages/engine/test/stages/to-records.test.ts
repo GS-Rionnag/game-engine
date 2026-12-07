@@ -10,6 +10,8 @@ import {
   MAX_ORDER_READS,
   MAX_ORDER_WRITES,
   type RoleRun,
+  STALE_STOP_NOOP,
+  staleStopReport,
   ToRecordsCallerError,
   toRecords,
 } from "../../src/stages/bots/to-records";
@@ -21,7 +23,8 @@ const file = (path: string): FileWrite => ({ path, hash, bytes: 10 }) as FileWri
 const reads: ReadEntry[] = [{ kind: "file", path: "src/main.ts", version: 3 } as ReadEntry];
 
 const run = (role: BotType, report: unknown, extra: Partial<RoleRun> = {}): RoleRun => ({
-  role,
+  // A caller may still hand over a role without a studio report (the ToRecordsCallerError tests).
+  role: role as RoleRun["role"],
   orderId,
   report,
   costUsd: 0.25,
@@ -116,6 +119,30 @@ describe("toRecords", () => {
           costUsd: 0.25,
         },
       ]);
+    });
+    it("keeps the memo key on a noop (R1 A9, as the mystery path did)", () => {
+      const [a] = actions(toRecords(run("coder", { ...head, noop: "Done." }, { memoKey: "m2" })));
+      expect(a).toMatchObject({ t: "order.complete", noop: "Done.", memoKey: "m2" });
+    });
+    it("records a stale stop as a commit of its writes and reads (so the reducer reruns it), with no report", () => {
+      for (const role of ["coder", "designer", "tester", "archivist"] as const) {
+        const a = actions(
+          toRecords(run(role, staleStopReport(), { writes: [file("src/a.ts")], reads })),
+        );
+        expect(a, role).toEqual([
+          {
+            t: "order.complete",
+            orderId,
+            writes: [file("src/a.ts")],
+            reads,
+            noop: STALE_STOP_NOOP,
+            costUsd: 0.25,
+          },
+        ]);
+      }
+      // a model's look-alike report is just a report
+      const fake = toRecords(run("designer", { summary: STALE_STOP_NOOP }, { reads }));
+      expect(fake.kind).toBe("invalid");
     });
     it("needs no work fields for a noop (a designer's meta, an artist's assets)", () => {
       for (const role of ["designer", "artist", "sound", "archivist", "inspector"] as const) {

@@ -454,6 +454,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
             host.ephemeral({
               type: "usage.updated",
               status: "ok",
+              role: o.botType,
               ...(u.costUsd !== undefined ? { costUsd: Math.max(0, u.costUsd) } : {}),
               ...(u.cacheReadTokens !== undefined ? { cacheReadTokens: u.cacheReadTokens } : {}),
               ...(u.cacheCreationTokens !== undefined

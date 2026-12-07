@@ -69,17 +69,16 @@ describe("bot catalogue", () => {
     }
   });
 
-  it("matches the studio-kit allowlist: only the critic has a plugin and tools", () => {
+  it("gives no role built-in tools or a plugin; every LLM role but the Director uses the ce server (R1 A2/A3)", () => {
     const cat = loadAll();
     for (const t of SHIPPED_ROLES) {
-      expect(cat[t].plugin, t).toBe(t === "critic" ? "critic" : undefined);
-      expect(cat[t].tools).toBe(cat[t].plugin === undefined ? "" : "Skill,Read");
+      expect(Object.keys(cat[t]), t).not.toContain("plugin");
+      expect(cat[t].tools, t).toBe("");
+      expect(resolveRun(cat[t]).mcp, t).toEqual(t === "director" ? [] : ["ce"]);
     }
-    expect(cat.critic.mcp).toEqual(["play"]);
-    // votes, cross-examination and judging run without tools, plugin or MCP
+    // votes, cross-examination and judging run without tools or MCP
     for (const v of ["vote", "cross", "judge"]) {
       expect(resolveRun(cat.critic, v)).toMatchObject({ tools: "", mcp: [] });
-      expect(resolveRun(cat.critic, v).plugin).toBeUndefined();
     }
     expect(resolveRun(cat.critic, "vote").model).toBe("haiku");
     expect(resolveRun(cat.critic, "judge").model).toBe("haiku");
@@ -101,7 +100,8 @@ describe("bot catalogue", () => {
     expect(bad({}).success).toBe(true);
     expect(bad({ maxTurns: 1 }).success).toBe(false);
     expect(bad({ schema: "NoSuchSchema" }).success).toBe(false);
-    expect(bad({ tools: "", plugin: "scribe" }).success).toBe(false);
+    expect(bad({ plugin: "scribe" }).success).toBe(false);
+    expect(bad({ tools: "Skill,Read" }).success).toBe(false);
     expect(bad({ model: "gpt" }).success).toBe(false);
     expect(bad({ prompt: "../x.md" }).success).toBe(false);
     expect(bad({ writes: ["dialogue"] }).success).toBe(false);

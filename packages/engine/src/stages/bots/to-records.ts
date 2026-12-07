@@ -10,8 +10,12 @@
  *
  * What a run becomes, in order (the engine applies the actions in sequence, and the follow-up actions only when the
  * commit was accepted: a stale read set reruns the order instead):
+ * - a **stale stop** (R1 A5: the executor stopped the run early because files it read changed; its report is the
+ *   object `staleStopReport()` made): one `order.complete { orderId, writes, reads, noop, costUsd }` with no report.
+ *   The reads are stale, so the commit reducer journals `order.rerun` (the noop only lets a run that staged nothing
+ *   reach that check).
  * - `decline` (read first; wins over `noop`): no actions, `{ kind: "declined" }`.
- * - `noop`: one `order.complete { orderId, noop, report, costUsd }` with no writes and no reads.
+ * - `noop`: one `order.complete { orderId, noop, report, costUsd, memoKey? }` with no writes and no reads.
  * - every other run: `order.complete { orderId, writes?, reads?, report, costUsd, memoKey? }`. `report` is the
  *   validated report without `noop`/`decline` (and, for the Designer, without `meta`, which `design.set` carries).
  * - Designer: then `design.set { design: meta, orderId }`. Physics against the brief's engine is checked there (B4).
@@ -23,7 +27,7 @@
  *   unless its source is `uploads` and it lies under `assets/uploads/**` / `sounds/uploads/**` (the customer's own
  *   file). Whether the source was approved is B4's check.
  */
-import { type BotType, foldKey, globCovers, type OrderId, type ProjectPath } from "@ce/contracts";
+import { foldKey, globCovers, type OrderId, type ProjectPath } from "@ce/contracts";
 import type { z } from "zod";
 import type { BotReport, BurrowAction, FileWrite, ReadEntry } from "../../burrow/types";
 import { REPORT_ROLES, type ReportRole, ROLE_REPORT_SCHEMAS, TesterReport } from "./role-schemas";
@@ -52,7 +56,7 @@ export class ToRecordsCallerError extends Error {
 
 /** One finished run, as the executor hands it over. @public */
 export interface RoleRun {
-  role: BotType;
+  role: ReportRole;
   orderId: OrderId;
   /** The run's structured output, not yet validated. */
   report: unknown;
@@ -65,6 +69,22 @@ export interface RoleRun {
 
 const isReportRole = (r: string): r is ReportRole =>
   (REPORT_ROLES as readonly string[]).includes(r);
+
+/** The noop text of a stale stop's commit (it reruns; the text shows only if the commit somehow was not stale). */
+export const STALE_STOP_NOOP = "stopped early: files this order read changed";
+
+/** Reports the executor made for its stale stops: identity only, so no model output can pose as one. */
+const staleStops = new WeakSet<object>();
+
+/**
+ * A report marking a stale stop (R1 A5): the executor returns it with the overlay's writes and reads. Only an object
+ * made here counts; a model's report with the same fields does not.
+ */
+export function staleStopReport(): BotReport {
+  const r: BotReport = { summary: STALE_STOP_NOOP };
+  staleStops.add(r);
+  return r;
+}
 
 /** The first few problems of a failed parse, with their paths, in one line the model can read. */
 function describeIssues(issues: readonly z.core.$ZodIssue[]): string {
@@ -149,6 +169,22 @@ export function toRecords(run: RoleRun): ToRecordsResult {
   const writes = run.writes ?? [];
   const reads = run.reads ?? [];
 
+  if (typeof run.report === "object" && run.report !== null && staleStops.has(run.report)) {
+    return {
+      kind: "records",
+      actions: [
+        {
+          t: "order.complete",
+          orderId: run.orderId,
+          ...(run.writes === undefined ? {} : { writes: [...run.writes] }),
+          reads: [...reads],
+          noop: STALE_STOP_NOOP,
+          costUsd: run.costUsd,
+        },
+      ],
+    };
+  }
+
   if (role === "tester") {
     const parsed = parse(TesterReport, run.report);
     if (!parsed.ok) return { kind: "invalid", reason: parsed.reason };
@@ -178,6 +214,7 @@ export function toRecords(run: RoleRun): ToRecordsResult {
           noop,
           report: stripped(rest),
           costUsd: run.costUsd,
+          ...(run.memoKey === undefined ? {} : { memoKey: run.memoKey }),
         },
       ],
     };

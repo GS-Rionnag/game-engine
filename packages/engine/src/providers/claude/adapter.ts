@@ -1,4 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -29,7 +31,7 @@ import {
 import { createLiveJson } from "./live-json";
 import { type ClaudeExecutable, resolveClaudeExecutable } from "./resolve";
 import { toCliJsonSchema } from "./schema";
-import { parseClaudeStream } from "./stream";
+import { parseClaudeStream, SCHEMA_FAILURE } from "./stream";
 import { type ClaudeUsageResult, readClaudeUsage, unavailableUsage } from "./usage";
 
 const isWin = process.platform === "win32";
@@ -220,6 +222,7 @@ function redactError(err: unknown, secrets: string[]): unknown {
     redact(err.message, secrets),
     err.detail === undefined ? undefined : redact(err.detail, secrets),
     err.resetsAt,
+    err.costUsd,
   );
 }
 
@@ -241,6 +244,51 @@ async function stableDir(workKey: string): Promise<string> {
   const dir = path.join(tmpdir(), "ce-claude", workKey);
   await mkdir(dir, { recursive: true });
   return dir;
+}
+
+/**
+ * The folder for prompt files: one private folder per process, made with `mkdtemp` (mode 0700, a random name), so no
+ * other local user can pre-create it or swap a file in it (a fixed `<tmp>/<name>` would be shared `/tmp` on Linux).
+ * Removed when the process exits.
+ */
+let promptDir: Promise<string> | undefined;
+function privatePromptDir(): Promise<string> {
+  promptDir ??= mkdtemp(path.join(tmpdir(), "ce-prompts-")).then((dir) => {
+    process.once("exit", () => {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // best effort at exit
+      }
+    });
+    return dir;
+  });
+  return promptDir;
+}
+
+/** Prompt files this process wrote, by content hash: each is written once and reused. */
+const promptFiles = new Map<string, Promise<string>>();
+
+/**
+ * The appended system prompt as a content-addressed file `<private dir>/<sha256>.md`, reused by every run of this
+ * process with the same text (R1, S1 row 11: Windows refuses a command line past ~32,000 chars, and a role prompt with
+ * its core skills is ~40 KB). Only this process writes the folder, so the file is trusted once written.
+ */
+function promptFile(text: string): Promise<string> {
+  const bytes = Buffer.from(text, "utf8");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  let file = promptFiles.get(hash);
+  if (file === undefined) {
+    file = (async () => {
+      const dir = await privatePromptDir();
+      const target = path.join(dir, `${hash}.md`);
+      await writeFile(target, bytes, { mode: 0o600, flag: "wx" });
+      return target;
+    })();
+    promptFiles.set(hash, file);
+    file.catch(() => promptFiles.delete(hash));
+  }
+  return file;
 }
 
 /**
@@ -283,7 +331,15 @@ function readInit(msg: Record<string, unknown>): ProviderInit {
   return {
     tools: strings(msg.tools),
     skills: strings(msg.skills),
+    slashCommands: strings(msg.slash_commands),
     plugins: named(msg.plugins, (name) => name),
+    nonBuiltinPlugins: Array.isArray(msg.plugins)
+      ? msg.plugins.flatMap((o) => {
+          if (isObj(o) && strOf(o.path) === "builtin") return [];
+          const name = isObj(o) ? strOf(o.name) : typeof o === "string" ? o : undefined;
+          return [name ?? "(unnamed)"];
+        })
+      : [],
     mcpServers: named(msg.mcp_servers, (name, o) => ({
       name,
       status: strOf(o.status) ?? "unknown",
@@ -587,10 +643,19 @@ function execute(
         settled = true;
         cleanup();
         resolve(p.value);
-      } else if (p.error instanceof ProviderError && p.error.kind === "bad-output" && code !== 0) {
+      } else if (
+        p.error instanceof ProviderError &&
+        p.error.kind === "bad-output" &&
+        p.error.message !== SCHEMA_FAILURE.retriesExhausted &&
+        code !== 0
+      ) {
         fail(new ProviderError("exited", `Claude exited with code ${code ?? "unknown"}`, tail()));
       } else if (p.error instanceof ProviderError && p.error.kind === "exited") {
-        fail(new ProviderError("exited", p.error.message, describe(p.error.detail, tail())));
+        fail(
+          new ProviderError("exited", p.error.message, describe(p.error.detail, tail())).withCost(
+            p.error.costUsd,
+          ),
+        );
       } else {
         fail(p.error);
       }
@@ -794,7 +859,7 @@ export class ClaudeProvider implements AgentProvider {
   ): Promise<AgentRunResult<T>> {
     const args = buildClaudeArgs({
       jsonSchema: toCliJsonSchema(req.output),
-      systemPrompt: req.systemPrompt,
+      systemPromptFile: await promptFile(req.systemPrompt),
       ...(req.model !== undefined && { model: req.model }),
       ...(req.tools !== undefined && { tools: req.tools }),
       ...(req.maxTurns !== undefined && { maxTurns: req.maxTurns }),
@@ -818,8 +883,10 @@ export class ClaudeProvider implements AgentProvider {
       if (!checked.success) {
         throw new ProviderError(
           "bad-output",
-          "Claude output did not match the expected shape",
+          SCHEMA_FAILURE.shapeMismatch,
           z.prettifyError(checked.error),
+          undefined,
+          r.costUsd,
         );
       }
       return {

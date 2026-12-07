@@ -23,6 +23,14 @@ describe("buildClaudeArgs", () => {
     expect(pair(args, "--append-system-prompt")).toBe("Be brief.");
   });
 
+  it("always disables slash commands and the dynamic system-prompt sections (R1 A2/A6)", () => {
+    for (const opts of [base, { ...base, tools: ["Read"] }, { ...base, mcpConfigPath: "x.json" }]) {
+      const args = buildClaudeArgs(opts);
+      expect(args.filter((a) => a === "--disable-slash-commands")).toHaveLength(1);
+      expect(args.filter((a) => a === "--exclude-dynamic-system-prompt-sections")).toHaveLength(1);
+    }
+  });
+
   it("always passes --no-session-persistence exactly once", () => {
     const combos = [
       base,

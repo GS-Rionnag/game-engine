@@ -1,14 +1,17 @@
 /**
  * The bot catalogue (WO11.B4-2): one data entry per bot type in `catalogue.json` — model, prompt file, output
- * schema, limits, tools, studio-kit plugin, MCP servers and what the type writes. Adding a type means a
+ * schema, limits, tools, MCP servers and what the type writes. Adding a type means a
  * prompt, a schema and an entry (spec §3). The generic executor reads it; `promptPin`/`promptPins` feed the memo key so a
  * changed prompt, schema or model never replays a stale recorded run (split doc, gap 4).
  *
  * Studio (WO12.B5, Phase N §2.1, §2.6): every role's `writes` are path globs inside its `ROLE_WRITE_ROOTS` and its
  * `schema` is a studio report (`role-schemas.ts`), the Director's turn or a critic schema. Only the critic has
- * variants (by phase). Every run is a Claude run (owner direction): there is no provider field. Code-writing roles get
- * their files through the `fs` MCP server, which stages into the order's overlay (the built-in Read, Write and Edit
- * would bypass it), so they run with `tools: ""`. The prompts and plugins come with Phase R.
+ * variants (by phase). Every run is a Claude run (owner direction): there is no provider field.
+ *
+ * Phase R (R1, A2/A3): every run has **no built-in tools** (`tools: ""`, so `--tools ""`) and **no plugin**. Files,
+ * skills (`kit_*`), the world (`world_*`) and later play come through the engine's one MCP server, `ce`, which stages
+ * writes into the order's overlay and keeps the allowlist exact. `mcp: ["ce"]` opens a session for the run; the
+ * Director and the critic's vote/cross/judge variants run with no MCP at all.
  */
 import { createHash } from "node:crypto";
 import {
@@ -37,15 +40,15 @@ export const CATALOGUE_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   ...STUDIO_SCHEMAS,
 };
 
-/** The MCP servers a run may start: `consult` (scribe), `play` (critics, tester), `fs` (the order's file overlay). */
-export const MCP_SERVERS = ["consult", "play", "fs"] as const;
+/** The MCP servers a run may use: only the engine's own `ce` server (files, kit, world, play). */
+export const MCP_SERVERS = ["ce"] as const;
 type McpServer = (typeof MCP_SERVERS)[number];
 
 const SchemaName = z
   .string()
   .refine((n) => Object.hasOwn(CATALOGUE_SCHEMAS, n), { message: "unknown output schema" });
 
-/** The run fields an entry has and a variant may override (the plugin is per type, not per variant). */
+/** The run fields an entry has and a variant may override. */
 const RUN_FIELDS = {
   model: z.enum(["sonnet", "haiku", "opus"]).describe("Claude model alias."),
   prompt: z
@@ -57,9 +60,9 @@ const RUN_FIELDS = {
     .number()
     .int()
     .min(3, "at least 3: the CLI's own structured-output retries count as turns")
-    .max(60),
+    .max(100),
   maxBudgetUsd: z.number().positive().max(10),
-  tools: z.enum(["", "Skill,Read"]).describe("Built-in tools; empty means none."),
+  tools: z.literal("").describe('Built-in tools: always none (`--tools ""`, R1 A2).'),
   mcp: z.array(z.enum(MCP_SERVERS)).max(MCP_SERVERS.length).optional(),
   timeoutMs: z.number().int().min(5_000).max(1_800_000),
 };
@@ -100,11 +103,6 @@ export const CatalogueEntry = z
     type: BotType,
     label: z.string().min(1).max(32),
     ...RUN_FIELDS,
-    plugin: z
-      .string()
-      .regex(/^[a-z][a-z0-9-]{0,47}$/)
-      .optional()
-      .describe("Directory under studio-kit/plugins."),
     writes: Writes,
     variants: z
       .record(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), Variant)
@@ -112,13 +110,6 @@ export const CatalogueEntry = z
       .describe("Named alternative runs of the same type: the critic's by phase."),
   })
   .superRefine((e, ctx) => {
-    if (e.plugin !== undefined && e.tools === "") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["plugin"],
-        message: "a plugin needs tools Skill,Read",
-      });
-    }
     if (new Set(e.writes).size !== e.writes.length) {
       ctx.addIssue({ code: "custom", path: ["writes"], message: "duplicate write" });
     }
@@ -200,7 +191,6 @@ export interface BotRun {
   maxTurns: number;
   maxBudgetUsd: number;
   tools: BotEntry["tools"];
-  plugin?: string;
   mcp: McpServer[];
   /** Path globs the run may write. */
   writes: PathGlob[];
@@ -211,16 +201,13 @@ export interface BotRun {
 export function resolveRun(entry: BotEntry, variant?: string): BotRun {
   const v = variant === undefined ? {} : entry.variants?.[variant];
   if (v === undefined) throw new Error(`${entry.type} has no variant ${variant}`);
-  const tools = v.tools ?? entry.tools;
-  const plugin = tools === "" ? undefined : entry.plugin;
   return {
     model: v.model ?? entry.model,
     prompt: v.prompt ?? entry.prompt,
     schema: v.schema ?? entry.schema,
     maxTurns: v.maxTurns ?? entry.maxTurns,
     maxBudgetUsd: v.maxBudgetUsd ?? entry.maxBudgetUsd,
-    tools,
-    ...(plugin === undefined ? {} : { plugin }),
+    tools: v.tools ?? entry.tools,
     mcp: v.mcp ?? entry.mcp ?? [],
     writes: v.writes ?? entry.writes,
     timeoutMs: v.timeoutMs ?? entry.timeoutMs,
@@ -255,7 +242,7 @@ type RequiredFields = Readonly<Record<string, readonly string[]>>;
 /**
  * One bot type's sha256 over the prompt texts its runs use, the JSON Schema the CLI is given for each of its output
  * schemas, the zod-only required fields of those schemas (`REQUIRED_UNLESS_WAIVED`, which the JSON Schema cannot
- * show) and the whole entry (model, limits, tools, plugin, variants). Any of them changing changes the pin; nothing
+ * show) and the whole entry (model, limits, tools, MCP, variants). Any of them changing changes the pin; nothing
  * else does (other types' prompts included). `promptTexts` is keyed by prompt file name; a text missing for any of the type's
  * prompt files throws an error naming that file, so a pin never silently ignores a prompt.
  */

@@ -10,13 +10,28 @@ export class ProviderError extends Error {
   readonly kind: ProviderErrorKind;
   readonly detail?: string;
   readonly resetsAt?: number;
+  /** Additive: what the failed run cost, when the CLI reported it (a schema failure, a turn or budget stop). */
+  readonly costUsd?: number;
 
-  constructor(kind: ProviderErrorKind, message: string, detail?: string, resetsAt?: number) {
+  constructor(
+    kind: ProviderErrorKind,
+    message: string,
+    detail?: string,
+    resetsAt?: number,
+    costUsd?: number,
+  ) {
     super(message);
     this.name = "ProviderError";
     this.kind = kind;
     if (detail !== undefined) this.detail = detail;
     if (resetsAt !== undefined) this.resetsAt = resetsAt;
+    if (costUsd !== undefined) this.costUsd = costUsd;
+  }
+
+  /** The same error with `costUsd` set (unchanged when `costUsd` is undefined). */
+  withCost(costUsd: number | undefined): ProviderError {
+    if (costUsd === undefined) return this;
+    return new ProviderError(this.kind, this.message, this.detail, this.resetsAt, costUsd);
   }
 
   toShape(): ProviderErrorShape {
@@ -72,6 +87,13 @@ export interface ProviderInit {
   /** MCP servers and their connection status (`connected`, `failed`, ...). */
   mcpServers: { name: string; status: string }[];
   model?: string;
+  /**
+   * Additive: the names of the plugins whose `path` is not `"builtin"` (or has none). The CLI always lists a few
+   * builtin plugins, even with every isolating flag (S1 row 2c); a bot run allows no other.
+   */
+  nonBuiltinPlugins?: string[];
+  /** Additive: slash command names (`init.slash_commands`); a bot run allows none (S1 row 2b). */
+  slashCommands?: string[];
 }
 
 export interface AgentRunRequest<T> {
@@ -129,7 +151,16 @@ export interface AgentRunRequest<T> {
    * before writing the file.
    */
   mcpConfig?: {
-    servers: Record<string, { type: "http"; url: string; headers?: Record<string, string> }>;
+    servers: Record<
+      string,
+      {
+        type: "http";
+        url: string;
+        headers?: Record<string, string>;
+        /** Additive: the CLI's per-server tool-call timeout in ms (S1 row 3: it works, like `MCP_TOOL_TIMEOUT`). */
+        timeout?: number;
+      }
+    >;
   };
   /** Additive: extra environment for this run, merged like account env (the same deny rules apply). */
   env?: Record<string, string>;

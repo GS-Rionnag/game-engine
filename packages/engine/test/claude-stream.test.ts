@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ProviderError, type ProviderEvent } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
-import { parseClaudeStream } from "../src/providers/claude/stream";
+import { parseClaudeStream, SCHEMA_FAILURE } from "../src/providers/claude/stream";
 
 function fixture(name: string): AsyncIterable<string> {
   const text = readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), "utf8");
@@ -155,5 +155,58 @@ describe("parseClaudeStream structured errors", () => {
       yield '{"type":"result","subtype":"error_during_execution","is_error":true}';
     })();
     await expect(parseClaudeStream(b)).rejects.toMatchObject({ message: "error_during_execution" });
+  });
+});
+
+describe("result endings (R1 A7, S1 rows 5a–5c)", () => {
+  const parse = (o: object) =>
+    parseClaudeStream(
+      (async function* () {
+        yield JSON.stringify({ type: "result", ...o });
+      })(),
+    ).catch((e: unknown) => e as ProviderError);
+
+  it("only `success` with no structured_output is a schema failure; stops are `exited`; every failure keeps its cost", async () => {
+    const gaveUp = await parse({
+      subtype: "success",
+      is_error: false,
+      terminal_reason: "completed",
+      result: "The StructuredOutput call was rejected again.",
+      total_cost_usd: 0.12,
+    });
+    expect(gaveUp).toMatchObject({
+      kind: "bad-output",
+      message: SCHEMA_FAILURE.noStructuredOutput,
+      costUsd: 0.12,
+    });
+    const exhausted = await parse({
+      subtype: "error_max_structured_output_retries",
+      is_error: true,
+      total_cost_usd: 0.2,
+    });
+    expect(exhausted).toMatchObject({
+      kind: "bad-output",
+      message: SCHEMA_FAILURE.retriesExhausted,
+      costUsd: 0.2,
+    });
+    const turns = await parse({
+      subtype: "error_max_turns",
+      is_error: true,
+      terminal_reason: "max_turns",
+      errors: ["Reached maximum number of turns (5)"],
+      total_cost_usd: 0.3,
+    });
+    expect(turns).toMatchObject({ kind: "exited", costUsd: 0.3 });
+    // a budget (or turn) stop the CLI did not flag is_error is still a stop, never a bad report
+    const budget = await parse({
+      subtype: "error_max_budget_usd",
+      is_error: false,
+      total_cost_usd: 1.01,
+    });
+    expect(budget).toMatchObject({
+      kind: "exited",
+      message: "error_max_budget_usd",
+      costUsd: 1.01,
+    });
   });
 });

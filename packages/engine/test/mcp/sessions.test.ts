@@ -83,16 +83,35 @@ function probe(name = "fs_read", buildCheck = false) {
 }
 
 describe("registry", () => {
-  it("grants each role exactly its plan §1.6 tools", () => {
+  it("grants each role exactly its plan §1.6 + R/Q A11 tools", () => {
     const fsAll = ["fs_read", "fs_list", "fs_search", "fs_write", "fs_edit", "fs_delete"];
-    expect(ROLE_TOOLS.coder).toEqual([...fsAll, "build_check"]);
-    expect(ROLE_TOOLS.builder).toEqual([...fsAll, "build_check"]);
-    for (const r of ["scribe", "artist", "sound"] as const) expect(ROLE_TOOLS[r]).toEqual(fsAll);
-    expect(ROLE_TOOLS.designer).toEqual(["fs_read", "fs_list", "fs_search", "fs_write"]);
-    expect(ROLE_TOOLS.inspector).toEqual(["fs_read", "fs_list", "fs_search", "strings_extract"]);
-    for (const r of ["director", "archivist", "tester", "critic"] as const) {
-      expect(ROLE_TOOLS[r]).toEqual([]);
+    const kit = ["kit_list", "kit_read"];
+    const world = ["world_search", "world_get"];
+    expect(ROLE_TOOLS.coder).toEqual([...fsAll, "build_check", ...kit, ...world]);
+    expect(ROLE_TOOLS.builder).toEqual([...fsAll, "build_check", ...kit]);
+    for (const r of ["scribe", "artist"] as const) {
+      expect(ROLE_TOOLS[r]).toEqual([...fsAll, "build_check", ...kit, ...world]);
     }
+    expect(ROLE_TOOLS.sound).toEqual([...fsAll, "build_check", ...kit]);
+    expect(ROLE_TOOLS.designer).toEqual([
+      "fs_read",
+      "fs_list",
+      "fs_search",
+      "fs_write",
+      ...kit,
+      ...world,
+    ]);
+    expect(ROLE_TOOLS.inspector).toEqual([
+      "fs_read",
+      "fs_list",
+      "fs_search",
+      "strings_extract",
+      ...kit,
+      ...world,
+    ]);
+    expect(ROLE_TOOLS.archivist).toEqual([...kit, ...world]);
+    for (const r of ["tester", "critic"] as const) expect(ROLE_TOOLS[r]).toEqual(kit);
+    expect(ROLE_TOOLS.director).toEqual([]);
     expect(Object.keys(ROLE_TOOLS).sort()).toEqual([...STUDIO_ROLES].sort());
   });
 
