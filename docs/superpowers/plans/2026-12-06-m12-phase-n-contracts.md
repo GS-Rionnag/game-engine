@@ -536,3 +536,10 @@ finding the user may waive after one fix attempt.
 - **B3b review (accept) → next state.ts order / B10:** `state.ts` ~L320 must call `dupGuard(d.wb, given.slot, given)` (else
   the studio duplicate guard never fires in the reducer); B10 fails each `Schedule.refused` order exactly once
   (`order.end failed`); dedupe the two `workKey` implementations (state.ts ~L624 vs order-machine).
+- **B10 + C4 (merged; review: accept) → Phase R / Q / T:** an exception inside `afterOrder` (build/proof/recheck) fails
+  the build as `engine-crashed` — T13/Q must journal a failed `build.result`/`proof.result` instead of throwing; checks
+  run on the engine's single queue, so Director turns wait during a build (move heavy checks off-queue in Phase R/T14).
+  Count a tester report as progress only when its verdict/failure changes (else a tester repeating one failure resets
+  the stall counter forever). A chat message during an open round gets no reply until it's answered (by design; say so
+  in the UI). `RoleRun.role` still typed `BotType` (trivial). Remix re-ask of unavailable parent art/sound sources /
+  missing slugs: owned by Phase R's Director prompt. Until Phase Q supplies `testerProof`, studio builds can't finish.
