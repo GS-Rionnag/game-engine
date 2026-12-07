@@ -52,12 +52,13 @@ describe("bootGame (play build)", () => {
   it("runs live: assets settle before frame 0, keys go through the recorder, sound plays", async () => {
     vi.resetModules();
     const index = await import("../src/runtime/index");
+    const boot = await import("../src/runtime/boot");
     const h = fakeHost();
     const a = fakeAudio();
     const credits = vi.fn();
     let image: unknown;
     const decoded: string[] = [];
-    const bootP = index.bootGame<ToyStore>({
+    const bootP = boot.bootGame<ToyStore>({
       def: index.defineGame<ToyStore>({
         init: () => ({ x: 0, coins: [], jumps: 0, flags: {}, big: "" }),
         update(s, input) {
@@ -125,11 +126,12 @@ describe("bootGame (play build)", () => {
   it("a failing asset fails the boot; facades refuse before boot", async () => {
     vi.resetModules();
     const index = await import("../src/runtime/index");
+    const boot = await import("../src/runtime/boot");
     expect(() => index.ce.time.frame()).toThrow(/no game is running/);
     expect(() => index.ce.sound.zzfx()).toThrow(/once bootGame has started/);
     expect(() => index.defineGame({} as never)).toThrow(/init/);
     await expect(
-      index.bootGame<ToyStore>({
+      boot.bootGame<ToyStore>({
         def: index.defineGame<ToyStore>({
           init: () => ({ x: 0, coins: [], jumps: 0, flags: {}, big: "" }),
           update: () => {},

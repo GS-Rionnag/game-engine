@@ -27,9 +27,9 @@
     "sha256": "5d7ca2ec2c20fb1d70623d8477c4da31d4af929d0164271ea07b6cceafb33010"
   },
   "ce": {
-    "adapters/canvas.ts": "b6fc4ed9aac66ac7713a7da8840e71898bdde7584b807421ae73323fcf07ecb4",
-    "adapters/phaser.ts": "c88e65d579aa6ad0673c050350e508028d2f013a1565677a3f8830f3b8b937e8",
-    "adapters/three.ts": "472372b4584c14c7754766e33d9545c0f3598bfaf33deb91ec96685a649f246a",
+    "adapters/canvas.ts": "d2f736b1aa4753a9650997be5f323c8ed2ae7bc147d9868fe34921258169a1f3",
+    "adapters/phaser.ts": "f3890748433bb971e4e4101c0a6afc711198de562bb38bcf6f726424646dc355",
+    "adapters/three.ts": "635bc269b32d5ca30f16fce673d529d55b2f9d1703a9ea8181804f6d173082d2",
     "ce/index.ts": "fcf9cfab6aa5db56f1d9b54ad9ac33f20b628b2fffccafc5e077c3f935289fbd",
     "ce/register.ts": "3ae490f1ff9130b91281206bc51703bad8bd35f463971b1012e528ac93cf3fb9"
   },

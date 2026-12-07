@@ -33,7 +33,9 @@ describe("buildFileMap", () => {
     const kit = await fixtureKit();
     expect(r.map.get("src/ce/index.ts")).toEqual(kit.ceFiles("canvas").get("src/ce/index.ts"));
     expect(dec(r.map.get(VIRTUAL.entry) ?? enc(""))).toBe(
-      'import "./src/ce/register.ts";\nimport "./src/main.ts";\n',
+      'import "./src/ce/register.ts";\nimport "./src/main.ts";\nimport { GAME } from "ce:game";\n' +
+        'import { loseCheck, winCheck } from "ce:checks";\nimport { start } from "./src/ce/adapter.ts";\n' +
+        "void start(GAME, { winCheck, loseCheck });\n",
     );
     expect(dec(r.map.get(VIRTUAL.checks) ?? enc(""))).toBe(
       'import { won as ceWin } from "./src/game/rules.ts";\n' +

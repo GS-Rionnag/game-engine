@@ -13,8 +13,10 @@ import { currentTarget, ESBUILD_VERSION } from "./toolchain";
  * **before** the one `import("esbuild")`, and the variable is then set to the path just verified (an inherited value
  * is overwritten). A mismatch or a missing file refuses: no import, no child.
  *
- * esbuild also restarts its service silently on the next `build()` after the child died or `stop()` ran, **without
- * re-hashing** (S2 carry-forward). So any "service stopped / no longer running" failure, a failed spawn, or a `stop()`
+ * After the child dies (killed, crashed), esbuild does **not** respawn it: every later `build()` fails with "The
+ * service is no longer running" (measured in T14's real-worker test). Only after `stop()` does the next `build()`
+ * silently start a new child, **without re-hashing** (S2 carry-forward). So any "service stopped / no longer running"
+ * failure, a failed spawn, or a `stop()`
  * **poisons** the loader: every later build and `start` in this process is refused with `EsbuildPoisonedError`.
  * Recovery is a new worker whose fresh import re-verifies the binary (T14). Before that, a later `start` with the same
  * path hashes again before reusing the module; a different path is refused, since the module captured the first.

@@ -72,12 +72,31 @@ export interface TimerView {
 
 export type HudValue = string | number | boolean;
 
+/** What a Canvas template draws with: the game canvas's 2D context and size, and the committed frame. */
+export interface CanvasDraw {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly width: number;
+  readonly height: number;
+  readonly frame: number;
+}
+
+/**
+ * Engine-specific drawing the template's adapter calls (only its own engine's hook). Draw code reads the store and
+ * must never write it; text drawn with `fillText`/`strokeText` reaches the text log in capture passes.
+ */
+export interface GameView<S extends JsonObject = JsonObject> {
+  /** Canvas template: draws one frame (the adapter clears the canvas first). */
+  canvas?(s: Readonly<S>, d: CanvasDraw): void;
+}
+
 export interface GameDef<S extends JsonObject = JsonObject> {
   init(rng: Rng): S;
   update(s: S, i: InputView, c: TickCtx): void;
   entities?(s: Readonly<S>): EntityBox[];
   hud?(s: Readonly<S>): Record<string, HudValue>;
   timers?(s: Readonly<S>): TimerView[];
+  /** How the game looks: the hook for the template's engine. */
+  view?: GameView<S>;
   /** The tester's `level()` view; defaults to `store.level` or null. */
   level?(s: Readonly<S>): JsonValue;
   /** Debug moves for `investigate.*` (each taints the session). Missing ones throw "not supported". */

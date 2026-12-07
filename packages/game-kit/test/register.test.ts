@@ -42,6 +42,7 @@ describe("register.ts and bootGame (test build)", () => {
     expect(() => g.__CE_REGISTER__?.()).toThrow(/single-use/);
 
     const index = await import("../src/runtime/index");
+    const boot = await import("../src/runtime/boot");
     const api = g.__CE_TEST__ as CeTestV1;
     expect(api.ready()).toBe(false);
     const rendered: number[] = [];
@@ -52,8 +53,12 @@ describe("register.ts and bootGame (test build)", () => {
       cancelAnimationFrame: () => {},
       addEventListener: vi.fn(),
     };
-    const game = await index.bootGame({
-      def: toyDef(index),
+    const def = toyDef(index);
+    expect(() => toyDef(index)).toThrow(/once per game/);
+    expect(boot.takeDefinedGame()).toBe(def);
+    expect(boot.takeDefinedGame()).toBeUndefined();
+    const game = await boot.bootGame({
+      def,
       checks: { winCheck: (s) => s.x >= 10 },
       controls: CONTROLS,
       adapter: {
@@ -124,8 +129,8 @@ describe("register.ts and bootGame (test build)", () => {
       /before frame 0/,
     );
     await expect(
-      index.bootGame({
-        def: toyDef(index),
+      boot.bootGame({
+        def,
         checks: { winCheck: () => false },
         controls: CONTROLS,
         adapter: { boot: () => {} },
@@ -141,8 +146,9 @@ describe("register.ts and bootGame (test build)", () => {
     expect(() => internals.setBridgeLink({ attach: () => {} })).toThrow(/already set/);
     internals.takeBridgeLink(); // the theft
     const index = await import("../src/runtime/index");
+    const boot = await import("../src/runtime/boot");
     await expect(
-      index.bootGame({
+      boot.bootGame({
         def: toyDef(index),
         checks: { winCheck: () => false },
         controls: CONTROLS,
@@ -162,8 +168,9 @@ describe("register.ts and bootGame (test build)", () => {
     });
     internals.activate(fake.view);
     const index = await import("../src/runtime/index");
+    const boot = await import("../src/runtime/boot");
     await expect(
-      index.bootGame({
+      boot.bootGame({
         def: toyDef(index),
         checks: { winCheck: () => false },
         controls: CONTROLS,

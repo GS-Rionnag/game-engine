@@ -41,6 +41,11 @@ export interface KitSource {
   kitFile(name: string): Uint8Array;
   /** The engine-owned `src/ce/**` code for `engine`: runtime `ce/**` plus `adapters/<engine>.ts` as `src/ce/adapter.ts`. */
   ceFiles(engine: EngineId): Map<string, Uint8Array>;
+  /**
+   * The starter template for `engine`, by project path: `templates/shared/<p>` then `templates/<engine>/<p>` (the
+   * engine's file wins), each as `<p>`. Verified like every `ce` source. Seeding (T24) writes them once.
+   */
+  templateFiles(engine: EngineId): Map<string, Uint8Array>;
   /** Type data (`types/**`, `ts-lib/**`) as text, keyed by manifest key; verified on first use, then cached. */
   types(): Promise<Map<string, string>>;
 }
@@ -144,6 +149,15 @@ export async function loadKit(dir: string, baked: KitManifest): Promise<KitSourc
           const path = `src/${rel}`;
           if (path !== CE_FILES.worldData && path !== CE_FILES.adapter) out.set(path, b);
         } else if (rel === `adapters/${engine}.ts`) out.set(CE_FILES.adapter, b);
+      }
+      return out;
+    },
+    templateFiles(engine) {
+      const out = new Map<string, Uint8Array>();
+      for (const dir of ["shared", engine]) {
+        const prefix = `templates/${dir}/`;
+        for (const [rel, b] of sources)
+          if (rel.startsWith(prefix)) out.set(rel.slice(prefix.length), b);
       }
       return out;
     },

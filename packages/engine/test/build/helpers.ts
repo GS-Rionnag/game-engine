@@ -141,7 +141,10 @@ export function realRuntimeKit(): Promise<KitSource> {
     for (const f of filesUnder(runtimeDir, /\.ts$/))
       ce.set(`src/ce/${f}`, readFileSync(join(runtimeDir, f)));
     ce.delete("src/ce/world-data.ts");
-    ce.set("src/ce/adapter.ts", enc("export const adapter = {};\n"));
+    ce.set(
+      "src/ce/adapter.ts",
+      enc("export const adapter = {};\nexport function start(_g: unknown, _c: unknown): void {}\n"),
+    );
     const types = new Map<string, string>();
     const libDir = dirname(createRequire(import.meta.url).resolve("typescript/lib/lib.d.ts"));
     for (const f of filesUnder(libDir, /^lib\..*\.d\.ts$/)) {
@@ -165,4 +168,48 @@ export function devEsbuildBinary(): string {
   const req = createRequire(import.meta.url);
   const pkg = dirname(req.resolve(`@esbuild/${process.platform}-${process.arch}/package.json`));
   return process.platform === "win32" ? join(pkg, "esbuild.exe") : join(pkg, "bin", "esbuild");
+}
+
+const KIT_PKG = join(REPO, "packages", "game-kit");
+
+let canvas: Promise<KitSource> | undefined;
+/**
+ * The real Canvas kit sources (what `kit:build` copies): the runtime as `src/ce/**`, `adapters/canvas.ts` as
+ * `src/ce/adapter.ts` and `templates/{shared,canvas}/**` as the starter, over `realRuntimeKit`'s type data.
+ */
+export function canvasKit(): Promise<KitSource> {
+  canvas ??= (async () => {
+    const base = await realRuntimeKit();
+    const ce = base.ceFiles("canvas");
+    ce.set("src/ce/adapter.ts", readFileSync(join(KIT_PKG, "adapters", "canvas.ts")));
+    const templates = new Map<string, Uint8Array>();
+    for (const dir of ["shared", "canvas"]) {
+      const root = join(KIT_PKG, "templates", dir);
+      for (const f of filesUnder(root, /\.ts$/)) templates.set(f, readFileSync(join(root, f)));
+    }
+    return { ...base, ceFiles: () => new Map(ce), templateFiles: () => new Map(templates) };
+  })();
+  return canvas;
+}
+
+/** The starter template's controls (the shared sim reads left/right/up/down). */
+export const STARTER_CONTROLS: GameJson["controls"] = {
+  pointer: false,
+  actions: ["left", "right", "up", "down"].map((id) => ({
+    id,
+    label: id[0]?.toUpperCase() + id.slice(1),
+    keys: [`Arrow${id[0]?.toUpperCase()}${id.slice(1)}`],
+  })),
+};
+
+/** A new Canvas game as seeding leaves it: the starter template, the engine's src/ce/** and world module, game.json. */
+export async function starterFiles(
+  extra: Record<string, string | Uint8Array> = {},
+): Promise<Record<string, string | Uint8Array>> {
+  const kit = await canvasKit();
+  const files: Record<string, string | Uint8Array> = {};
+  for (const [p, b] of kit.templateFiles("canvas")) files[p] = b;
+  for (const [p, b] of kit.ceFiles("canvas")) files[p] = b;
+  files["src/ce/world-data.ts"] = REAL_WORLD_DATA;
+  return { ...files, ...extra };
 }

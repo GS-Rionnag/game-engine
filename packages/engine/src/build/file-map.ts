@@ -98,8 +98,20 @@ function checksModule(g: GameJson): string {
   );
 }
 
-/** `ce:entry`: ESM order registers with the bridge before any bot module runs. */
-const ENTRY = `import ${JSON.stringify(`./${CE_FILES.register}`)};\nimport ${JSON.stringify(`./${MAIN_MODULE}`)};\n`;
+/**
+ * `ce:entry`: ESM order registers with the bridge before any bot module runs, then the bot's `src/main.ts` defines the
+ * game, then **the kit boots it**: the template's adapter (`src/ce/adapter.ts`, kit code) gets `ce:game` and
+ * `ce:checks`, so a game always runs with game.json's controls and win/lose checks (bot code cannot reach the boot).
+ */
+const ENTRY = [
+  `import ${JSON.stringify(`./${CE_FILES.register}`)};`,
+  `import ${JSON.stringify(`./${MAIN_MODULE}`)};`,
+  `import { GAME } from ${JSON.stringify(VIRTUAL.game)};`,
+  `import { loseCheck, winCheck } from ${JSON.stringify(VIRTUAL.checks)};`,
+  `import { start } from ${JSON.stringify(`./${CE_FILES.adapter}`)};`,
+  "void start(GAME, { winCheck, loseCheck });",
+  "",
+].join("\n");
 
 function parseGame(bytes: Uint8Array): { game: GameJson } | { problem: string } {
   let raw: unknown;
