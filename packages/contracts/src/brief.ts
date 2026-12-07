@@ -595,7 +595,8 @@ export type PlayerRole = z.infer<typeof PlayerRole>;
 /** Serialised (JSON, UTF-8) size limit of a brief. */
 export const BRIEF_MAX_BYTES = 4096;
 
-function utf8Bytes(s: string): number {
+/** The UTF-8 length of `s` in bytes (one definition for every contract size rule). */
+export function utf8Bytes(s: string): number {
   let n = 0;
   for (const ch of s) {
     const c = ch.codePointAt(0) ?? 0;

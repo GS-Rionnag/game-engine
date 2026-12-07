@@ -20,10 +20,17 @@
  * to the player. A "continue" lifts that limit one step (`continueStep`), so each step pauses once. The CLI versions are pinned at `build.start` (`pins.cliVersions`).
  *
  * Studio (WO12.B10): customer commands — studio answers, the brief approval, a remix's `project.import`, a budget
- * raise, any `crew.resume` the customer asks for, legacy answers — are journaled with `origin: "host"`, and the live
+ * raise, a finding waiver, any `crew.resume` the customer asks for — are journaled with `origin: "host"`, and the live
  * reduce gets the same origin as a replay of the record. No Director turn runs while a round is open or a brief waits
  * for approval (unless the customer wrote meanwhile). Turns get the project's input keys and the round cards'
  * context from `deps.studio`; the ledger shows records at other keys as stale.
+ *
+ * Engine files (R2, A1/A3): `deps.studio.derive` answers the engine writes the records imply (`game.write`, `brief.md`
+ * and `game.json`, the seeded starter, lore and the world module). It runs on the serial queue after a host approval or
+ * import, on resume, and after every order commit before `checks.afterOrder` (so a gate build reads a `game.json`
+ * equal to `wb.game`); its actions are journaled engine-origin. `deps.studio.beforeFinish` (the play build at the
+ * final key) runs before `build.finish` is journaled. `engineWrite` lets the host journal engine-origin results it
+ * computed off the queue (the board's play build).
  *
  * Endings: before `build.finish` / `build.fail` is journaled, live orders are canceled and their runs
  * aborted, so the ending's event is the last one. A finish emits `build.completed` with a `gameId` the
@@ -81,6 +88,10 @@ export type GateChecks = Pick<ChecksRunner, "afterOrder" | "onFinishRefused">;
 export interface StudioHost {
   keys(wb: Workbench): Promise<GateKeys>;
   cards(wb: Workbench): CardContext;
+  /** The engine writes the records imply now (idempotent: `[]` when everything is in place). */
+  derive?(wb: Workbench): Promise<BurrowAction[]>;
+  /** What to journal right before `build.finish` (the play build at the final key). */
+  beforeFinish?(wb: Workbench): Promise<BurrowAction[]>;
 }
 
 /** A remix's `project.import` (blobs already copied), journaled as the customer's right after `build.start`. @public */
@@ -109,6 +120,8 @@ export interface BurrowEngineOptions {
   debounceMs?: number;
   /** Sees every action dropped because it didn't fit the state (debugging, tests). */
   onDropped?: (a: BurrowAction, error: unknown) => void;
+  /** The id a finished build is saved under (`build.completed.gameId`); the build id otherwise. */
+  gameId?: string;
 }
 
 export interface BurrowEngineDeps {
@@ -152,14 +165,20 @@ export interface BurrowEngine {
   resume(records: readonly JournalRecord[], pins?: BurrowPins): ResumePlan;
   /** A customer chat message: never cancels orders, wakes the Director (unless a card is open). */
   message(text: string): void;
-  /** Answers to the open (legacy) question card. */
-  answer(answers: Workbench["request"]["answers"]): void;
   /** Studio: the customer's answers to question round `round`. False when refused (wrong round, bad values...). */
   answerRound(round: number, answers: StudioAnswer[]): boolean;
   /** Studio: the customer approves brief `version` (with edits: the explicit "approve with edits" button). */
   approveBrief(version: number, edits?: BriefEdits): boolean;
   /** The customer raises a budget limit (the needs-you card's "raise"); `resumeCrew` then continues. */
   raiseBudget(raise: BudgetRaise): boolean;
+  /** The customer waives a finding (a fuzz win's needs-you card). False when refused. */
+  waiveFinding(findingId: string, reason: string): boolean;
+  /**
+   * The host journals engine-origin actions it computed (the play build): `fn` runs on the serial queue with the
+   * live workbench, and each action it answers is committed in order (a refused one is dropped). Answers how many
+   * were committed; 0 once the build ended.
+   */
+  engineWrite(fn: (wb: Workbench) => BurrowAction[] | Promise<BurrowAction[]>): Promise<number>;
   cancel(): void;
   /** Pause the crew: nothing new starts, in-flight work finishes. */
   pause(): void;
@@ -285,6 +304,41 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     });
     return queue;
   }
+
+  /** Journals what `deps.studio.derive` answers (call inside `serial`). */
+  async function deriveNow(): Promise<void> {
+    const derive = deps.studio?.derive;
+    if (!derive || !live()) return;
+    for (const a of await derive(current())) {
+      if (!live()) return;
+      commit(a);
+    }
+  }
+
+  /** The engine files failed to write: the Director hears it, nothing crashes; the next derive retries. */
+  function deriveFailed(e: unknown, orderId?: string): BurrowAction {
+    return {
+      t: "message",
+      msg: {
+        from: "engine",
+        to: directorId(),
+        kind: "heads-up",
+        text: `The engine could not write its own files${orderId ? ` after order ${orderId}` : ""} (${errorText(e).slice(0, 200)}); it retries after the next change. No build ran.`,
+        ...(orderId !== undefined ? { orderId } : {}),
+      },
+    };
+  }
+
+  const deriveSoon = (): void => {
+    if (!deps.studio?.derive) return;
+    void serial(async () => {
+      try {
+        await deriveNow();
+      } catch (e) {
+        if (live()) commit(deriveFailed(e));
+      }
+    });
+  };
 
   // ── Wakes and the Director ────────────────────────────────────────────────────────────────────
 
@@ -486,10 +540,13 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     }
     if (crashDetail !== undefined)
       commit({ t: "director.failed", reason: crashDetail.slice(0, 300) });
+    if (a.t === "build.finish" && deps.studio?.beforeFinish) {
+      for (const x of await deps.studio.beforeFinish(current())) commit(x);
+    }
     commit(a);
     let result: BurrowResult;
     if (a.t === "build.finish") {
-      const gameId = current().buildId;
+      const gameId = opts.gameId ?? current().buildId;
       emit({
         type: "build.completed",
         gameId,
@@ -513,7 +570,20 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     resources: deps.resources,
     memo: deps.memo,
     pidLedger: deps.pidLedger,
-    checks: deps.checks,
+    checks: {
+      // The engine files first (`game.json` after a `design.set`, lore after an Archivist), so a gate build reads them.
+      afterOrder: async (w, id, changed) => {
+        if (!deps.studio?.derive) return deps.checks.afterOrder(w, id, changed);
+        try {
+          await deriveNow();
+        } catch (e) {
+          // Never a crash (B10): the engine files are retried after the next commit; until then no gate build runs
+          // on files out of step with their records, and the Director hears why.
+          return [deriveFailed(e, id)];
+        }
+        return deps.checks.afterOrder(current(), id, changed);
+      },
+    },
     wb: current,
     live,
     commit,
@@ -540,6 +610,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
         );
         return buildId;
       }
+      if (parent) deriveSoon();
       trigger("start", 0);
       return buildId;
     },
@@ -579,6 +650,8 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
       if (paused?.reason === "quota" && paused.resumesAt !== undefined) {
         loop.armResume(paused.resumesAt);
       }
+      // A crash between a record and its engine file self-heals here (syncDerivedFiles on resume).
+      deriveSoon();
       trigger("resume", 0);
       return plan;
     },
@@ -587,12 +660,6 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
       if (!live()) return;
       commit({ t: "customer.message", text });
       trigger("customer");
-    },
-
-    answer(answers) {
-      if (!live()) return;
-      commit({ t: "answers", answers }, "host");
-      trigger("answers");
     },
 
     answerRound(round, answers) {
@@ -608,12 +675,31 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
         ...(edits !== undefined ? { edits } : {}),
       };
       if (!live() || !commit(a, "host")) return false;
+      deriveSoon();
       trigger("approved");
       return true;
     },
 
     raiseBudget(raise) {
       return live() && commit({ t: "budget.raise", ...raise }, "host");
+    },
+
+    waiveFinding(findingId, reason) {
+      if (!live() || !commit({ t: "finding.waive", findingId, reason }, "host")) return false;
+      trigger("waived");
+      return true;
+    },
+
+    async engineWrite(fn) {
+      let n = 0;
+      await serial(async () => {
+        if (!live()) return;
+        for (const a of await fn(current())) {
+          if (!live()) return;
+          if (commit(a)) n += 1;
+        }
+      });
+      return n;
     },
 
     cancel() {

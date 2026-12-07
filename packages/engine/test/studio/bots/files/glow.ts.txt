@@ -1,0 +1,6 @@
+/** How many ticks the lantern glows after the box reaches the goal. */
+export const GLOW_TICKS = 90;
+
+export function glow(frame: number): number {
+  return Math.max(0, GLOW_TICKS - frame) / GLOW_TICKS;
+}

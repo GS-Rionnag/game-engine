@@ -28,7 +28,7 @@ describe("settings store", () => {
       motion: "system",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -42,7 +42,7 @@ describe("settings store", () => {
       motion: "system",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -51,7 +51,7 @@ describe("settings store", () => {
       motion: "system",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -60,7 +60,7 @@ describe("settings store", () => {
       motion: "system",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -76,7 +76,7 @@ describe("settings store", () => {
       motion: "system",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -90,7 +90,7 @@ describe("settings store", () => {
       motion: "system",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -99,7 +99,7 @@ describe("settings store", () => {
       motion: "full",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -108,7 +108,7 @@ describe("settings store", () => {
       motion: "full",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -139,7 +139,7 @@ describe("settings store", () => {
       theme: "dark",
       motion: "full",
       crewSize: "large",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
       defaultAccountId: "work",
@@ -158,12 +158,12 @@ describe("settings store", () => {
     await expect(store.set({ theme: "dark", crewSize: "huge" })).rejects.toThrow();
     expect(await store.get()).toEqual(before);
   });
-  it("an old file without crewSize or criticPanel reads medium and full", async () => {
+  it("an old file without crewSize or criticPanel reads medium and quick (owner, B17)", async () => {
     const file = path.join(await tmp(), "settings.json");
     await writeFile(file, JSON.stringify({ theme: "light", motion: "reduced" }));
     expect(await createSettingsStore(file).get()).toMatchObject({
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -189,7 +189,7 @@ describe("settings store", () => {
       motion: "system",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -209,7 +209,7 @@ describe("settings store", () => {
       motion: "system",
       accounts: [],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });
@@ -243,7 +243,7 @@ describe("settings store", () => {
       theme: "dark",
       motion: "reduced",
       crewSize: "large",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
       accounts: [good, other],
@@ -272,7 +272,7 @@ describe("settings store", () => {
       motion: "full",
       accounts: [account("work")],
       crewSize: "medium",
-      criticPanel: "full",
+      criticPanel: "quick",
       media: {},
       dots: "dust",
     });

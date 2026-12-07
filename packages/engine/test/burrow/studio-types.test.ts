@@ -124,9 +124,9 @@ const base = (): Workbench =>
   });
 
 describe("studio actions (WO12.B0)", () => {
-  it("still applies the legacy answers variant", () => {
-    const r = reduce(base(), { t: "answers", answers: [{ questionId: "q1", answer: "no" }] });
-    expect(r.wb.request.answers).toEqual([{ questionId: "q1", answer: "no" }]);
+  it("refuses the removed legacy answers variant (R2)", () => {
+    const legacy = { t: "answers", answers: [{ questionId: "q1", answer: "no" }] };
+    expect(() => reduce(base(), legacy as unknown as BurrowAction)).toThrow();
   });
 
   it("crew.pause takes the budget reason", () => {

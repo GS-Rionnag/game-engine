@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AccountId, ClaudeAccount } from "./accounts";
-import { BRIEF_MAX_BYTES, Brief, ROUND_SIZE, StudioAnswer } from "./brief";
+import { BRIEF_MAX_BYTES, Brief, ROUND_SIZE, StudioAnswer, utf8Bytes } from "./brief";
+import { FindingId } from "./critics";
 import { DatasetWorld } from "./dataset";
 import { BotId, CrewSize, CriticPanel } from "./orchestrator";
 import { FILE_LIMITS, foldKey, ProjectPath } from "./paths";
@@ -44,6 +45,7 @@ export const IpcChannels = {
   // Studio (contract only; the handlers and preload land in later phases, in brackets):
   answerRound: "ce:studio:answer-round", // [R]
   approveBrief: "ce:studio:approve-brief", // [R]
+  crewControl: "ce:studio:crew-control", // [R]
   listProjectFiles: "ce:project:list-files", // [U]
   readProjectFile: "ce:project:read-file", // [U]
   listGames: "ce:games:list", // [F]
@@ -116,8 +118,8 @@ export const Settings = z.object({
   defaultAccountId: AccountId.optional(),
   /** Additive: the single source of truth for crew size. */
   crewSize: CrewSize.default("medium"),
-  /** Additive: older files read as the full critic panel. */
-  criticPanel: CriticPanel.default("full"),
+  /** Additive: older files read as the quick panel (owner, R/Q B17; `full` is opt-in). Saved values stay as saved. */
+  criticPanel: CriticPanel.default("quick"),
   /** Additive: older files have no AI audio. */
   media: MediaSettings.default({}),
   /** Additive: older files read as the finest Dots ("dust", the owner's default). */
@@ -143,15 +145,6 @@ export type SendMessageRequest = z.infer<typeof SendMessageRequest>;
 
 const StudioBuildId = z.string().min(1).max(64);
 
-function utf8Bytes(s: string): number {
-  let n = 0;
-  for (const ch of s) {
-    const c = ch.codePointAt(0) ?? 0;
-    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
-  }
-  return n;
-}
-
 function unique<T>(xs: readonly T[]): boolean {
   return new Set(xs).size === xs.length;
 }
@@ -161,7 +154,8 @@ function unique<T>(xs: readonly T[]): boolean {
  * legacy `StartBuildRequest`/`StartBuildResponse`, which the current handler still uses (Phase R/F switches it).
  */
 export const StudioStartBuildRequest = z.strictObject({
-  prompt: z.string().min(1).max(2000),
+  /** Trimmed; a blank prompt is refused. */
+  prompt: z.string().trim().min(1).max(2000),
   worldId: WorldIdSlug,
   accountId: AccountId.optional(),
   remixOf: GameId.optional(),
@@ -230,6 +224,41 @@ export const BriefEdits = z
   });
 export type BriefEdits = z.infer<typeof BriefEdits>;
 
+/**
+ * A budget raise (the needs-you card's "raise"): at least one limit, each above the current one (the engine checks
+ * that against the build's limits).
+ */
+export const BudgetRaise = z
+  .strictObject({
+    hardCapUsd: z.number().positive().max(1000).optional(),
+    maxOrders: z.int().min(1).max(10_000).optional(),
+    maxDirectorTurns: z.int().min(1).max(10_000).optional(),
+  })
+  .refine((r) => Object.values(r).some((v) => v !== undefined), {
+    message: "A raise names at least one limit",
+  });
+export type BudgetRaise = z.infer<typeof BudgetRaise>;
+
+/**
+ * The crew's controls (host origin): pause, resume (a budget pause's "continue" too), a budget raise, or the
+ * customer's waiver of a finding (the only way to waive a fuzz win; the engine refuses lore findings).
+ */
+export const CrewControlRequest = z.strictObject({
+  buildId: StudioBuildId,
+  op: z.union([
+    z.literal("pause"),
+    z.literal("resume"),
+    z.strictObject({ raise: BudgetRaise }),
+    z.strictObject({
+      waive: z.strictObject({
+        findingId: FindingId,
+        reason: z.string().trim().min(1).max(300),
+      }),
+    }),
+  ]),
+});
+export type CrewControlRequest = z.infer<typeof CrewControlRequest>;
+
 /** The only path to `brief.approve` (host origin). */
 export const ApproveBriefRequest = z.strictObject({
   buildId: StudioBuildId,
@@ -248,7 +277,7 @@ export type ListProjectFilesRequest = z.infer<typeof ListProjectFilesRequest>;
 export const ProjectFile = FileEntry.extend({ path: ProjectPath });
 export type ProjectFile = z.infer<typeof ProjectFile>;
 
-/** Live files of a project, each case-folded path once. */
+/** The files of a project, each case-folded path once; a deleted file stays listed as a tombstone (`deleted: true`). */
 export const ListProjectFilesResponse = z.strictObject({
   files: z
     .array(ProjectFile)

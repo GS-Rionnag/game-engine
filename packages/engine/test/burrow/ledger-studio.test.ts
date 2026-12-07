@@ -58,7 +58,6 @@ describe("buildDirectorSummary: studio", () => {
     expect(headings(s.ledger)).toEqual([
       "# LEDGER",
       "## Request",
-      "## Answers",
       "## Game",
       "## Orders",
       "## Open issues",

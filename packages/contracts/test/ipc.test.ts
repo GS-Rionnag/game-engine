@@ -5,6 +5,7 @@ import {
   ApproveBriefRequest,
   ApproveBriefResponse,
   BriefEdits,
+  CrewControlRequest,
   GetDatasetRequest,
   GetDatasetResponse,
   GetGameRequest,
@@ -148,10 +149,11 @@ describe("ipc dataset channel", () => {
   it("GetDatasetResponse requires a world", () => {
     expect(GetDatasetResponse.safeParse({}).success).toBe(false);
   });
-  it("Settings: an old file parses with crew size medium and critic panel full", () => {
+  it("Settings: an old file parses with crew size medium and the quick critic panel (owner, B17)", () => {
     const s = Settings.parse({ theme: "dark", motion: "full" });
     expect(s.crewSize).toBe("medium");
-    expect(s.criticPanel).toBe("full");
+    expect(s.criticPanel).toBe("quick");
+    expect(Settings.parse({ theme: "dark", criticPanel: "full" }).criticPanel).toBe("full");
     expect(s.dots).toBe("dust");
     expect(Settings.parse({ theme: "dark", dots: "beads" }).dots).toBe("beads");
     expect(Settings.safeParse({ theme: "dark", dots: "pebbles" }).success).toBe(false);
@@ -163,6 +165,24 @@ describe("ipc dataset channel", () => {
       crewSize: "large",
       criticPanel: "quick",
     });
+  });
+  it("CrewControlRequest: pause, resume, a raise naming a limit, a waiver with a reason (R2, B17)", () => {
+    expect(IpcChannels.crewControl).toBe("ce:studio:crew-control");
+    const ok = (op: unknown) => CrewControlRequest.safeParse({ buildId: "b1", op }).success;
+    expect(ok("pause")).toBe(true);
+    expect(ok("resume")).toBe(true);
+    expect(ok("stop")).toBe(false);
+    expect(ok({ raise: { hardCapUsd: 20 } })).toBe(true);
+    expect(ok({ raise: { maxOrders: 300, maxDirectorTurns: 200 } })).toBe(true);
+    expect(ok({ raise: {} })).toBe(false);
+    expect(ok({ raise: { hardCapUsd: -1 } })).toBe(false);
+    expect(ok({ raise: { maxOrders: 1.5 } })).toBe(false);
+    expect(ok({ waive: { findingId: "f-3", reason: "It is a feature." } })).toBe(true);
+    expect(ok({ waive: { findingId: "f-3", reason: "   " } })).toBe(false);
+    expect(ok({ waive: { findingId: "f-3", reason: "x".repeat(301) } })).toBe(false);
+    expect(ok({ waive: { findingId: "nope", reason: "r" } })).toBe(false);
+    expect(ok({ raise: { hardCapUsd: 20 }, waive: { findingId: "f-3", reason: "r" } })).toBe(false);
+    expect(CrewControlRequest.safeParse({ buildId: "", op: "pause" }).success).toBe(false);
   });
   it("SendMessageRequest trims and bounds text, validates botId", () => {
     expect(IpcChannels.sendMessage).toBe("ce:send-message");
@@ -222,6 +242,11 @@ describe("studio ipc (contract only)", () => {
     expect(StudioStartBuildRequest.safeParse({ ...base, worldId: "../x" }).success).toBe(false);
     expect(StudioStartBuildRequest.safeParse({ ...base, accountId: "../x" }).success).toBe(false);
     expect(StudioStartBuildRequest.safeParse({ ...base, extra: 1 }).success).toBe(false);
+    // R2 (A1c): the prompt is trimmed and a blank one refused.
+
+
+    );
+    expect(StudioStartBuildRequest.safeParse({ ...base, prompt: " \n\t " }).success).toBe(false);
 
       buildId: "b1",
 

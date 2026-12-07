@@ -220,7 +220,7 @@ describe("engine host controller", () => {
     expect(posted[0]).toMatchObject({ event: { type: "build.failed", reason: "cancelled" } });
   });
 
-  it("forwards answers to the running build and ignores unknown builds", async () => {
+  it("ignores legacy answers (R2: studio answers come as answerRound)", async () => {
     const received: unknown[] = [];
     const { host } = setup(() => ({
       submitAnswers: (a) => received.push(a),
@@ -231,7 +231,7 @@ describe("engine host controller", () => {
     const answers = [{ questionId: "tone", answer: "Spooky" }];
     host.handle({ kind: "answers", buildId: "b1", answers });
     host.handle({ kind: "answers", buildId: "other", answers });
-    expect(received).toEqual([answers]);
+    expect(received).toEqual([]);
   });
 
   it("accepts a chat message for an unknown or running build without events or errors", async () => {

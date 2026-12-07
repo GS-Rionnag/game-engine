@@ -347,8 +347,6 @@ export interface BurrowConfig {
 /** Everything that changes a `Workbench`. The journal stores these; `reduce` applies them. */
 export type BurrowAction =
   | { t: "build.start"; buildId: string; prompt: string; config: BurrowConfig }
-  /** Legacy answers (the desktop's `submitAnswers`); stays beside the round variant until Phase R. */
-  | { t: "answers"; answers: Workbench["request"]["answers"] }
   /** The answers to question round `round` (B2 applies them). */
   | { t: "answers"; round: number; answers: StudioAnswer[] }
   | { t: "customer.message"; text: string }
@@ -449,7 +447,12 @@ export type BurrowAction =
    * The customer raises a budget limit after a budget pause. Refused unless the journal record's origin is "host",
    * when no field is given, or when a value is not strictly above the current one (B9 enforces all three).
    */
-  | { t: "budget.raise"; hardCapUsd?: number; maxOrders?: number; maxDirectorTurns?: number };
+  | { t: "budget.raise"; hardCapUsd?: number; maxOrders?: number; maxDirectorTurns?: number }
+  /**
+   * The customer waives a finding (R2, B0 note: the only way to waive a fuzz win, which the Director may not). Refused
+   * unless the journal record's origin is "host", for an unknown or lore finding, or one already waived.
+   */
+  | { t: "finding.waive"; findingId: string; reason: string };
 
 /** Who journaled an action: the engine itself, or a host command (customer input). @public */
 export type JournalOrigin = "engine" | "host";

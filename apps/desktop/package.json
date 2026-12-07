@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "electron-forge start",
     "dev:hidden": "node -e \"process.env.CE_HIDDEN='1';process.env.CE_DEV_DEBUG='1';process.exit(require('child_process').spawnSync('npm',['run','dev'],{stdio:'inherit',shell:true,env:process.env}).status??1)\"",
+    "studio:make": "node -e \"const p=require('path');const s=process.argv[1];if(!s){console.error('usage: npm run studio:make -- <script.json>');process.exit(2)}process.env.CE_HIDDEN='1';process.env.CE_STUDIO_CLI=p.resolve(process.env.INIT_CWD||process.cwd(),s);process.env.CE_STUDIO_CLI_WORLDS=p.resolve(process.env.CE_STUDIO_CLI_WORLDS||'../../packages/engine/test/fixtures');process.exit(require('child_process').spawnSync('npm',['run','dev'],{stdio:'inherit',shell:true,env:process.env}).status??1)\"",
     "package": "electron-forge package",
     "make": "electron-forge make",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.renderer.json",

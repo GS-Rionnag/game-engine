@@ -124,7 +124,6 @@ describe("buildDirectorSummary: layout", () => {
     expect(headings(s.ledger)).toEqual([
       "# LEDGER",
       "## Request",
-      "## Answers",
       "## Game",
       "## Orders",
       "## Open issues",
@@ -147,7 +146,8 @@ describe("buildDirectorSummary: layout", () => {
   it("renders request, answers, game digest, order table, issues and budgets", () => {
     const s = buildDirectorSummary(smallWb(), { sinceSeq: 0, worldSummary: WORLD });
     expect(s.ledger).toContain("A mystery in a moth-lit fen");
-    expect(s.ledger).toContain("tone: cozy");
+    expect(s.ledger).toContain("=== ANSWERS ===\n(no rounds asked yet)");
+    expect(s.ledger).toContain("remix: no");
     expect(s.ledger).toContain("brief: none yet");
     expect(s.ledger).toMatch(/o-1 \| archivist-1 \| - \| completed \| Draft lore/);
     expect(s.ledger).toMatch(/o-2 \| coder-1 \| module game-core \| running \| /);

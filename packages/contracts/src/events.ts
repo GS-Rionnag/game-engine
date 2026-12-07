@@ -45,6 +45,8 @@ export const BuildFailReason = z.enum([
   "exited",
   "overloaded",
   "account",
+  /** R2 (B19): a journal this app can't continue (not a studio build, or another kit template version). */
+  "unsupported",
 ]);
 export type BuildFailReason = z.infer<typeof BuildFailReason>;
 

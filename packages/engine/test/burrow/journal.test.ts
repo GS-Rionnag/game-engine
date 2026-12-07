@@ -17,7 +17,11 @@ import { makeBot, makeConfig, makeOrder } from "./helpers";
 
 const actions: BurrowAction[] = [
   { t: "build.start", buildId: "b-1", prompt: "a game\nwith a newline", config: makeConfig() },
-  { t: "answers", answers: [{ questionId: "q1", answer: "yes" }] },
+  {
+    t: "answers",
+    round: 1,
+    answers: [{ questionId: "q1", answer: { kind: "text", value: "yes" } }],
+  },
   { t: "customer.message", text: 'quote " and unicode ✓   line sep' },
   {
     t: "director.turn",

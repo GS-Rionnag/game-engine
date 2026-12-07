@@ -29,7 +29,13 @@ const config: ForgeConfig = {
     // World packs ship next to the app (resources/worlds); the engine host reads them from disk.
     // The game kit (resources/game-kit) and the pinned esbuild binary (resources/esbuild-bin/) ship outside the
     // asar: the binary must be spawnable, and both are verified against the pins baked into main at run time.
-    extraResource: ["../../worlds", KIT_DIRS[kitFlavor], "build-assets/esbuild-bin"],
+    // The studio kit (resources/studio-kit: our skills) ships the same way; its lock is baked into the host bundle.
+    extraResource: [
+      "../../worlds",
+      KIT_DIRS[kitFlavor],
+      "build-assets/esbuild-bin",
+      "../../studio-kit",
+    ],
   },
   rebuildConfig: {},
   hooks: {

@@ -9,10 +9,16 @@
  * No timestamps, no random ids and no wall-clock values go in, so the same workbench always renders the
  * same text. Pure: no `node:*`, no timers.
  *
+ * Studio (R2): the request is followed by `remix: yes|no`, then `=== ANSWERS ===` (every question round with the
+ * customer's answers, bounded) and `=== BRIEF ===` (every field of the approved brief and who decided it); the design
+ * line names each module's `dependsOn`.
+ *
  * The Game section (WO12.B8) has one line each for the brief, the design, the build, the proof and canon; gate
  * freshness is judged by input key (§2.4) against the optional `keys`; the bounce table reads `failuresByWork`; and
  * orders show their module, else their writes.
  */
+import { BRIEF_FIELDS, type QuestionRound, type StudioAnswer } from "@ce/contracts";
+import { approvedBrief } from "./brief-gate";
 import { budgetLimits } from "./budgets";
 import { LEDGER_CAP_TOKENS, MAX_BOUNCES_PER_WORK } from "./constants";
 import type { DirectorSummary, LogMessage, OrderRecord, Workbench } from "./types";
@@ -165,7 +171,12 @@ function briefLine(wb: Workbench, short: boolean): string {
 function designLine(wb: Workbench): string {
   const d = wb.design;
   if (!d) return "design: none yet";
-  const shown = d.modules.slice(0, 12).map((m) => `${m.id} (${m.owner})`);
+  const shown = d.modules
+    .slice(0, 12)
+    .map(
+      (m) =>
+        `${m.id} (${m.owner}${m.dependsOn.length > 0 ? `; dependsOn ${m.dependsOn.join(", ")}` : ""})`,
+    );
   const more = d.modules.length > 12 ? `, +${d.modules.length - 12} more` : "";
   return `design: ${plural(d.modules.length, "module")}: ${shown.join(", ")}${more}; physics ${d.physics}`;
 }
@@ -296,17 +307,98 @@ interface LedgerShape {
   short: boolean;
 }
 
+/** Rounds shown in `=== ANSWERS ===` (the latest ones; earlier rounds are summarised in one line). */
+const ANSWER_ROUNDS = 6;
+
+/** One answer as the customer gave it: option labels (values), their text, or "you decide". */
+function answerText(
+  q: QuestionRound["questions"][number],
+  a: StudioAnswer | undefined,
+  max: number,
+): string {
+  if (!a) return "(no answer)";
+  const v = a.answer;
+  if (v.kind === "you-decide") return "you decide";
+  if (v.kind === "text") return `"${oneLine(v.value, max)}"`;
+  return v.values
+    .map((x) => {
+      const label = q.options.find((o) => o.value === x)?.label;
+      return label && label !== x ? `${oneLine(label, 60)} (${x})` : x;
+    })
+    .join(", ");
+}
+
+/** `=== ANSWERS ===`: each round's questions and the customer's answers (bounded). */
+function answersSection(wb: Workbench, short: boolean): string[] {
+  const rounds = wb.questions?.rounds ?? [];
+  if (rounds.length === 0) return ["(no rounds asked yet)"];
+  const shown = rounds.slice(-ANSWER_ROUNDS);
+  const out: string[] = [];
+  if (rounds.length > shown.length) {
+    out.push(
+      `(rounds 1-${rounds.length - shown.length} answered earlier; their answers fed the brief)`,
+    );
+  }
+  const qMax = short ? 80 : 160;
+  const aMax = short ? 120 : 300;
+  for (const r of shown) {
+    out.push(`round ${r.n}${r.answers ? "" : " (open: waiting for the customer)"}:`);
+    for (const q of r.questions) {
+      const a = r.answers?.find((x) => x.questionId === q.id);
+      const ans = r.answers ? answerText(q, a, aMax) : "(waiting)";
+      out.push(`- [${q.topic}] ${oneLine(q.text, qMax)} → ${ans}`);
+    }
+  }
+  return out;
+}
+
+/** A brief field's value in one line. */
+function fieldText(v: unknown, max: number): string {
+  if (typeof v === "string") return oneLine(v, max);
+  if (Array.isArray(v)) return v.length > 0 ? v.map((x) => fieldText(x, max)).join(", ") : "(none)";
+  if (v !== null && typeof v === "object") {
+    return oneLine(
+      Object.entries(v as Record<string, unknown>)
+        .map(([k, x]) => `${k}: ${fieldText(x, max)}`)
+        .join("; "),
+      max,
+    );
+  }
+  return String(v);
+}
+
+/** `=== BRIEF ===`: every field of the approved brief and who decided it. */
+function briefSection(wb: Workbench, short: boolean): string[] {
+  const rec = approvedBrief(wb);
+  if (!rec) return ["(no approved brief yet)"];
+  const max = short ? 120 : 300;
+  const b = rec.brief as Record<string, unknown>;
+  const out = [
+    `approved v${rec.version} by ${rec.by}${rec.editedFields ? `; the customer edited: ${rec.editedFields.join(", ")}` : ""}`,
+  ];
+  for (const f of BRIEF_FIELDS) {
+    const raw = b[f];
+    if (raw !== null && typeof raw === "object" && "value" in raw && "decided" in raw) {
+      const field = raw as { value: unknown; decided: unknown };
+      out.push(`- ${f}: ${fieldText(field.value, max)} (decided by ${String(field.decided)})`);
+    } else {
+      out.push(`- ${f}: ${fieldText(raw, max)}`);
+    }
+  }
+  return out;
+}
+
 function renderLedger(wb: Workbench, shape: LedgerShape, keys: StudioKeys | undefined): string {
   const prompt = shape.short ? oneLine(wb.request.prompt, 400) : wb.request.prompt;
-  const answers = wb.request.answers.map(
-    (a) => `- ${a.questionId}: ${shape.short ? oneLine(a.answer, 120) : a.answer}`,
-  );
   return [
     "# LEDGER",
     "## Request",
     prompt,
-    "## Answers",
-    ...(answers.length > 0 ? answers : ["(none)"]),
+    `remix: ${wb.importedFrom ? "yes" : "no"}`,
+    "=== ANSWERS ===",
+    ...answersSection(wb, shape.short),
+    "=== BRIEF ===",
+    ...briefSection(wb, shape.short),
     "## Game",
     gameDigest(wb, shape.short, keys),
     "## Orders",

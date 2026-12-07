@@ -29,6 +29,7 @@ const samples = [
   { type: "build.completed", gameId: "g1", title: "Moon Hop", pitch: "Hop across the moon." },
   { type: "build.failed", reason: "cancelled" },
   { type: "build.failed", reason: "engine-crashed" },
+  { type: "build.failed", reason: "unsupported" },
 ].map((s, i) => ({ ...base, seq: i, ...s }));
 
 describe("EngineEvent", () => {

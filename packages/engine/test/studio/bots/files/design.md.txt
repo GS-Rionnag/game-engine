@@ -1,0 +1,3 @@
+# Lantern box
+
+Move the box onto the goal; the lantern lights when it gets there.

@@ -51,12 +51,20 @@ function kitPins(flavor: "real" | "fixture" | "canvas"): unknown {
   return flavor === "canvas" ? all.canvasManifest : all.manifest;
 }
 
+// The studio kit's lock and role map (R2, A3) are baked the same way: the skill files ship outside the asar
+// (resources/studio-kit) and the host verifies every file it serves against this lock.
+function studioKitJson(file: "skills-lock.json" | "roles.json"): unknown {
+  return JSON.parse(readFileSync(path.join(repo, "studio-kit", file), "utf8"));
+}
+
 export default defineConfig(({ mode }) => {
   const flavor = kitFlavor(mode);
   return {
     define: {
       __CE_KIT_FLAVOR__: JSON.stringify(flavor),
       __CE_KIT_PINS__: JSON.stringify(kitPins(flavor)),
+      __CE_STUDIO_LOCK__: JSON.stringify(studioKitJson("skills-lock.json")),
+      __CE_STUDIO_ROLES__: JSON.stringify(studioKitJson("roles.json")),
     },
   };
 });

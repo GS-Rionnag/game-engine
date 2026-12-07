@@ -1,0 +1,6 @@
+import type { Sim } from "../game/sim";
+
+/** The lantern is lit once the box reaches the goal. */
+export function lit(s: Readonly<Sim>): boolean {
+  return s.reached;
+}

@@ -51,7 +51,6 @@
  * Question rounds and the brief (WO12.B2, Phase N §2.2–§2.3; the checks live in the pure `brief-gate.ts`):
  * - **Rounds.** `questions.ask` appends the round as built (the engine builds cards from its `CardContext`; replay
  *   never rebuilds) → `questions.asked`. The round `answers` variant answers the open round → `questions.answered`.
- *   The legacy variant (until Phase R) only records `request.answers`.
  * - **Brief.** `brief.propose` records the next version as `proposed` (an older pending proposal becomes
  *   `superseded`) → `brief.proposed`, with a diff against the approved version. `brief.approve` (host origin only)
  *   approves the pending proposal → `brief.approved`; with edits it records a new `by: "customer"` version, approved,
@@ -59,7 +58,8 @@
  *   edited text) and then as `brief.approved`. The record comes first; `brief.md` / `game.json` follow through
  *   `files.engine { reason: "brief" }` (Phase W+T A1). Past `MAX_BRIEF_RECORDS` the oldest superseded records go —
  *   never the approved one or the latest proposal; versions keep counting.
- * - **Host only.** The round `answers` variant, `brief.approve` and `project.import` (a bot never decides for the user).
+ * - **Host only.** The round `answers`, `brief.approve`, `project.import`, `budget.raise` and `finding.waive` (the
+ *   customer's waiver, the only way to waive a fuzz win: R2) — a bot never decides for the user.
  * - **Remix.** `project.import` is the first action after `build.start`: the parent's files (paths and limits checked
  *   like engine writes; never `src/ce/**`, `dist/**`, `brief.md` or `game.json`, which the engine re-makes; all
  *   stamped with one version ≥ 1), its approved brief (`roundsAtApproval: 0`), design and `game.json`, and
@@ -360,16 +360,6 @@ function buildEnd(d: Draft, a: Extract<BurrowAction, { t: "build.finish" | "buil
 function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
   if (applyStudio(d, a)) return;
   switch (a.t) {
-    case "answers": {
-      // The legacy variant (the round variant is handled above): recorded, nothing else.
-      if ("round" in a) return;
-      const ids = new Set(a.answers.map((x) => x.questionId));
-      d.wb.request = {
-        ...d.wb.request,
-        answers: [...d.wb.request.answers.filter((x) => !ids.has(x.questionId)), ...a.answers],
-      };
-      return;
-    }
     case "customer.message":
       // Queued for the next Director turn; never an answer to an open card, never cancels orders.
       d.wb.pendingCustomer = [...d.wb.pendingCustomer, a.text];
@@ -1038,14 +1028,13 @@ function importProject(d: Draft, a: Extract<BurrowAction, { t: "project.import" 
   });
 }
 
-/** The file and record actions; true when `a` was one (handled here). The legacy `answers` variant falls through. */
+/** The file and record actions; true when `a` was one (handled here). */
 function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): boolean {
   switch (a.t) {
     case "questions.ask":
       askRound(d, a);
       return true;
     case "answers":
-      if (!("round" in a)) return false;
       answerRound(d, a);
       d.wb.appliedWrites += 1; // the customer moved: progress for the stall counter (WO12.B10)
       return true;
@@ -1125,6 +1114,9 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
       orderOf(d, a.orderId, a.t);
       d.wb.testerReports = { ...d.wb.testerReports, [a.orderId]: a.report };
       return true;
+    case "finding.waive":
+      waiveFinding(d, a);
+      return true;
     case "budget.raise": {
       if (d.origin !== "host") {
         throw new IllegalAction(a.t, "only the customer raises a budget (host origin)");
@@ -1138,6 +1130,28 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     default:
       return false;
   }
+}
+
+/**
+ * The customer's waiver (host origin only, R2): the one way to waive a fuzz win. The finding must be known, not about
+ * lore (only the content fix clears one) and not already waived. Recorded like a Director waiver (`wb.waivers`); no
+ * event (the contract adds none): the gates and the ledger read the waiver.
+ */
+function waiveFinding(d: Draft, a: Extract<BurrowAction, { t: "finding.waive" }>): void {
+  if (d.origin !== "host") throw new IllegalAction(a.t, "not-host: only the customer waives here");
+  const f = d.wb.findings.find((x) => x.id === a.findingId);
+  if (!f) throw new IllegalAction(a.t, `finding ${a.findingId} is unknown`);
+  if (f.category === "lore") {
+    throw new IllegalAction(a.t, `finding ${f.id} is about lore; lore can't be waived`);
+  }
+  if (d.wb.waivers.some((w) => w.findingId === f.id)) {
+    throw new IllegalAction(a.t, `finding ${f.id} is already waived`);
+  }
+  const reason = a.reason.trim();
+  if (reason === "" || reason.length > 300) {
+    throw new IllegalAction(a.t, "a waiver needs a reason of 1 to 300 characters");
+  }
+  d.wb.waivers = [...d.wb.waivers, { findingId: f.id, reason }];
 }
 
 function start(

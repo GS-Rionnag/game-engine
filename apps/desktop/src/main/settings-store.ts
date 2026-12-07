@@ -16,7 +16,7 @@ const DEFAULTS: Settings = {
   motion: "system",
   accounts: [],
   crewSize: "medium",
-  criticPanel: "full",
+  criticPanel: "quick",
   media: {},
   dots: "dust",
 };

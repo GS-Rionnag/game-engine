@@ -2,14 +2,24 @@ import {
   AccountId,
   AccountStatus,
   AccountUsage,
+  AnswerRoundRequest,
+  ApproveBriefRequest,
   BotId,
+  CrewControlRequest,
+  CrewSize,
+  CriticPanel,
   EngineEvent,
   EnvVarName,
+  GameId,
+  ProjectRef,
+  ReadProjectFileRequest,
+  ReadProjectFileResponse,
   SendMessageRequest,
   SignInMethod,
   SignInProgress,
   StartBuildRequest,
   StatusResponse,
+  StudioStartBuildRequest,
 } from "@ce/contracts";
 import { z } from "zod";
 
@@ -67,8 +77,62 @@ export const UsageProbeResult = z
   );
 export type UsageProbeResult = z.infer<typeof UsageProbeResult>;
 
+/**
+ * Studio commands (R2, B16): each carries a `requestId` and gets one `studioReply` (or `projectFile`). Answers, the
+ * approval, a raise and a waiver are journaled by the engine with `origin: "host"`.
+ */
+const StudioCommands = [
+  z.strictObject({
+    kind: z.literal("studioStart"),
+    requestId: RequestId,
+    buildId: BuildId,
+    worldId: WorldId,
+    prompt: StudioStartBuildRequest.shape.prompt,
+    remixOf: GameId.optional(),
+    account: ResolvedAccount.optional(),
+    /** The customer's settings for this build (main reads them); the engine defaults otherwise. */
+    crew: CrewSize.optional(),
+    criticPanel: CriticPanel.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("answerRound"),
+    requestId: RequestId,
+    buildId: BuildId,
+    round: AnswerRoundRequest.shape.round,
+    answers: AnswerRoundRequest.shape.answers,
+  }),
+  z.strictObject({
+    kind: z.literal("approveBrief"),
+    requestId: RequestId,
+    buildId: BuildId,
+    version: ApproveBriefRequest.shape.version,
+    edits: ApproveBriefRequest.shape.edits,
+  }),
+  z.strictObject({
+    kind: z.literal("crew"),
+    requestId: RequestId,
+    buildId: BuildId,
+    op: CrewControlRequest.shape.op,
+  }),
+  z.strictObject({
+    kind: z.literal("projectFile"),
+    requestId: RequestId,
+    ref: ProjectRef,
+    path: ReadProjectFileRequest.shape.path,
+    hash: ReadProjectFileRequest.shape.hash,
+  }),
+  /** Continues a game's build from its journal (after an app restart). */
+  z.strictObject({
+    kind: z.literal("resume"),
+    requestId: RequestId,
+    ref: ProjectRef,
+    account: ResolvedAccount.optional(),
+  }),
+] as const;
+
 /** main -> engine host */
 export const HostCommand = z.discriminatedUnion("kind", [
+  ...StudioCommands,
   z.object({
     kind: z.literal("start"),
     buildId: BuildId,
@@ -76,8 +140,9 @@ export const HostCommand = z.discriminatedUnion("kind", [
     worldId: WorldId,
     account: ResolvedAccount.optional(),
   }),
+  /** Legacy answers: accepted and ignored (R2; R5 deletes it with the QuestionCard). */
   z.object({ kind: z.literal("answers"), buildId: BuildId, answers: Answers }),
-  /** A customer chat message; the host ignores it until the Director loop lands (WO11.B2b/B3). */
+  /** A customer chat message: routed to the build's Director (studio builds). */
   z.strictObject({
     kind: z.literal("message"),
     buildId: BuildId,
@@ -117,8 +182,38 @@ export const HostCommand = z.discriminatedUnion("kind", [
 ]);
 export type HostCommand = z.infer<typeof HostCommand>;
 
+/** Why a studio command was refused: fixed codes only, never a message with content. */
+export const StudioRefusal = z.enum([
+  "unknown-build",
+  "refused",
+  /** The game already has a build running or starting (one opener per game). */
+  "busy",
+  "unsupported",
+  "not-found",
+  "not-recorded",
+  "too-large",
+  "no-kit",
+  "failed",
+]);
+export type StudioRefusal = z.infer<typeof StudioRefusal>;
+
 /** engine host -> main. Strict, so nothing like `env` can ride along. */
 export const HostMessage = z.discriminatedUnion("kind", [
+  /** One reply per studio command: `ok`, or a refusal code. `studioStart`/`resume` name the build and its game. */
+  z.strictObject({
+    kind: z.literal("studioReply"),
+    requestId: RequestId,
+    ok: z.boolean(),
+    buildId: BuildId.optional(),
+    ref: ProjectRef.optional(),
+    error: StudioRefusal.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("projectFile"),
+    requestId: RequestId,
+    file: ReadProjectFileResponse.optional(),
+    error: StudioRefusal.optional(),
+  }),
   z.strictObject({ kind: z.literal("event"), event: EngineEvent }),
   z.strictObject({ kind: z.literal("status"), status: StatusResponse }),
   z.strictObject({

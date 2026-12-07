@@ -456,7 +456,10 @@ describe("fold", () => {
     { t: "bot.spawn", bot: makeBot({ id: "archivist-2", name: "Plotter" }) },
     { t: "director.turn", turn: turn({ say: "Hello!" }), rejections: [], forced: false },
     { t: "customer.message", text: "make it short" },
-    { t: "answers", answers: [{ questionId: "q1", answer: "b" }] },
+    {
+      t: "message",
+      msg: { from: "archivist-1", to: "archivist-2", kind: "heads-up", text: "short" },
+    },
     { t: "order.create", order: makeOrder({ id: "o-lore" }) },
     {
       t: "order.create",
@@ -529,7 +532,6 @@ describe("fold", () => {
     expect(folded.leases.held).toEqual([]);
     expect(folded.turns).toHaveLength(2);
     expect(folded.pendingCustomer).toEqual([]);
-    expect(folded.request.answers).toEqual([{ questionId: "q1", answer: "b" }]);
   });
 
   it("refuses a journal that doesn't start with build.start", () => {

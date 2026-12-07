@@ -87,6 +87,13 @@ const testUserDataDir = app.isPackaged ? undefined : process.env.CE_USER_DATA_DI
 if (testUserDataDir) app.setPath("userData", testUserDataDir);
 const discoveryHome = (app.isPackaged ? undefined : process.env.CE_DISCOVERY_HOME) || os.homedir();
 
+/**
+ * The game frame scheme (R/Q C22, name frozen): `ce-game://game/<worldId>/<gameId>/<distKey>/<file>`. Privileged here,
+ * before `ready`; nothing serves it yet. Q1's `main/game-scheme.ts` (`gameSchemeHandler(gamesRoot)`) is the handler:
+ * the render pool mounts it on its own partitions, and R5 mounts it on the main window's session (see `whenReady`).
+ */
+const GAME_SCHEME = "ce-game";
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: APP_SCHEME,
@@ -94,6 +101,8 @@ protocol.registerSchemesAsPrivileged([
   },
   // Player frame: no CORS, no fetch API, no CSP bypass, no service workers.
   { scheme: PLAYER_SCHEME, privileges: { standard: true, secure: true } },
+  // Game frames (test and play dists): the same posture as the player frame.
+  { scheme: GAME_SCHEME, privileges: { standard: true, secure: true } },
 ]);
 
 let mainWindow: BrowserWindow | null = null;
@@ -131,12 +140,21 @@ if (kitPaths === null) {
   );
 }
 
+// The dev CLI (`npm run studio:make -- <script.json>`, R2 B20): one scripted build in the engine host, no window.
+// Never in a packaged app: main ignores the switch, and host-env strips it (and its worlds folder) from the host.
+const studioCli = app.isPackaged ? undefined : process.env.CE_STUDIO_CLI;
+
 // One gated env for the host and the accounts store, so a packaged build never sees dev CLI overrides in either.
 // With no kit paths the host gets no kit and no esbuild binary, so it never starts a build worker.
+// The studio kit (our skills) is resources/studio-kit when packaged (Forge extraResource), the repo's in dev. Its lock
+// and role map are baked into the host bundle; the files there are verified against them.
 const engineEnv = hostEnv(process.env, {
   packaged: app.isPackaged,
   worldsDir,
   ...(kitPaths !== null ? { kit: kitPaths } : {}),
+  studioKitDir: app.isPackaged
+    ? path.join(process.resourcesPath, "studio-kit")
+    : path.resolve(app.getAppPath(), "..", "..", "studio-kit"),
 });
 
 function forkEngineHost(): HostHandle {
@@ -500,8 +518,15 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     hardenSession();
+    if (studioCli) {
+      // Dev CLI: no window, no IPC; the host runs the script and exits, and the app quits with its code.
+      const h = forkEngineHost();
+      h.onExit((code) => app.exit(code));
+      return;
+    }
     registerAppProtocol();
     registerPlayerProtocol();
+    // R5 (C22): mount Q1's `gameSchemeHandler(gamesDir)` for `GAME_SCHEME` on the main window's session here.
     registerIpc();
     // Not awaited: the window must not wait on discovery (it can spawn the CLI a few times).
     void accounts.ensureFirstRun();

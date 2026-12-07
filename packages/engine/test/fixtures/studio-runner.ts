@@ -51,6 +51,7 @@ import {
   type GateKeys,
   type JournalRecord,
   type ResultMemo,
+  type StudioHost,
   type Workbench,
 } from "../../src/burrow";
 import { indexDataset } from "../../src/checks";
@@ -390,6 +391,8 @@ export async function createStudioBuild(
     memo?: ResultMemo;
     afterStaging?: (req: BotRunRequest) => Promise<void> | void;
     report?: ReportOverride;
+    /** The engine-file hook (R2), when a test needs one. */
+    derive?: StudioHost["derive"];
   } = {},
 ): Promise<StudioBuild> {
   const mini = (await loadDataset(MINI_DATASET)).world;
@@ -425,7 +428,11 @@ export async function createStudioBuild(
     pidLedger: { record: async () => {}, remove: async () => {} },
     checks: createChecksRunner({ clock, build }),
     dataset: { index: indexDataset(mini), worldSummary: "The mini world: a bridge, a lantern." },
-    studio: { keys: build.keys, cards: () => STUDIO_CARDS },
+    studio: {
+      keys: build.keys,
+      cards: () => STUDIO_CARDS,
+      ...(opts.derive ? { derive: opts.derive } : {}),
+    },
     onEvent: (e) => events.push(e),
     config: { newBuildId: () => "b-studio", debounceMs: 20 },
   });

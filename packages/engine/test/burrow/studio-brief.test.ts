@@ -153,12 +153,9 @@ describe("question rounds", () => {
     expect(() => reduce(studio(), { t: "questions.ask", round })).toThrow(/card-/);
   });
 
-  it("keeps the legacy answers variant working in a studio build", () => {
-    const { wb } = run(studio(), {
-      t: "answers",
-      answers: [{ questionId: "q1", answer: "yes" }],
-    });
-    expect(wb.request.answers).toEqual([{ questionId: "q1", answer: "yes" }]);
+  it("refuses the removed legacy answers shape (R2: an old journal is unsupported)", () => {
+    const legacy = { t: "answers", answers: [{ questionId: "q1", answer: "yes" }] };
+    expect(() => reduce(studio(), legacy as unknown as BurrowAction)).toThrow();
   });
 });
 
