@@ -383,3 +383,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   **Z must:** re-pin the REAL kit manifest (contracts sources changed → `kit:install` + `kit:build --update` in one
   worktree, then delete its tools/game-kit/node_modules); raise the timeout of `studio-kit.test.ts` "verifies the real
   vendored skills" (times out under load; passes alone in 1.2 s); harden `kill9.test.ts` under load.
+- 2026-12-07 — Phase R/Q wave 3 merged: U7 idle wander (aaa9c71), Q2 proof of play (da057b5), R5 desktop studio flow
+  (5f54ec8; owner signed off the screenshots; check 4046 tests, e2e 13/13 hidden; layout check runs as
+  `npm run test-layout`). Running: Z integration (full hidden e2e build, real kit re-pin, L scripts, leftovers).
+  Next: L1 live build ($12 hard) → GO/NO-GO report to the owner.
