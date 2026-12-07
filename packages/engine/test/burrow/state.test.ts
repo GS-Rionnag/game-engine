@@ -291,7 +291,7 @@ describe("reduce: customer chat, director turns", () => {
       consumedCustomer: 1,
     });
     expect(next.turns).toEqual([
-      { n: 1, seq: 6, forced: true, appliedWritesBefore: 3, rejections },
+      { n: 1, seq: 6, forced: true, appliedWritesBefore: 3, briefPhase: true, rejections },
     ]);
     expect(next.orders["o-1"]?.state).toBe("canceled");
     expect(next.bots["scribe-1"]?.alive).toBe(false);

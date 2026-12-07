@@ -158,9 +158,12 @@ describe("the brief gate (§2.3)", () => {
 
   it("a brief proposal is checked with canPropose and rejected with its reasons", () => {
     const v = validateTurn(turn({ brief: BRIEF }), studio({ brief: undefined }), idx, NOW);
-    expect(v.rejections).toEqual([
-      { path: "brief", reason: expect.stringMatching(/not answered yet/i) },
-    ]);
+    // One rejection per problem, each with its code (Z-L1: the next turn's ledger lists them one per line).
+    expect(v.rejections[0]).toEqual({
+      path: "brief",
+      reason: expect.stringMatching(/^topic-unanswered: not answered yet/i),
+    });
+    expect(v.rejections.every((r) => r.path === "brief" && /^[a-z-]+: /.test(r.reason))).toBe(true);
     expect(v.accepted.brief).toBeUndefined();
   });
 });

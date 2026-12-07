@@ -62,7 +62,7 @@ A free question is:
   `player-role`, `featured`): list it in `cards`. The customer always picks the engine; you cannot pick it for them.
 
 Answers arrive in the ledger. For a topic asked twice, the latest answer counts. "You decide" means **you** choose a
-concrete value now and mark it `"director"` in the brief.
+concrete value now.
 
 ## Phase 2: the brief
 
@@ -77,11 +77,15 @@ Propose `brief` once every required topic has an answer (the engine refuses earl
 | `controls` | `{ value: { schemes: [...], summary }, decided }`: the picked schemes plus a one-line summary (≤ 300) |
 | `length`, `difficulty` | `{ value, decided }`: the picked value |
 | `playerRole` | `{ kind: "character", slug }` or `{ kind: "new", description }` (≤ 200, from the follow-up) |
-| `featured` | `{ value: [slugs], decided }`: exactly the picked slugs (at most 16) |
+| `featured` | `{ value: [slugs], decided }`: exactly the picked slugs (at most 16); after "you decide", any world slugs |
 | `userNotes` | up to 12 lines (≤ 200 each) of things the customer said explicitly that the fields do not hold |
 
-- `decided` is `"user"` when the customer chose or wrote it, `"director"` when they said "you decide". Enum fields equal
-  the picked values exactly, as a set. A "you decide" on a card means a concrete value from that card's options.
+- The engine sets every `decided` mark from the answers, so it never refuses a brief over one; write `"user"`. What
+  it refuses is a value that contradicts an answer: enum fields equal the picked values exactly, as a set, and
+  `playerRole` is `kind: "new"` when "Someone new" was picked. "You decide" on a card means a concrete value from its
+  options; on `featured` it may be any entity of the world (`lookup` finds slugs), never an invented one.
+- A refused proposal comes back in the next delta as `REJECTED … brief: <code>: <reason>` lines. Fix exactly those;
+  after two refusals in a row the engine proposes its own brief from the answers.
 - Every text is one line, concrete, and never a placeholder ("TBD", "you decide", "to be decided"). Write real numbers and
   real rules: "Collect 5 lanterns before the tide covers the pier at 3 minutes" beats "collect things".
 - Keep the whole brief small (the engine refuses one over 4 KiB). Use the customer's words where they gave them.

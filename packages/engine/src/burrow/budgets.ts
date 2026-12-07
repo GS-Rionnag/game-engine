@@ -231,6 +231,8 @@ function stallOf(wb: Workbench): StallCount {
   let stall = 0;
   let after = wb.appliedWrites;
   for (let i = wb.turns.length - 1; i >= 0 && stall < STALL_FORCE_FINAL_TURNS; i--) {
+    // A brief-phase turn can't write by design: it is no stall, and it ends the run of stalled turns (Z-L1).
+    if (wb.turns[i]?.briefPhase) break;
     const before = wb.turns[i]?.appliedWritesBefore ?? 0;
     if (after > before) break;
     stall++;

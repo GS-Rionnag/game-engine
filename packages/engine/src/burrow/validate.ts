@@ -40,6 +40,7 @@ import {
   type BriefGateCode,
   canPropose,
   orderGateProblem,
+  stampDecided,
   studioAskProblems,
 } from "./brief-gate";
 import { budgetLimits } from "./budgets";
@@ -57,6 +58,8 @@ export interface TurnValidation {
   orders: OrderRecord[];
   /** New bots, ids `<type>-<n>` (lowest n not yet taken, retired bots included). */
   bots: BotRecord[];
+  /** The accepted brief's entities found in the world (`brief.propose.worldSlugs`, Z-L1). */
+  worldSlugs?: string[];
 }
 
 const IN_FLIGHT: readonly OrderState[] = ["admitted", "running", "input-required"];
@@ -361,13 +364,18 @@ export function validateTurn(
     return null;
   });
 
-  // brief: the reducer's own `canPropose`.
-  let brief = turn.brief;
+  // brief: the engine stamps the `decided` marks from the answers (Z-L1), then the reducer's own `canPropose`, with the
+  // world entities the brief names (a "you decide" picker may name any of them). One rejection per problem, so the
+  // next turn's ledger lists each one on its own line.
+  let brief = turn.brief === undefined ? undefined : (stampDecided(wb, turn.brief) as Brief);
+  let worldSlugs: string[] = [];
   if (brief !== undefined) {
-    const why = canPropose(wb, brief);
+    worldSlugs = namedSlugs(brief).filter((s) => idx.bySlug.has(s));
+    const why = canPropose(wb, brief, worldSlugs);
     if (why.length > 0) {
-      rej.brief = [{ path: "brief", reason: why.map((r) => r.message).join("; ") }];
+      rej.brief = why.map((r) => ({ path: "brief", reason: `${r.code}: ${r.message}` }));
       brief = undefined;
+      worldSlugs = [];
     }
   }
 
@@ -431,7 +439,19 @@ export function validateTurn(
 
   const fields = ["ask", "brief", "spawn", "retire", "orders", "cancel", "mute", "waive"];
   const rejections = fields.flatMap((f) => rej[f] ?? []);
-  return { accepted, rejections, orders: records, bots: newBots };
+  return {
+    accepted,
+    rejections,
+    orders: records,
+    bots: newBots,
+    ...(worldSlugs.length > 0 ? { worldSlugs } : {}),
+  };
+}
+
+/** The entity slugs a brief names: the player character's and the featured ones. */
+function namedSlugs(b: Brief): string[] {
+  const r = b.playerRole.value;
+  return [...new Set([...(r.kind === "character" ? [r.slug] : []), ...b.featured.value])];
 }
 
 /** Checks that need only the order itself: id, bot, refs, known and live dependencies. */

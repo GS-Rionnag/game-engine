@@ -222,6 +222,11 @@ export interface TurnRecord {
   appliedWritesBefore: number;
   rejections: Rejection[];
   finishRefused?: GateId[];
+  /**
+   * Taken before any brief was approved (Z-L1): the brief phase writes nothing by design, so these turns never count
+   * toward the stall counter (and never force a final turn); the brief phase has its own repair loop.
+   */
+  briefPhase?: true;
 }
 
 /** A rejected part of a Director turn: `path` into the turn (e.g. `orders[2]`) and why. @public */
@@ -441,7 +446,13 @@ export type BurrowAction =
   // ── Files and records (Phase N §2.2) ──
   /** A question round as built (the Director's free questions + the engine's cards), so replay never rebuilds it. */
   | { t: "questions.ask"; round: QuestionRound }
-  | { t: "brief.propose"; brief: Brief; by: "director" | "engine" }
+  | {
+      t: "brief.propose";
+      brief: Brief;
+      by: "director" | "engine";
+      /** Entities the brief names that the engine found in the world: offered for a "you decide" picker (Z-L1). */
+      worldSlugs?: string[];
+    }
   /** Only a host command produces it: refused unless the journal record's origin is "host" (B2; plumbing B10). */
   | { t: "brief.approve"; version: number; edits?: BriefEdits }
   /** The designer's `DesignMeta`; its physics is checked against the approved brief's engine. */

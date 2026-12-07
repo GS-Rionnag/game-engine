@@ -203,7 +203,10 @@ describe("buildDirectorSummary: delta", () => {
     const s = buildDirectorSummary(smallWb(), { sinceSeq: 10, worldSummary: WORLD });
     expect(s.delta).toContain("Make it spookier, please!");
     expect(s.delta).not.toContain("peer note 8");
-    expect(s.delta).not.toContain("unknown ref moth-king"); // the turn at seq 10 is not after 10
+    // The previous turn (at seq 10 itself) is included: its rejections came after its output (Z-L1).
+    expect(s.delta).toContain("[#10] REJECTED in turn 1 orders[2]: unknown ref moth-king");
+    const later = buildDirectorSummary(smallWb(), { sinceSeq: 11, worldSummary: WORLD });
+    expect(later.delta).not.toContain("unknown ref moth-king");
     const earlier = buildDirectorSummary(smallWb(), { sinceSeq: 5, worldSummary: WORLD });
     expect(earlier.delta).toContain("peer note 8");
     expect(earlier.delta).toContain("unknown ref moth-king");

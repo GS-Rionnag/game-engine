@@ -11,6 +11,13 @@
  *   approved brief answers every topic and only rounds answered after that approval count, so a customer's edits
  *   stand until a later round changes them; `briefMatchesAnswers` empty, every slug offered by a card (or already in
  *   the approved brief), art/sound sources offered by the latest card for that topic, the engine picked by the user.
+ * - **Provenance (Z-L1).** The engine, not the model, marks each field's `decided`: `stampDecided` sets it from the
+ *   answers ledger (the user's pick → "user", "you decide" → "director", a field not re-asked keeps the approved
+ *   brief's mark, the engine is always the user's) before the checks run. A brief is never refused over a mark; it is
+ *   refused when its values CONTRADICT an answer (the user picked "someone new" and the brief names a character…).
+ * - **"You decide" on a picker (Z-L1).** When the latest `featured` (or `player-role`) answer is "you decide", the
+ *   Director may name any entity of the world (`worldSlugs`, checked against the dataset by `validate.ts`), not only
+ *   the card's options. An id the world doesn't know is still refused.
  * - **Origin.** Studio answers, approvals and imports come from the host only (state.ts enforces the first and last).
  * - **Approve.** Host origin only, the pending proposal only. "Approve with edits": the edited fields become
  *   `decided: "user"`; schema, slug and source checks run, topic coverage does not.
@@ -28,10 +35,12 @@ import {
   briefMatchesAnswers,
   buildEnumCard,
   CardContext,
+  type Decided,
   type EnumTopic,
   QuestionRound,
   type QuestionTopic,
   REQUIRED_TOPICS,
+  type RequiredTopic,
   type StudioAnswer,
   type StudioQuestion,
 } from "@ce/contracts";
@@ -258,13 +267,33 @@ function knownSlugs(wb: Workbench, extra?: Brief): Set<string> {
   return out;
 }
 
-function slugProblems(b: Brief, known: ReadonlySet<string>): BriefGateReason[] {
+/** World entities the Director may name per picker topic: only where the latest answer was "you decide" (Z-L1). */
+function youDecideWorld(
+  answers: ReadonlyMap<QuestionTopic, StudioAnswer["answer"]>,
+  worldSlugs: readonly string[],
+): { player: ReadonlySet<string>; featured: ReadonlySet<string> } {
+  const world = new Set(worldSlugs);
+  const none = new Set<string>();
+  return {
+    player: answers.get("player-role")?.kind === "you-decide" ? world : none,
+    featured: answers.get("featured")?.kind === "you-decide" ? world : none,
+  };
+}
+
+function slugProblems(
+  b: Brief,
+  known: ReadonlySet<string>,
+  world: { player: ReadonlySet<string>; featured: ReadonlySet<string> } = {
+    player: new Set(),
+    featured: new Set(),
+  },
+): BriefGateReason[] {
   const r = b.playerRole.value;
   const out: BriefGateReason[] = [];
-  if (r.kind === "character" && !known.has(r.slug)) {
+  if (r.kind === "character" && !known.has(r.slug) && !world.player.has(r.slug)) {
     out.push(reason("unknown-slug", `The player "${r.slug}" was never offered`));
   }
-  const missing = b.featured.value.filter((s) => !known.has(s));
+  const missing = b.featured.value.filter((s) => !known.has(s) && !world.featured.has(s));
   if (missing.length > 0) {
     out.push(reason("unknown-slug", `Featured ${missing.join(", ")} were never offered`));
   }
@@ -329,17 +358,14 @@ function withoutTopics(r: QuestionRound, topics: ReadonlySet<QuestionTopic>): Qu
 // ── propose ─────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Why `brief` may not be proposed now (empty = it may). With an approved brief (a revision, or a remix after
- * `project.import`) that brief stands in for every topic not re-asked in a round answered since its approval.
+ * What a proposal is checked against: the approved brief (a revision, or a remix after `project.import`), which stands
+ * in for every topic not re-asked, and the rounds answered since it (an edited field drops its older answers).
  */
-export function canPropose(wb: Workbench, brief: unknown): BriefGateReason[] {
-  const parsed = Brief.safeParse(brief);
-  if (!parsed.success) return [reason("invalid-brief", firstIssue(parsed.error))];
-  const b = parsed.data;
-  if (roundsOf(wb).some((r) => r.answers === undefined)) {
-    return [reason("round-open", "A question round is still waiting for answers")];
-  }
-  // After an approval (or an import) the approved brief stands in for every topic; only later rounds' answers count.
+function proposalContext(wb: Workbench): {
+  parent: Brief | undefined;
+  answered: QuestionRound[];
+  answers: Map<QuestionTopic, StudioAnswer["answer"]>;
+} {
   const approved = approvedBrief(wb);
   const parent = approved?.brief;
   const since = parent ? (wb.brief?.roundsAtApproval ?? 0) : 0;
@@ -348,7 +374,75 @@ export function canPropose(wb: Workbench, brief: unknown): BriefGateReason[] {
   const answered = roundsOf(wb)
     .filter((r) => r.answers !== undefined && r.n > since)
     .map((r) => (editsAt !== undefined && r.n <= editsAt ? withoutTopics(r, edited) : r));
-  const answers = latestAnswers(answered);
+  return { parent, answered, answers: latestAnswers(answered) };
+}
+
+/** The marked fields each topic decides (title, pitch and notes carry no mark). */
+const TOPIC_MARKED: Readonly<Record<RequiredTopic, readonly MarkedField[]>> = {
+  "game-kind": [],
+  "core-loop": ["coreLoop"],
+  goal: ["goal"],
+  "win-lose": ["win", "lose"],
+  tone: ["tone"],
+  engine: ["engine"],
+  "art-source": ["art"],
+  "sound-source": ["sound"],
+  controls: ["controls"],
+  length: ["length"],
+  difficulty: ["difficulty"],
+  "player-role": ["playerRole"],
+  featured: ["featured"],
+};
+
+type MarkedField = Exclude<BriefField, "title" | "pitch" | "userNotes">;
+
+/**
+ * `brief` with every `decided` mark set by the engine from the answers (Z-L1): the latest answer's kind decides it
+ * ("you decide" → "director", a pick or a text → "user"); a topic not re-asked since an approval keeps the approved
+ * brief's mark; the engine is always "user". Whatever the model wrote there is overwritten. Values are untouched.
+ * Pure; works on any object shaped like a brief (the schema check comes after), anything else comes back as is.
+ */
+export function stampDecided(wb: Workbench, brief: unknown): unknown {
+  // Stamped before validation: a brief whose only problem is a mark (an engine marked "director") must pass.
+  if (typeof brief !== "object" || brief === null || Array.isArray(brief)) return brief;
+  const b = { ...(brief as Record<string, unknown>) };
+  const { parent, answers } = proposalContext(wb);
+  const mark = (f: MarkedField, decided: Decided): void => {
+    const field = b[f];
+    if (typeof field === "object" && field !== null && !Array.isArray(field)) {
+      b[f] = { ...(field as Record<string, unknown>), decided };
+    }
+  };
+  for (const topic of REQUIRED_TOPICS) {
+    const a = answers.get(topic);
+    for (const f of TOPIC_MARKED[topic]) {
+      if (f === "engine") mark(f, "user");
+      else if (a !== undefined) mark(f, a.kind === "you-decide" ? "director" : "user");
+      else if (parent !== undefined) mark(f, parent[f].decided);
+    }
+  }
+  return b;
+}
+
+/**
+ * Why `brief` may not be proposed now (empty = it may). With an approved brief (a revision, or a remix after
+ * `project.import`) that brief stands in for every topic not re-asked in a round answered since its approval.
+ * `worldSlugs`: entities the engine found in the world's dataset; they count as offered for a picker topic whose
+ * latest answer was "you decide" (Z-L1). Call it on a `stampDecided` brief: the marks are the engine's job.
+ */
+export function canPropose(
+  wb: Workbench,
+  brief: unknown,
+  worldSlugs: readonly string[] = [],
+): BriefGateReason[] {
+  const parsed = Brief.safeParse(brief);
+  if (!parsed.success) return [reason("invalid-brief", firstIssue(parsed.error))];
+  const b = parsed.data;
+  if (roundsOf(wb).some((r) => r.answers === undefined)) {
+    return [reason("round-open", "A question round is still waiting for answers")];
+  }
+  // After an approval (or an import) the approved brief stands in for every topic; only later rounds' answers count.
+  const { parent, answered, answers } = proposalContext(wb);
   const out: BriefGateReason[] = [];
 
   const missing = parent ? [] : REQUIRED_TOPICS.filter((t) => !answers.has(t));
@@ -363,7 +457,7 @@ export function canPropose(wb: Workbench, brief: unknown): BriefGateReason[] {
   for (const m of briefMatchesAnswers(b, answered, parent)) {
     if (!skip.has(m.field)) out.push(reason("mismatch", `${m.field}: ${m.reason}`));
   }
-  out.push(...slugProblems(b, knownSlugs(wb, parent)));
+  out.push(...slugProblems(b, knownSlugs(wb, parent), youDecideWorld(answers, worldSlugs)));
   out.push(...sourceProblems(wb, b, parent));
   return out;
 }

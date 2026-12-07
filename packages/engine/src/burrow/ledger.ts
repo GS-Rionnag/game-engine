@@ -497,7 +497,9 @@ function deltaItems(wb: Workbench, sinceSeq: number): DeltaItem[] {
     });
   }
   for (const t of wb.turns) {
-    if (t.seq <= sinceSeq) continue;
+    // The previous turn (at `sinceSeq` itself) is included (Z-L1): its rejections were made after its output, so the
+    // Director has never seen them; without them it repeats the same mistake.
+    if (t.seq < sinceSeq) continue;
     for (const r of t.rejections) {
       items.push({
         seq: t.seq,

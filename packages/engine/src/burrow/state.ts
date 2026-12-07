@@ -232,6 +232,7 @@ function directorTurn(d: Draft, a: Extract<BurrowAction, { t: "director.turn" }>
       forced: a.forced,
       appliedWritesBefore: d.wb.appliedWrites,
       rejections: a.rejections,
+      ...(d.wb.brief?.approved === undefined ? { briefPhase: true as const } : {}),
     },
   ];
   // Only what the turn's summary contained: a message that arrived mid-turn stays for the next one.
@@ -858,7 +859,7 @@ function answerRound(d: Draft, a: Extract<BurrowAction, { t: "answers"; round: n
 }
 
 function proposeBrief(d: Draft, a: Extract<BurrowAction, { t: "brief.propose" }>): void {
-  refuseIf(a.t, canPropose(d.wb, a.brief));
+  refuseIf(a.t, canPropose(d.wb, a.brief, a.worldSlugs));
   const cur = d.wb.brief;
   const version = nextBriefVersion(a.t, cur);
   const record: BriefRecord = {

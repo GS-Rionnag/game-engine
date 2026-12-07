@@ -52,7 +52,7 @@ import {
   type StudioAnswer,
   type StudioQuestion,
 } from "@ce/contracts";
-import { approvedBrief, buildRound, canPropose } from "./brief-gate";
+import { approvedBrief, buildRound, canPropose, stampDecided } from "./brief-gate";
 import { checkBudgets } from "./budgets";
 import { MIN_RUN_BUDGET_USD } from "./constants";
 import { evaluateFinish, type GateKeys, ledgerKeys } from "./gates";
@@ -266,7 +266,23 @@ function settle(wb: Workbench, turn: DirectorTurn, o: SettleOpts): BurrowAction[
   const { finish, ...rest } = v.accepted;
   let accepted: DirectorTurn = rest;
   // The round and the proposal this turn makes (validated; journaled after `director.turn`).
-  const proposal = accepted.brief;
+  let proposal = accepted.brief;
+  let proposedBy = o.by;
+  let worldSlugs = v.worldSlugs;
+  // The repair loop (Z-L1): a second refused Director proposal in a row makes the engine propose its own brief from
+  // the answers, for the customer to approve or edit, instead of letting the Director circle.
+  if (proposal === undefined && turn.brief !== undefined && o.by === "director") {
+    const fallback = briefRefusedTwice(wb) ? engineBrief(wb) : undefined;
+    if (fallback !== undefined) {
+      proposal = fallback;
+      proposedBy = "engine";
+      worldSlugs = undefined;
+      rejections.push({
+        path: "brief",
+        reason: `engine: after ${BRIEF_REFUSALS_BEFORE_ENGINE} refused proposals in a row the engine proposed its own brief from the answers`,
+      });
+    }
+  }
   let round: QuestionRound | undefined;
   if (accepted.ask?.studio) {
     const why = proposal
@@ -330,7 +346,16 @@ function settle(wb: Workbench, turn: DirectorTurn, o: SettleOpts): BurrowAction[
     record(accepted),
     ...(round ? [{ t: "questions.ask", round } as const] : []),
     // The proposal comes before any order (§8 B4 review): the gate holds makers while it waits.
-    ...(proposal ? [{ t: "brief.propose", brief: proposal, by: o.by } as const] : []),
+    ...(proposal
+      ? [
+          {
+            t: "brief.propose",
+            brief: proposal,
+            by: proposedBy,
+            ...(worldSlugs ? { worldSlugs } : {}),
+          } as const,
+        ]
+      : []),
     ...v.bots.map((bot): BurrowAction => ({ t: "bot.spawn", bot })),
     ...v.orders.map((order): BurrowAction => ({ t: "order.create", order })),
     ...lookupAnswers(wb, accepted, o.lookup),
@@ -451,6 +476,32 @@ function answersOf(rounds: readonly QuestionRound[]): Map<string, Answer> {
     }
   }
   return out;
+}
+
+/** Refused Director proposals in a row (this turn's included) after which the engine proposes its own brief. */
+const BRIEF_REFUSALS_BEFORE_ENGINE = 2;
+
+/** The previous turn's brief was refused too (by the gate, not because the build was ending). */
+function briefRefusedTwice(wb: Workbench): boolean {
+  const last = wb.turns.at(-1);
+  return (
+    last?.rejections.some(
+      (r) =>
+        r.path === "brief" &&
+        !r.reason.startsWith("no brief proposed") &&
+        !r.reason.startsWith("engine:"),
+    ) ?? false
+  );
+}
+
+/** The engine's own brief from the answers (the fallback's step 2), stamped and proposable now; else undefined. */
+function engineBrief(wb: Workbench): Brief | undefined {
+  const parsed = Brief.safeParse(
+    briefFromAnswers(wb, roundsForProposal(wb), approvedBrief(wb)?.brief),
+  );
+  if (!parsed.success) return undefined;
+  const stamped = stampDecided(wb, parsed.data) as Brief;
+  return canPropose(wb, stamped).length === 0 ? stamped : undefined;
 }
 
 /** The answered rounds a new proposal is built from: all of them, or after an approval only the later ones. */
