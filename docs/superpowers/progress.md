@@ -392,3 +392,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   $0.17** (Director only): two good rounds, then 4 brief proposals rejected for provenance marks (`playerRole` "user")
   and you-decide featured ids → the forced turn failed the build. Fix order Z-L1 running (engine stamps provenance,
   you-decide featured from the world, repair loop); then L1 once more per the H46 ladder.
+- 2026-12-07 — Z-L1 brief-gate fix merged (e3cef52). **L1 run 2: NO-GO, $0.99** — brief approved first proposal,
+  designer + 2 coders + sound + scribe → clean test and play builds; then nobody started proof/tester/Inspector/critics
+  (the Director believed the engine would) → forced turn failed the build. A pipeline bug, not a genre limit, so it is
+  fixed first (Z-L1b) and L1 reruns before L1b (deviation from the H46 ladder, noted; total live spend $1.16).
