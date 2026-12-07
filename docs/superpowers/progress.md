@@ -372,3 +372,4 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   (owner-approved, 3300c4b). Running: D1 (engine mystery deletions) ∥ D2 (desktop legacy). Next: D3 contracts, A4 +
   W10, T13/T14/T17–T24 + WT, U6b, Phase U Dots wiring, then R. U6a usage widget: reviewed, awaiting owner sign-off.
   Known flaky: `kill9.test.ts` under heavy load (passes alone) — harden in a small order.
+- Phase N complete (D1 0bffb5b, D2 f65ecb8, D3+A4 e744eb3); usage meter complete (U6a 855999b, U6b b123a6e; owner signed off).
