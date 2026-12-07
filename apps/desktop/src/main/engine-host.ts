@@ -2,7 +2,7 @@
 import { createWriteStream, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { DatasetWorld } from "@ce/contracts";
+import type { DatasetWorld, EngineEvent, ProjectRef } from "@ce/contracts";
 import {
   ClaudeProvider,
   createMakeDriver,
@@ -11,6 +11,10 @@ import {
   loadKit,
   loadStudioKit,
   nodeWorkers,
+  type PlayPort,
+  type PlayWindow,
+  PlayWindowError,
+  pinDists,
   readCodexUsage,
   readGameFile,
   runStudio,
@@ -31,6 +35,8 @@ import {
 } from "./engine-host-core";
 import { providerOptionsFor } from "./host-provider";
 import { BUILD_WORKER_FILE, createKitHost, kitSelfTest } from "./kit-host";
+import { createPlayPortClient } from "./play-bridge";
+import { runPoolCheck } from "./pool-check";
 
 // The studio kit's lock and role map, baked by vite.main.config.ts (inside the integrity-checked asar): the skill
 // files on disk are verified against them, never trusted on their own.
@@ -79,6 +85,42 @@ if (selfTestReport && path.isAbsolute(selfTestReport)) {
   }
 }
 
+// ── The play port (Q1 transport, R5 wiring) ──────────────────────────────────────────────────────
+// The engine's `PlayPort` over the parentPort: main's render pool answers. Every incoming message goes through the
+// client first (play results never reach the host protocol). `pinDists` keeps every dist with an open window, so the
+// project's GC never removes one under a window (runStudio's `pinnedDists`).
+const playClient = createPlayPortClient({
+  post: (m) => port.postMessage(m),
+  error: (code, message) => new PlayWindowError(code, message),
+});
+const playPort: PlayPort = {
+  open: (d, o) =>
+    playClient.port.open(
+      { worldId: d.worldId, gameId: d.gameId, distKey: d.distKey },
+      { purpose: o.purpose, ...(o.viewport !== undefined ? { viewport: o.viewport } : {}) },
+    ) as Promise<PlayWindow>,
+};
+const pinned = pinDists(playPort);
+
+// Dev/test only (main strips CE_POOL_CHECK from a packaged host): the in-app pool check (R/Q 43a). The first clean test
+// build of a studio build opens one pool window on its dist through the host's PlayPort; the report goes to the JSON
+// file the variable names; then the host exits WITHOUT closing the window (main must destroy it on the host's exit).
+const poolCheckReport = process.env.CE_POOL_CHECK;
+let poolCheckStarted = false;
+
+function poolCheckOn(ref: () => ProjectRef | undefined, e: EngineEvent): void {
+  if (!poolCheckReport || !path.isAbsolute(poolCheckReport) || poolCheckStarted) return;
+  if (e.type !== "build.result" || e.result.mode !== "test" || !e.result.ok) return;
+  const r = ref();
+  const distKey = e.result.dist?.key;
+  if (r === undefined || distKey === undefined) return;
+  poolCheckStarted = true;
+  void runPoolCheck({ port: pinned, dist: { ...r, distKey }, report: poolCheckReport }).then(() => {
+    // Leave the window open: main destroys the pool when the host exits.
+    void closeWorker().finally(() => process.exit(0));
+  });
+}
+
 // ── Studio builds (R2) ───────────────────────────────────────────────────────────────────────────
 
 /** Cached loads that retry after a failure (a repaired kit is picked up by the next build). */
@@ -115,7 +157,8 @@ async function startStudio(i: StudioRunInput): Promise<StudioRun> {
   if (!buildWorker || !gameKit || !studioKit || !gamesDir) throw new NoKitError();
   const world: DatasetWorld = i.dataset;
   const { worldSummary, lookup } = studioLookup(world);
-  return runStudio({
+  let ref: ProjectRef | undefined = i.ref;
+  const run = await runStudio({
     gamesRoot: gamesDir,
     ...(i.ref !== undefined ? { ref: i.ref } : {}),
     worldId: i.worldId,
@@ -134,12 +177,20 @@ async function startStudio(i: StudioRunInput): Promise<StudioRun> {
       criticPanel: i.settings?.criticPanel ?? "quick",
       ...(i.settings?.hardCapUsd !== undefined ? { hardCapUsd: i.settings.hardCapUsd } : {}),
     },
-    onEvent: i.onEvent,
+    onEvent: (e) => {
+      i.onEvent(e);
+      poolCheckOn(() => ref, e);
+    },
+    // The play port (Q2: proof, fuzz, testers, critics), pinned: every dist with an open window is kept by GC (C12).
+    play: pinned,
+    pinnedDists: () => (ref !== undefined ? pinned.pinned(ref) : []),
     signal: i.signal,
     ...(i.buildId !== "" ? { newBuildId: () => i.buildId } : {}),
     // Kinds and ids only (runStudio logs no content).
     log: (line) => console.warn(`[studio] ${line}`),
   });
+  ref = run.ref;
+  return run;
 }
 
 const studio: StudioHostDeps | undefined =
@@ -165,11 +216,6 @@ const closeWorker = (): Promise<unknown> =>
 const loadWorld = createDatasetLoader(worldsDir);
 
 const host = createHostController({
-  // Legacy builds are gone: a legacy start fails at once (the controller turns the rejection into build.failed).
-  run: () => ({
-    submitAnswers: () => undefined,
-    done: Promise.reject(new Error("Start a studio build instead.")),
-  }),
   // The id was validated as a safe slug (host-protocol WorldId) before it reaches this point.
   // Builds read `<worldsDir>/<worldId>/data/`; a world without it fails the build with a message.
   loadDataset: loadWorld,
@@ -183,7 +229,10 @@ const host = createHostController({
   },
 });
 
-port.on("message", (event) => host.handle(event.data));
+port.on("message", (event) => {
+  if (playClient.handle(event.data)) return;
+  host.handle(event.data);
+});
 
 // ── The dev CLI (`npm run studio:make -- <script.json>`, B20) ─────────────────────────────────────
 // Main strips CE_STUDIO_CLI from a packaged app. One scripted build, its events as JSONL, then the host exits (main

@@ -1,27 +1,19 @@
 import {
-  type BuildFailReason,
   IpcChannels,
   type SignInProgress,
-  StartBuildRequest,
-  type StartBuildResponse,
+  StudioStartBuildRequest,
+  type StudioStartBuildResponse,
 } from "@ce/contracts";
 import { findCandidates } from "./account-discovery";
 import { type AccountsEngine, registerAccountsIpc } from "./accounts-ipc";
-import {
-  type AccountsFs,
-  type AccountsStore,
-  AccountUnavailableError,
-  createAccountsStore,
-} from "./accounts-store";
-import type { ResolvedAccount } from "./engine-client";
-import { parseStartRequest } from "./ipc-routing";
+import { type AccountsFs, type AccountsStore, createAccountsStore } from "./accounts-store";
+import type { ResolvedAccount, StudioStartExtras } from "./engine-client";
 import type { SecretsStore } from "./secrets";
 import type { SettingsStore } from "./settings-store";
 
-/** The engine client calls the wiring needs: the accounts ones plus starting (or refusing) a build. */
+/** The engine client calls the wiring needs: the accounts ones plus starting a studio build. */
 export interface WiringEngine extends AccountsEngine {
-  startBuild(payload: unknown, account?: ResolvedAccount): StartBuildResponse;
-  failBuild(reason: BuildFailReason, detail?: string): StartBuildResponse;
+  startBuild(payload: unknown, extras?: StudioStartExtras): Promise<StudioStartBuildResponse>;
 }
 
 /** The slice of a BrowserWindow that progress updates use (so it can be faked in tests). */
@@ -60,8 +52,11 @@ export interface AccountsWiringDeps {
 
 export interface AccountsWiring {
   store: AccountsStore;
-  /** Resolves the build's account and starts it there; an unusable account fails the build. */
-  startBuild(payload: unknown): Promise<StartBuildResponse>;
+  /**
+   * Resolves the build's account (the pick, else the default) and starts it there with the customer's crew size and
+   * critic panel. An unusable account rejects with its plain-words `AccountUnavailableError`; no build starts.
+   */
+  startBuild(payload: unknown): Promise<StudioStartBuildResponse>;
   /** Pushes sign-in progress to the main window. Never throws. */
   sendProgress(progress: SignInProgress): void;
   /** Registers the accounts handlers; `handle` is already wrapped with the trusted-sender guard. */
@@ -139,19 +134,12 @@ export function createAccountsWiring(deps: AccountsWiringDeps): AccountsWiring {
     }
   }
 
-  async function startBuild(payload: unknown): Promise<StartBuildResponse> {
-    // Throws on an invalid payload, as before accounts existed.
-    parseStartRequest(payload);
-    const { accountId } = StartBuildRequest.parse(payload);
-    let account: ResolvedAccount;
-    try {
-      account = await store.resolveAccountEnv(accountId);
-    } catch (error) {
-      if (error instanceof AccountUnavailableError)
-        return engine.failBuild("account", error.message);
-      throw error;
-    }
-    return engine.startBuild(payload, account);
+  async function startBuild(payload: unknown): Promise<StudioStartBuildResponse> {
+    // Throws on an invalid payload before anything is resolved.
+    const { accountId } = StudioStartBuildRequest.parse(payload);
+    const account: ResolvedAccount = await store.resolveAccountEnv(accountId);
+    const { crewSize, criticPanel } = await deps.settings.get();
+    return engine.startBuild(payload, { account, crew: crewSize, criticPanel });
   }
 
   return {

@@ -130,7 +130,12 @@ export function App() {
         </header>
         {/* Studio and a visited World stay mounted (hidden) so a running build and the explorer's place survive. */}
         <div ref={screenRef("studio")} hidden={nav.screen !== "studio"} className="flex-1">
-          <Studio />
+          <Studio
+            onManageAccounts={() => {
+              setSection("accounts");
+              setNav(openSettings);
+            }}
+          />
         </div>
         {isMounted(nav, "world") && (
           <div ref={screenRef("world")} hidden={nav.screen !== "world"} className="flex-1">

@@ -1,12 +1,6 @@
 import type { EngineEvent } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  BuildTracker,
-  parseCancelRequest,
-  parseHostMessage,
-  parseStartRequest,
-  parseSubmitAnswersRequest,
-} from "../src/main/ipc-routing";
+import { BuildTracker, parseCancelRequest, parseHostMessage } from "../src/main/ipc-routing";
 
 const at = "2026-12-05T00:00:00.000Z";
 const started = (buildId: string, seq = 0): EngineEvent => ({
@@ -15,65 +9,6 @@ const started = (buildId: string, seq = 0): EngineEvent => ({
   seq,
   at,
   prompt: "p",
-});
-
-describe("parseStartRequest", () => {
-  it("returns the prompt and world of a valid payload", () => {
-
-      prompt: "a detective game",
-
-    });
-  });
-
-  it.each([
-    ["null", null],
-    ["a bare string", "hi"],
-    ["an empty prompt", { prompt: "" }],
-    ["a non-string prompt", { prompt: 5 }],
-
-    ["a missing world", { prompt: "hi" }],
-    ["a path-traversing world", { prompt: "hi", worldId: "../secrets" }],
-    ["a world with a separator", { prompt: "hi", worldId: "a/b" }],
-    ["an absolute world path", { prompt: "hi", worldId: "C:Windows" }],
-  ])("rejects %s", (_name, payload) => {
-    expect(() => parseStartRequest(payload)).toThrow();
-  });
-});
-
-describe("parseSubmitAnswersRequest", () => {
-  const valid = { buildId: "b1", answers: [{ questionId: "tone", answer: "Spooky" }] };
-
-  it("returns a valid payload", () => {
-    expect(parseSubmitAnswersRequest(valid)).toEqual(valid);
-  });
-
-  it("accepts an empty answer list (take the defaults)", () => {
-    expect(parseSubmitAnswersRequest({ buildId: "b1", answers: [] })).toEqual({
-      buildId: "b1",
-      answers: [],
-    });
-  });
-
-  it.each([
-    ["null", null],
-    ["a missing buildId", { answers: [] }],
-    ["an oversized buildId", { buildId: "x".repeat(65), answers: [] }],
-    ["answers that are not an array", { buildId: "b1", answers: "x" }],
-    ["an answer without a questionId", { buildId: "b1", answers: [{ answer: "x" }] }],
-    [
-      "an oversized answer",
-      { buildId: "b1", answers: [{ questionId: "q", answer: "x".repeat(501) }] },
-    ],
-    [
-      "too many answers",
-      {
-        buildId: "b1",
-        answers: Array.from({ length: 21 }, () => ({ questionId: "q", answer: "a" })),
-      },
-    ],
-  ])("rejects %s", (_name, payload) => {
-    expect(() => parseSubmitAnswersRequest(payload)).toThrow();
-  });
 });
 
 describe("parseCancelRequest", () => {

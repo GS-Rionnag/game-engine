@@ -25,7 +25,6 @@ export const IpcChannels = {
   cancelBuild: "ce:cancel-build",
   engineEvent: "ce:engine-event",
   getStatus: "ce:get-status",
-  submitAnswers: "ce:submit-answers",
   getDataset: "ce:get-dataset",
   getPassage: "ce:get-passage",
   getSettings: "ce:get-settings",
@@ -42,12 +41,12 @@ export const IpcChannels = {
   accountsPickDir: "ce:accounts:pick-dir",
   accountsRescan: "ce:accounts:rescan",
   sendMessage: "ce:send-message",
-  // Studio (contract only; the handlers and preload land in later phases, in brackets):
-  answerRound: "ce:studio:answer-round", // [R]
-  approveBrief: "ce:studio:approve-brief", // [R]
-  crewControl: "ce:studio:crew-control", // [R]
-  listProjectFiles: "ce:project:list-files", // [U]
-  readProjectFile: "ce:project:read-file", // [U]
+  // Studio (R5 wires these; the ones in brackets land in later phases):
+  answerRound: "ce:studio:answer-round",
+  approveBrief: "ce:studio:approve-brief",
+  crewControl: "ce:studio:crew-control",
+  listProjectFiles: "ce:project:list-files", // [F]
+  readProjectFile: "ce:project:read-file",
   listGames: "ce:games:list", // [F]
   getGame: "ce:games:get", // [F]
   mediaSetKey: "ce:media:set-key", // [P]
@@ -55,27 +54,10 @@ export const IpcChannels = {
   mediaStatus: "ce:media:status", // [P]
 } as const;
 
-export const StartBuildRequest = z.object({
-  prompt: z.string().min(1).max(2000),
-  worldId: z.string().min(1),
-  /** Which Claude account runs the build; absent means the default account. */
-  accountId: AccountId.optional(),
-});
-export type StartBuildRequest = z.infer<typeof StartBuildRequest>;
-
-export const StartBuildResponse = z.object({ buildId: z.string() });
-export type StartBuildResponse = z.infer<typeof StartBuildResponse>;
-
 export const StatusResponse = z.object({
   providers: z.array(z.object({ id: ProviderId, status: ProviderStatus })),
 });
 export type StatusResponse = z.infer<typeof StatusResponse>;
-
-export const SubmitAnswersRequest = z.object({
-  buildId: z.string(),
-  answers: z.array(z.object({ questionId: z.string(), answer: z.string() })),
-});
-export type SubmitAnswersRequest = z.infer<typeof SubmitAnswersRequest>;
 
 export const GetPassageRequest = z.object({
   worldId: WorldIdSlug,
@@ -141,7 +123,7 @@ export const SendMessageRequest = z.strictObject({
 });
 export type SendMessageRequest = z.infer<typeof SendMessageRequest>;
 
-// ── studio (contract only: no handler or preload uses these yet) ───────────────
+// ── studio ─────────────────────────────────────────────────────────────────────
 
 const StudioBuildId = z.string().min(1).max(64);
 
@@ -149,10 +131,7 @@ function unique<T>(xs: readonly T[]): boolean {
   return new Set(xs).size === xs.length;
 }
 
-/**
- * `startBuild` for the studio: `remixOf` names a game in the same world to remix. A new schema name beside the
- * legacy `StartBuildRequest`/`StartBuildResponse`, which the current handler still uses (Phase R/F switches it).
- */
+/** `startBuild`: `remixOf` names a game in the same world to remix; no `accountId` = the default account. */
 export const StudioStartBuildRequest = z.strictObject({
   /** Trimmed; a blank prompt is refused. */
   prompt: z.string().trim().min(1).max(2000),

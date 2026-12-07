@@ -16,7 +16,6 @@ import type {
   Sha256,
   SignInProgress,
   StudioAnswer,
-  SubmitAnswersRequest,
   UsageUnavailableReason,
 } from "@ce/contracts";
 import { bySlug, type DatasetIssue, datasetSummary, loadDataset, search } from "@ce/world";
@@ -28,26 +27,6 @@ import {
 } from "./host-protocol";
 import type { HostProvider, ResolvedAccount } from "./host-provider";
 import { isTerminalEvent } from "./ipc-routing";
-
-interface HostRunOptions {
-  prompt: string;
-  /** The dataset world the build runs on. */
-  dataset: DatasetWorld;
-  worldId: string;
-  buildId: string;
-  /** The account main resolved for this build; absent means the process's own Claude setup. */
-  account?: ResolvedAccount;
-  signal: AbortSignal;
-  onEvent: (event: EngineEvent) => void;
-}
-
-/** What the host needs from a running build (the engine run handle satisfies it). */
-export interface HostBuild {
-  submitAnswers(answers: SubmitAnswersRequest["answers"]): void;
-  /** Settles when the build ends; rejects if it failed. */
-  done: Promise<unknown>;
-}
-export type HostRun = (options: HostRunOptions) => HostBuild;
 
 /** What a studio build needs from the host to start or resume (R2). */
 export interface StudioRunInput {
@@ -170,7 +149,6 @@ export function studioLookup(world: DatasetWorld) {
 }
 
 export interface HostControllerOptions {
-  run: HostRun;
   /**
    * Loads `<worldsDir>/<worldId>/data/` for an id already validated as a safe slug; rejects with a
    * plain, user-facing message (it becomes the `detail` of the build's `build.failed`).
@@ -191,7 +169,6 @@ export interface HostControllerOptions {
 
 interface TrackedBuild {
   controller: AbortController;
-  handle?: HostBuild;
 }
 
 /** The engine host's command handling, free of Electron so it can be unit-tested. */
@@ -261,7 +238,6 @@ function usageMessage(requestId: string, result: unknown): HostMessage {
 }
 
 export function createHostController({
-  run,
   loadDataset: loadDatasetWorld,
   providerFor,
   readCodexUsage,
@@ -301,62 +277,6 @@ export function createHostController({
     return cached;
   }
 
-  function start(
-    buildId: string,
-    prompt: string,
-    worldId: string,
-    account: ResolvedAccount | undefined,
-  ): void {
-    if (shuttingDown || builds.has(buildId)) return;
-    const tracked: TrackedBuild = { controller: new AbortController() };
-    builds.set(buildId, tracked);
-    const { signal } = tracked.controller;
-    let lastSeq = -1;
-    let closed = false;
-    const onEvent = (event: EngineEvent): void => {
-      lastSeq = event.seq;
-      if (isTerminalEvent(event)) closed = true;
-      post({ kind: "event", event });
-    };
-    // The engine reports its own failures as build.failed before rejecting; synthesize one
-    // only if it did not (a failed world load, a crash, cancellation before the engine ran).
-    const fail = (reason: BuildFailReason, detail?: string): void => {
-      if (closed) return;
-      onEvent({
-        type: "build.failed",
-        buildId,
-        seq: lastSeq + 1,
-        at: new Date().toISOString(),
-        reason,
-        ...(detail ? { detail } : {}),
-      });
-    };
-
-    const pipeline = dataset(worldId)
-      .then(
-        (loaded) => {
-          if (signal.aborted) return fail("cancelled");
-          tracked.handle = run({
-            prompt,
-            dataset: loaded,
-            worldId,
-            buildId,
-            signal,
-            onEvent,
-            ...(account !== undefined && { account }),
-          });
-          return tracked.handle.done;
-        },
-        (error: unknown) => fail("exited", error instanceof Error ? error.message : undefined),
-      )
-      .catch(() => fail(signal.aborted ? "cancelled" : "exited"))
-      .finally(() => {
-        builds.delete(buildId);
-        pipelines.delete(pipeline);
-      });
-    pipelines.add(pipeline);
-  }
-
   const reply = (
     requestId: string,
     r: { ok: boolean; buildId?: string; ref?: ProjectRef; error?: StudioRefusal },
@@ -370,7 +290,7 @@ export function createHostController({
 
   /**
    * A studio build, new (`ref` absent) or resumed. Events go out as they come; an ending the engine did not report
-   * (a refused start, a crash) is synthesized like the legacy path, with `unsupported` for an old journal.
+   * (a refused start, a crash) is synthesized here, with `unsupported` for an old journal.
    */
   function studioStart(
     requestId: string,
@@ -421,34 +341,49 @@ export function createHostController({
     };
     const tracked: TrackedBuild = { controller };
     if (input.buildId !== "") builds.set(input.buildId, tracked);
+    // Exactly one reply per start, whatever happens (main's startBuild waits for it).
+    let replied = false;
+    const answer = (r: Parameters<typeof reply>[1]): void => {
+      if (replied) return;
+      replied = true;
+      reply(requestId, r);
+    };
     const pipeline = dataset(input.worldId)
-      .then(async (loaded) => {
-        if (signal.aborted) {
-          fail("cancelled");
-          return reply(requestId, { ok: false, error: "failed" });
-        }
-        let handle: StudioHandle;
-        try {
-          handle = await studio.run({ ...input, dataset: loaded, signal, onEvent });
-        } catch (e) {
-          const error = studioRefusal(e);
-          const known = (e as { buildId?: unknown } | null)?.buildId;
-          if (typeof known === "string" && known !== "") buildId = known;
-          fail(error === "unsupported" ? "unsupported" : "exited");
-          return reply(requestId, { ok: false, error, ...(input.ref ? { ref: input.ref } : {}) });
-        }
-        buildId = handle.buildId;
-        if (!held.includes(gameKey(handle.ref))) {
-          held.push(gameKey(handle.ref));
-          openGames.add(gameKey(handle.ref));
-        }
-        builds.set(handle.buildId, tracked);
-        studios.set(handle.buildId, handle);
-        reply(requestId, { ok: true, buildId: handle.buildId, ref: handle.ref });
-        await handle.done;
-      })
+      .then(
+        async (loaded) => {
+          if (signal.aborted) {
+            fail("cancelled");
+            return answer({ ok: false, error: "failed" });
+          }
+          let handle: StudioHandle;
+          try {
+            handle = await studio.run({ ...input, dataset: loaded, signal, onEvent });
+          } catch (e) {
+            const error = studioRefusal(e);
+            const known = (e as { buildId?: unknown } | null)?.buildId;
+            if (typeof known === "string" && known !== "") buildId = known;
+            fail(error === "unsupported" ? "unsupported" : "exited");
+            return answer({ ok: false, error, ...(input.ref ? { ref: input.ref } : {}) });
+          }
+          buildId = handle.buildId;
+          if (!held.includes(gameKey(handle.ref))) {
+            held.push(gameKey(handle.ref));
+            openGames.add(gameKey(handle.ref));
+          }
+          builds.set(handle.buildId, tracked);
+          studios.set(handle.buildId, handle);
+          answer({ ok: true, buildId: handle.buildId, ref: handle.ref });
+          await handle.done;
+        },
+        // The world's own plain message (no data/ folder, a broken dataset) becomes the failure's detail.
+        (error: unknown) => {
+          fail("exited", error instanceof Error ? error.message : undefined);
+          answer({ ok: false, error: "failed" });
+        },
+      )
       .catch(() => fail(signal.aborted ? "cancelled" : "exited"))
       .finally(() => {
+        answer({ ok: false, error: "failed" });
         builds.delete(input.buildId);
         builds.delete(buildId);
         studios.delete(buildId);
@@ -631,12 +566,6 @@ export function createHostController({
       if (!parsed.success) return;
       const cmd = parsed.data;
       switch (cmd.kind) {
-        case "start":
-          start(cmd.buildId, cmd.prompt, cmd.worldId, cmd.account);
-          break;
-        case "answers":
-          // Legacy (R2): accepted and ignored; the studio's answers come as `answerRound`. R5 deletes it.
-          break;
         case "message":
           studios.get(cmd.buildId)?.message(cmd.text);
           break;

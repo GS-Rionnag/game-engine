@@ -12,7 +12,7 @@ import {
   openFuzzFindings,
   reduce,
 } from "../../src/burrow";
-import { green } from "../burrow/studio-fixtures";
+import { fuzzOf, green } from "../burrow/studio-fixtures";
 import { createStudioBuild, drive, STUDIO_DESIGN } from "../fixtures/studio-runner";
 
 const fuzz: FindingRecord = {
@@ -159,5 +159,63 @@ describe("a failing engine-file write never crashes the build (R2 fix)", () => {
     ).toBe(true);
     b.engine.cancel();
     await b.engine.done;
+  });
+});
+
+describe("fuzz findings are announced (R5-fix: the waiver card needs the real id)", () => {
+  const actions: BurrowAction[] = [
+    { t: "fuzz.result", result: fuzzOf({ wins: [{ seed: 3, frame: 40 }] }) },
+    // Seed 3 re-ran without a win (f-1 is fixed); seed 5 wins now: a new finding, f-2.
+    { t: "fuzz.result", result: fuzzOf({ wins: [{ seed: 5, frame: 22 }] }), replayed: [3, 5] },
+  ];
+  const run = () => {
+    let wb = green({ fuzz: undefined });
+    const events: EngineEvent[] = [];
+    for (const a of actions) {
+      const out = reduce(wb, a);
+      wb = out.wb;
+      events.push(...(out.events as EngineEvent[]));
+    }
+    return { wb, found: events.filter((e) => e.type === "critic.finding") };
+  };
+
+  it("f-1 added, then f-1 dropped and f-2 added: each change is a critic.finding event", () => {
+    const { found } = run();
+    expect(
+      found.map((e) => e.type === "critic.finding" && [e.finding.id, e.finding.status]),
+    ).toEqual([
+      ["f-1", "verified"],
+      ["f-1", "dropped"],
+      ["f-2", "verified"],
+    ]);
+  });
+
+  it("waiving a dropped finding is refused; the open one is waived", () => {
+    const { wb } = run();
+    expect(() => reduce(wb, waive("f-1"), { origin: "host" })).toThrow(/dropped/);
+    expect(reduce(wb, waive("f-2"), { origin: "host" }).wb.waivers).toEqual([
+      { findingId: "f-2", reason: "The shortcut is a feature." },
+    ]);
+  });
+
+  it("a resume (the journal replayed) rebuilds the same findings and announces them again", () => {
+    const first = run();
+    const again = run();
+    expect(again.wb.findings).toEqual(first.wb.findings);
+    expect(again.found).toEqual(first.found);
+    expect(openFuzzFindings(again.wb).map((f) => f.id)).toEqual(["f-2"]);
+  });
+});
+
+describe("brief.approve takes only the latest proposal (R5-fix)", () => {
+  it("refuses a version that isn't proposed yet, and the superseded one after an edit", async () => {
+    const { b, pending } = await atProposal();
+    const p = pending() as BriefRecord;
+    expect(b.engine.approveBrief(p.version + 1)).toBe(false);
+    expect(b.engine.approveBrief(p.version, { tone: { value: "Bright.", decided: "user" } })).toBe(
+      true,
+    );
+    // The edit made a newer version and approved it: the old one is superseded and can't be approved again.
+    expect(b.engine.approveBrief(p.version)).toBe(false);
   });
 });

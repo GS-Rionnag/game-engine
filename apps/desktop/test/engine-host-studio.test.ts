@@ -70,7 +70,6 @@ function setup(run?: StudioHostDeps["run"]) {
   const inputs: StudioRunInput[] = [];
   let handle: ReturnType<typeof fakeRun> | undefined;
   const host = createHostController({
-    run: () => ({ submitAnswers: () => {}, done: Promise.resolve() }),
     loadDataset: async () => world,
     providerFor: () => {
       throw new Error("unused");

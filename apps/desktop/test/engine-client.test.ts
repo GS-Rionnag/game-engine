@@ -1,4 +1,4 @@
-import { EngineEvent, type SignInProgress } from "@ce/contracts";
+import type { EngineEvent, SignInProgress } from "@ce/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createEngineClient, type HostHandle } from "../src/main/engine-client";
 
@@ -57,33 +57,112 @@ const started = (buildId: string, seq: number): EngineEvent => ({
   prompt: "p",
 });
 
+type Client = ReturnType<typeof setup>["client"];
+
+/** The last command of `kind` the host got. */
+function lastOf(host: FakeHost | undefined, kind: string): Record<string, unknown> {
+  const found = ((host?.sent ?? []) as Array<{ kind: string }>).filter((m) => m.kind === kind);
+  const m = found.at(-1);
+  if (!m) throw new Error(`no ${kind} command`);
+  return m as Record<string, unknown>;
+}
+
+/** Starts a studio build and lets the host accept it (game "g1"). */
+async function start(
+  client: Client,
+  hosts: FakeHost[],
+
+): Promise<string> {
+  const p = client.startBuild(payload);
+  const host = hosts.at(-1);
+  const cmd = lastOf(host, "studioStart");
+  host?.emit({
+    kind: "studioReply",
+    requestId: cmd.requestId,
+    ok: true,
+    buildId: cmd.buildId,
+
+  });
+  return (await p).buildId;
+}
+
 describe("engine client", () => {
-  it("forks the host lazily, only on first use", () => {
+  it("forks the host lazily, only on first use", async () => {
     const { client, hosts } = setup();
     expect(hosts).toHaveLength(0);
-
+    await start(client, hosts);
     expect(hosts).toHaveLength(1);
 
     expect(hosts).toHaveLength(1);
   });
 
-  it("generates the buildId in main and sends start to the host", () => {
+  it("issues the buildId in main, sends studioStart and answers with the build and its game", async () => {
     const { client, hosts } = setup();
 
     expect(hosts[0]?.sent).toEqual([
+      {
+        kind: "studioStart",
+        requestId: "build-2",
+        buildId: "build-1",
 
+        prompt: "hi",
+      },
     ]);
+    hosts[0]?.emit({
+      kind: "studioReply",
+      requestId: "build-2",
+      ok: true,
+      buildId: "build-1",
+
+    });
+    await expect(p).resolves.toEqual({ buildId: "build-1", gameId: "lantern-run" });
   });
 
-  it("rejects an invalid start payload without forking", () => {
+  it("puts the account and the customer's settings in studioStart", async () => {
+    const { client, hosts } = setup();
+    const account = { accountId: "work", env: { CLAUDE_CONFIG_DIR: "C:\\acc\\work" } };
+    void client.startBuild(
+
+      { account, crew: "small", criticPanel: "full" },
+    );
+    expect(lastOf(hosts[0], "studioStart")).toMatchObject({
+      remixOf: "old-game",
+      account,
+      crew: "small",
+      criticPanel: "full",
+    });
+  });
+
+  it("rejects a refused start with its code, and an invalid payload without forking", async () => {
     const { client, hosts } = setup();
 
+    await expect(client.startBuild({ prompt: "a", worldId: "../x" })).rejects.toThrow();
     expect(hosts).toHaveLength(0);
+
+    const cmd = lastOf(hosts[0], "studioStart");
+    hosts[0]?.emit({ kind: "studioReply", requestId: cmd.requestId, ok: false, error: "busy" });
+    await expect(p).rejects.toMatchObject({ name: "StudioCommandError", code: "busy" });
   });
 
-  it("forwards valid events for known builds and drops everything else", () => {
-    const { client, hosts, events } = setup();
+  it("a start the host never answers times out; a host exit answers stopped", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, hosts } = setup();
 
+      const check = expect(lost).rejects.toMatchObject({ code: "timeout" });
+      await vi.advanceTimersByTimeAsync(120_001);
+      await check;
+
+      hosts[0]?.exit(1);
+      await expect(p).rejects.toMatchObject({ code: "stopped" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("forwards valid events for known builds and drops everything else", async () => {
+    const { client, hosts, events } = setup();
+    const buildId = await start(client, hosts);
     hosts[0]?.emit({ kind: "event", event: started(buildId, 0) });
     hosts[0]?.emit({ kind: "event", event: started("forged", 0) });
     hosts[0]?.emit({ kind: "event", event: { type: "evil" } });
@@ -91,41 +170,217 @@ describe("engine client", () => {
     expect(events.map((e) => e.buildId)).toEqual([buildId]);
   });
 
-  it("forwards cancel only for known builds", () => {
-    const { client, hosts } = setup();
+  it("events of a build pass before its start is answered (the host emits during start)", () => {
+    const { client, hosts, events } = setup();
 
+    const { buildId } = lastOf(hosts[0], "studioStart") as { buildId: string };
+    hosts[0]?.emit({ kind: "event", event: started(buildId, 0) });
+    expect(events).toHaveLength(1);
+  });
+
+  it("forwards cancel only for known builds", async () => {
+    const { client, hosts } = setup();
+    const buildId = await start(client, hosts);
     client.cancelBuild({ buildId: "unknown" });
     client.cancelBuild({ buildId });
-    expect(hosts[0]?.sent).toEqual([
-
-      { kind: "cancel", buildId },
-    ]);
+    expect(hosts[0]?.sent.at(-1)).toEqual({ kind: "cancel", buildId });
+    expect(hosts[0]?.sent.filter((m) => (m as { kind: string }).kind === "cancel")).toHaveLength(1);
     expect(() => client.cancelBuild(42)).toThrow();
   });
 
-  it("forwards answers only for known builds and validates them", () => {
-    const { client, hosts } = setup();
+  describe("studio commands", () => {
+    const you = { questionId: "tone", answer: { kind: "you-decide" } };
 
-    const answers = [{ questionId: "tone", answer: "Spooky" }];
-    client.submitAnswers({ buildId: "unknown", answers });
-    client.submitAnswers({ buildId, answers });
-    expect(hosts[0]?.sent).toEqual([
+    /** Runs `act` and answers its command with `reply`. */
+    async function answered<T>(
+      hosts: FakeHost[],
+      kind: string,
+      act: () => Promise<T>,
+      reply: { ok: boolean; error?: string },
+    ): Promise<T> {
+      const p = act();
+      const cmd = lastOf(hosts[0], kind);
+      hosts[0]?.emit({ kind: "studioReply", requestId: cmd.requestId, ...reply });
+      return p;
+    }
 
-      { kind: "answers", buildId, answers },
-    ]);
-    expect(() => client.submitAnswers({ buildId, answers: "nope" })).toThrow();
+    it("answerRound, approveBrief and crewControl go to the host and resolve on ok", async () => {
+      const { client, hosts } = setup();
+      const buildId = await start(client, hosts);
+      await answered(
+        hosts,
+        "answerRound",
+        () => client.answerRound({ buildId, round: 1, answers: [you] }),
+        {
+          ok: true,
+        },
+      );
+      expect(lastOf(hosts[0], "answerRound")).toMatchObject({ buildId, round: 1, answers: [you] });
+      await expect(
+        answered(hosts, "approveBrief", () => client.approveBrief({ buildId, version: 2 }), {
+          ok: true,
+        }),
+      ).resolves.toEqual({ version: 2 });
+      const edits = { title: "Lantern Run" };
+      await expect(
+        answered(hosts, "approveBrief", () => client.approveBrief({ buildId, version: 2, edits }), {
+          ok: true,
+        }),
+      ).resolves.toEqual({ version: 3 });
+      expect(lastOf(hosts[0], "approveBrief")).toMatchObject({ version: 2, edits });
+      for (const op of ["pause", "resume", { raise: { hardCapUsd: 6 } }] as const) {
+        await answered(hosts, "crew", () => client.crewControl({ buildId, op }), { ok: true });
+        expect(lastOf(hosts[0], "crew")).toMatchObject({ buildId, op });
+      }
+      await answered(
+        hosts,
+        "crew",
+        () =>
+          client.crewControl({
+            buildId,
+            op: { waive: { findingId: "f-3", reason: "It's fine." } },
+          }),
+        { ok: true },
+      );
+    });
+
+    it("a refusal rejects with its code; unknown builds and bad payloads never reach the host", async () => {
+      const { client, hosts } = setup();
+      const buildId = await start(client, hosts);
+      await expect(
+        answered(
+          hosts,
+          "answerRound",
+          () => client.answerRound({ buildId, round: 1, answers: [you] }),
+          {
+            ok: false,
+            error: "refused",
+          },
+        ),
+      ).rejects.toMatchObject({ code: "refused" });
+      const sent = hosts[0]?.sent.length;
+      await expect(
+        client.answerRound({ buildId: "other", round: 1, answers: [you] }),
+      ).rejects.toMatchObject({
+        code: "unknown-build",
+      });
+      await expect(client.answerRound({ buildId, round: 1, answers: [] })).rejects.toThrow();
+      await expect(client.crewControl({ buildId, op: "explode" })).rejects.toThrow();
+      await expect(
+        client.crewControl({ buildId, op: { waive: { findingId: "f-1", reason: " " } } }),
+      ).rejects.toThrow();
+      expect(hosts[0]?.sent.length).toBe(sent);
+    });
+
+    it("readProjectFile asks the host and answers its file, or rejects with the refusal", async () => {
+      const { client, hosts } = setup();
+      const hash = "a".repeat(64);
+
+      const p = client.readProjectFile({ ...ref, path: "src/main.ts", hash });
+      const cmd = lastOf(hosts[0], "projectFile");
+      expect(cmd).toMatchObject({ ref, path: "src/main.ts", hash });
+      const file = { kind: "text", path: "src/main.ts", hash, text: "x", authors: [] };
+      hosts[0]?.emit({ kind: "projectFile", requestId: cmd.requestId, file });
+      await expect(p).resolves.toEqual(file);
+      const q = client.readProjectFile({ ...ref, path: "src/main.ts", hash });
+      hosts[0]?.emit({
+        kind: "projectFile",
+        requestId: lastOf(hosts[0], "projectFile").requestId,
+        error: "not-recorded",
+      });
+      await expect(q).rejects.toMatchObject({ code: "not-recorded" });
+      await expect(client.readProjectFile({ ...ref, path: "../x" })).rejects.toThrow();
+    });
+
+    it("sendMessage reaches the host only for a running build main started", async () => {
+      const { client, hosts } = setup();
+      const buildId = await start(client, hosts);
+      client.sendMessage({ buildId, text: " make it darker ", botId: "coder-1" });
+      client.sendMessage({ buildId: "other", text: "x" });
+      expect(lastOf(hosts[0], "message")).toEqual({
+        kind: "message",
+        buildId,
+        text: "make it darker",
+        botId: "coder-1",
+      });
+      expect(hosts[0]?.sent.filter((m) => (m as { kind: string }).kind === "message")).toHaveLength(
+        1,
+      );
+      expect(() => client.sendMessage({ buildId, text: "  " })).toThrow();
+    });
   });
 
-  it("does not fork a host for answers or cancel", () => {
-    const { client, hosts } = setup();
-    client.submitAnswers({ buildId: "b", answers: [] });
-    client.cancelBuild({ buildId: "b" });
-    expect(hosts).toHaveLength(0);
+  describe("oversized and unsafe payloads never reach the host (R5-fix)", () => {
+    it("refuses an oversized message, approval or answer, and a path that escapes or is absolute", async () => {
+      const { client, hosts } = setup();
+      const buildId = await start(client, hosts);
+      const sent = hosts[0]?.sent.length;
+      expect(() => client.sendMessage({ buildId, text: "x".repeat(2001) })).toThrow();
+      await expect(
+        client.approveBrief({ buildId, version: 1, edits: { title: "x".repeat(81) } }),
+      ).rejects.toThrow();
+      await expect(
+        client.approveBrief({ buildId, version: 1, edits: { pitch: "x".repeat(5000) } }),
+      ).rejects.toThrow();
+      await expect(client.approveBrief({ buildId: "b".repeat(65), version: 1 })).rejects.toThrow();
+      await expect(
+        client.answerRound({
+          buildId,
+          round: 1,
+          answers: [{ questionId: "q", answer: { kind: "text", value: "x".repeat(501) } }],
+        }),
+      ).rejects.toThrow();
+
+      for (const path of [
+        "../secrets.txt",
+        "src/../../x",
+        "/etc/passwd",
+        "C:/Windows/x",
+        "C:\\x",
+      ]) {
+        await expect(client.readProjectFile({ ...ref, path })).rejects.toThrow();
+      }
+      expect(hosts[0]?.sent.length).toBe(sent);
+    });
   });
 
-  it("fails in-flight builds with engine-crashed and re-forks on next use", () => {
+  describe("the play bridge", () => {
+    it("sees every host message first and the host's exit; postToHost reaches the live host only", async () => {
+      const seen: unknown[] = [];
+      const exits: number[] = [];
+      const hosts: FakeHost[] = [];
+      const events: EngineEvent[] = [];
+      const client = createEngineClient({
+        fork: () => {
+          const h = new FakeHost();
+          hosts.push(h);
+          return h;
+        },
+        sendEvent: (e) => events.push(e),
+        play: {
+          handle: (raw) => {
+            seen.push(raw);
+            return (raw as { kind?: string }).kind === "play";
+          },
+          hostExited: () => exits.push(1),
+        },
+      });
+      client.postToHost({ kind: "playResult" });
+      expect(hosts).toHaveLength(0);
+      void client.getStatus().catch(() => {});
+      hosts[0]?.emit({ kind: "play", req: {} });
+      hosts[0]?.emit({ kind: "status", status: { providers: [] } });
+      expect(seen).toHaveLength(2);
+      client.postToHost({ kind: "playResult", id: 1 });
+      expect(hosts[0]?.sent.at(-1)).toEqual({ kind: "playResult", id: 1 });
+      hosts[0]?.exit(1);
+      expect(exits).toEqual([1]);
+    });
+  });
+
+  it("fails in-flight builds with engine-crashed and re-forks on next use", async () => {
     const { client, hosts, events } = setup();
-
+    const buildId = await start(client, hosts);
     hosts[0]?.emit({ kind: "event", event: started(buildId, 0) });
     hosts[0]?.exit(1);
     expect(events.at(-1)).toMatchObject({
@@ -169,7 +424,7 @@ describe("engine client", () => {
 
   it("shutdown sends shutdown and resolves when the host exits", async () => {
     const { client, hosts } = setup();
-
+    await start(client, hosts);
     const done = client.shutdown();
     expect(hosts[0]?.sent.at(-1)).toEqual({ kind: "shutdown" });
     hosts[0]?.exit(0);
@@ -213,38 +468,6 @@ describe("engine client", () => {
       if (!id) throw new Error(`no ${kind} command #${index}`);
       return id;
     };
-
-    it("puts the account in the start command when given, and not otherwise", () => {
-      const { client, hosts } = setup();
-
-
-      expect(hosts[0]?.sent).toEqual([
-
-
-      ]);
-    });
-
-    it("failBuild emits one build.failed with the reason and detail, and forks no host", () => {
-      const { client, hosts, events } = setup();
-      const res = client.failBuild("account", "Claude Work is turned off in Settings");
-      expect(res).toEqual({ buildId: "build-1" });
-      expect(hosts).toHaveLength(0);
-      expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({
-        type: "build.failed",
-        buildId: "build-1",
-        seq: 0,
-        reason: "account",
-        detail: "Claude Work is turned off in Settings",
-      });
-      expect(EngineEvent.safeParse(events[0]).success).toBe(true);
-    });
-
-    it("failBuild without detail omits it", () => {
-      const { client, events } = setup();
-      client.failBuild("account");
-      expect(events[0]).not.toHaveProperty("detail");
-    });
 
     it("correlates two status requests in flight by requestId", async () => {
       const { client, hosts } = setup();

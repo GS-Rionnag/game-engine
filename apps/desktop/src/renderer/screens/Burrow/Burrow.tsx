@@ -24,7 +24,15 @@
 
    Cost model (performance gate: 20 Dots + 3 flights at 60 fps): one WebGL draw call for every particle; the crowd's
    rAF loop and the swarm's write only `transform`s; events fold at most once a frame. */
-import type { BotType, DatasetWorld, EvidenceRef } from "@ce/contracts";
+import type {
+  BotType,
+  BriefEdits,
+  CrewControlRequest,
+  DatasetWorld,
+  EvidenceRef,
+  ProjectRef,
+  StudioAnswer,
+} from "@ce/contracts";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BotState } from "../../burrow/bots/bot-look";
@@ -38,6 +46,8 @@ import {
   type Vote,
 } from "../../burrow/critics/critics-model";
 import type { Rect, Vec } from "../../burrow/crowd/crowd-sim";
+import { useDotWander } from "../../burrow/crowd/useDotWander";
+import type { WanderDot } from "../../burrow/crowd/wander";
 import { CrowdStrip } from "../../burrow/director/CrowdStrip";
 import type { StripState } from "../../burrow/director/crowd-strip-model";
 import { DirectorChat, type DirectorChatRect } from "../../burrow/director/DirectorChat";
@@ -56,6 +66,7 @@ import {
   criticsView,
   crowdBots,
   crowdStrip,
+  currentRound,
   directorView,
   drawerOpened,
   pauseView,
@@ -63,8 +74,11 @@ import {
   phaseOrders,
   studioGame,
 } from "../../burrow/model/selectors";
+import type { LoadFileText, PeekFileWrite } from "../../burrow/peek/FileDiff";
 import { PeekPanel } from "../../burrow/peek/PeekPanel";
 import { Button } from "../../components/Button";
+import { BudgetCard, PausedHeader, WaiverCard } from "../../studio/NeedsYouCards";
+import { fuzzWaiver, gameFrameUrl } from "../../studio/studio-model";
 import { useMotionReduced } from "../../theme/use-motion-reduced";
 import type { BurrowEventSource } from "./burrow-pump";
 import {
@@ -73,8 +87,10 @@ import {
   type BubbleAsk,
   type BubbleSide,
   bubbleHeight,
+  bubbleRect,
   DOT_BOX,
   DOT_BOX_DY,
+  DOT_REACH,
   DRAWER_OPEN_W,
   DRAWER_SPINE_W,
   dotBoxAt,
@@ -84,9 +100,28 @@ import {
   resolveStage,
   type StageLayout,
   sideOf,
+  wanderField,
 } from "./layout";
-import { StudioBoard } from "./StudioBoard";
+import { type NeedsItem, StudioBoard } from "./StudioBoard";
 import { useBurrowEvents } from "./use-burrow-events";
+
+/** A live studio build's side of the screen (R5): the customer's decisions, Peek's reads and the board's game. */
+export interface BurrowStudio {
+  /** The game being built (the board's play dists and Peek's reads are of this game). */
+  ref: ProjectRef;
+  answerRound: (round: number, answers: StudioAnswer[]) => Promise<void>;
+  approveBrief: (version: number, edits?: BriefEdits) => Promise<void>;
+  /** Pause, resume ("continue" after a budget pause), raise a limit, waive a finding. */
+  crew: (op: CrewControlRequest["op"]) => Promise<void>;
+  /** A file at a version (Peek's line diffs, from `readProjectFile`). */
+  readFile: LoadFileText;
+  /** Stop the build (the budget card's "Stop build"). */
+  stop: () => void;
+  /** Leave this build for a new one (the unsupported card). */
+  newBuild: () => void;
+  /** The page of a play dist (default: its `ce-game:` page; stories hand in a stand-in). */
+  gameUrl?: (distKey: string) => string;
+}
 
 export interface BurrowProps {
   /**
@@ -108,6 +143,8 @@ export interface BurrowProps {
   budget?: { softCapUsd?: number; hardCapUsd?: number };
   /** World name for the header. */
   worldName?: string;
+  /** A live studio build: the board takes answers and approvals and shows the game; Peek shows file diffs. */
+  studio?: BurrowStudio;
   className?: string;
 }
 
@@ -419,6 +456,7 @@ export function Burrow({
   onPlay,
   budget,
   worldName,
+  studio,
   className = "",
 }: BurrowProps) {
   const reduced = useMotionReduced();
@@ -435,6 +473,10 @@ export function Burrow({
   const brief = useMemo(() => briefSheet(state), [state]);
   const play = useMemo(() => buildStatus(state, "play"), [state]);
   const test = useMemo(() => buildStatus(state, "test"), [state]);
+  const round = useMemo(() => currentRound(state), [state]);
+  /** Fuzz findings the customer waived here (the engine records waivers with no event). */
+  const [waived, setWaived] = useState<ReadonlySet<string>>(() => new Set());
+  const waiver = useMemo(() => fuzzWaiver(state, waived), [state, waived]);
   const game = studioGame(state);
   const messages = chatMessages(state);
   const working = bots.some((b) => b.state === "working");
@@ -698,12 +740,39 @@ export function Burrow({
     }
     return out;
   }, [roaming, layout, spotOf, restOf, tucked, dotIdOf, heldAt, positions]);
+  /*
+   * Idle, queued and napping Dots drift gently round their rest place (U7): `useDotWander` writes their points into
+   * `positions` itself, inside private cells clear of the board, the Director's corner, the chat, every working Dot and
+   * the bubbles as placed. Reduced motion: they stand at their rest place. The targets below skip them.
+   */
+  const wanderers = useMemo<WanderDot[]>(() => {
+    const out: WanderDot[] = [];
+    for (const b of roaming) {
+      if (b.state !== "idle" && b.state !== "sleeping" && b.state !== "queued") continue;
+      if (tucked.has(b.id)) continue;
+      const rest = restOf.get(b.id);
+      if (!rest) continue;
+      out.push({ id: dotIdOf(b.id), home: rest.at, mood: b.state === "sleeping" ? "nap" : "idle" });
+    }
+    return out;
+  }, [roaming, tucked, restOf, dotIdOf]);
+  const wandering = useMemo(() => new Set(wanderers.map((w) => w.id)), [wanderers]);
+  const [bubbleRects, setBubbleRects] = useState<Rect[]>([]);
+  const wanderUsed = useMemo(
+    () => (usedSpotsKey ? usedSpotsKey.split(",").map(Number) : []),
+    [usedSpotsKey],
+  );
+  const field = useMemo(
+    () => wanderField(layout, wanderUsed, bubbleRects),
+    [layout, wanderUsed, bubbleRects],
+  );
+  useDotWander({ dots: wanderers, field, reach: DOT_REACH, positions, reduced });
   // The stage reads `positions` every frame; under reduced motion it draws once more after a change.
   useLayoutEffect(() => {
     for (const id of [...positions.keys()]) if (!targets.has(id)) positions.delete(id);
-    for (const [id, p] of targets) positions.set(id, { x: p.x, y: p.y });
+    for (const [id, p] of targets) if (!wandering.has(id)) positions.set(id, { x: p.x, y: p.y });
     dotStage.current?.kick();
-  }, [targets, positions]);
+  }, [targets, positions, wandering]);
 
   const [highlight, setHighlight] = useState<StripState | null>(null);
   const highlighted = useCallback(
@@ -753,7 +822,10 @@ export function Burrow({
   const followEls = useRef(new Map<string, HTMLDivElement>()).current;
   const drawerW = world ? (stage.drawerShown ? DRAWER_OPEN_W : DRAWER_SPINE_W) : 0;
   useLayoutEffect(() => {
-    if (!bubbledKey) return;
+    if (!bubbledKey) {
+      setBubbleRects((was) => (was.length === 0 ? was : []));
+      return;
+    }
     const ids = bubbledKey.split("|");
     // The Director's corner as its parts (the Director, the pill or thread, the crowd strip), not one box round them.
     const obstacles: Rect[] = [
@@ -808,10 +880,15 @@ export function Burrow({
           ...(dotBoxes.has(did) ? { own: dotBoxes.get(did) } : {}),
         });
       }
+      // The bubbles as placed: wandering Dots keep clear of them (U7).
+      const rects: Rect[] = [];
       for (const [id, side] of placeBubbles(asks, [...obstacles, ...dotBoxes.values()], bounds)) {
         current.set(id, side);
         write(followEls.get(dotIdRef.current(id)), side ?? "none");
+        const ask = side ? asks.find((a) => a.id === id) : undefined;
+        if (side && ask) rects.push(bubbleRect(side, ask.at, ask.box, ask.h));
       }
+      setBubbleRects((was) => (JSON.stringify(was) === JSON.stringify(rects) ? was : rects));
     };
     run();
     const t = setInterval(run, BUBBLE_TICK_MS);
@@ -1037,6 +1114,60 @@ export function Burrow({
   const soft = budget?.softCapUsd ?? cost.capUsd ?? 5;
   const hard = Math.max(soft, budget?.hardCapUsd ?? soft * 2);
 
+  /* --- the studio's side: Peek's file, the board's game, the needs-you cards --- */
+  const peekFile = useMemo<PeekFileWrite | undefined>(() => {
+    if (!studio || !shownPeek) return undefined;
+    const w = state.studio.recentWrites.findLast((x) => x.botId === shownPeek.bot.id);
+    if (!w) return undefined;
+    if (w.deleted) return { path: w.path, hash: w.prevHash ?? "", deleted: true };
+    if (w.hash === undefined) return undefined;
+    return {
+      path: w.path,
+      hash: w.hash,
+      ...(w.prevHash !== undefined ? { prevHash: w.prevHash } : {}),
+      ...(w.created ? { created: true } : {}),
+    };
+  }, [studio, shownPeek, state.studio.recentWrites]);
+  const gameSrc =
+    studio && play.dist
+      ? (studio.gameUrl?.(play.dist.key) ?? gameFrameUrl(studio.ref, play.dist.key))
+      : undefined;
+  // The needs-you queue: the budget first (the crew is stopped), then a fuzz waiver.
+  const needs: NeedsItem[] = [];
+  if (studio && state.paused?.reason === "budget") {
+    needs.push({
+      id: "budget",
+      label: "Paused at your budget",
+      node: (
+        <BudgetCard
+          spentUsd={cost.spentUsd}
+          {...(budget?.hardCapUsd !== undefined ? { hardCapUsd: budget.hardCapUsd } : {})}
+          onContinue={() => studio.crew("resume")}
+          onRaise={async (cap) => {
+            await studio.crew({ raise: { hardCapUsd: cap } });
+            await studio.crew("resume");
+          }}
+          onStop={studio.stop}
+        />
+      ),
+    });
+  }
+  if (studio && waiver) {
+    needs.push({
+      id: "waiver",
+      label: "Random play won the game",
+      node: (
+        <WaiverCard
+          waiver={waiver}
+          onWaive={async (findingId, reason) => {
+            await studio.crew({ waive: { findingId, reason } });
+            setWaived((w) => new Set([...w, findingId]));
+          }}
+        />
+      ),
+    });
+  }
+
   const title =
     meta.title ??
     game?.title ??
@@ -1070,7 +1201,7 @@ export function Burrow({
     <div
       data-testid="burrow"
       data-phase={state.phase}
-      className={`grid h-full min-h-[720px] min-w-[1100px] grid-rows-[72px_minmax(0,1fr)_auto] bg-canvas text-text ${className}`}
+      className={`grid h-full min-h-[640px] min-w-[1100px] grid-rows-[72px_minmax(0,1fr)_auto] bg-canvas text-text ${className}`}
     >
       <style href="burrow-screen" precedence="default">
         {CSS}
@@ -1081,11 +1212,18 @@ export function Burrow({
         data-testid="burrow-header"
         className="relative z-30 flex min-w-0 items-center gap-5 overflow-hidden border-b border-line-soft px-[22px] py-[5px]"
       >
-        <div className="min-w-0 max-w-[15rem] shrink">
-          <p className="m-0 truncate text-ui-sm text-muted">{worldName ?? "Studio"}</p>
+        {/* The title gives way first (one line, the full title in its tooltip), so the phase rail's labels always
+            fit: at the 1100 px minimum the rail needs about 31 rem. */}
+        <div
+          className="min-w-0 max-w-[clamp(9rem,calc(100vw-59rem),15rem)] shrink"
+          data-truncate-ok=""
+        >
+          <p className="m-0 truncate text-ui-sm text-muted" title={worldName ?? "Studio"}>
+            {worldName ?? "Studio"}
+          </p>
           <h1
             className="m-0 truncate font-text text-heading font-normal leading-tight"
-            title={meta.pitch ?? brief.record?.brief.pitch}
+            title={title}
           >
             {title}
           </h1>
@@ -1101,6 +1239,15 @@ export function Burrow({
           >
             Play the game
           </Button>
+        ) : studio && state.paused ? (
+          // A live build's pause in one line: CrewControls stacks its banner under the meter, past the 72 px header.
+          // A budget pause is decided on the board (the budget card).
+          <PausedHeader
+            className="w-[22rem] shrink-0"
+            paused={state.paused}
+            spentUsd={cost.spentUsd}
+            onResume={onResume}
+          />
         ) : (
           <CrewControls
             className="w-[22rem] shrink-0"
@@ -1141,7 +1288,9 @@ export function Burrow({
             data-burrow-board=""
             data-testid="burrow-board"
             data-min-width={layout.boardMin}
-            className="absolute top-0 left-0 grid"
+            // Above the Dots' stage (z 5): a Dot's swarm or trail passing the board goes behind it, never over the
+            // live game or a card the customer is reading.
+            className="absolute top-0 left-0 z-[6] grid"
             style={{ width: layout.board.w, height: layout.board.h }}
             initial={false}
             animate={{ x: layout.board.x, y: layout.board.y }}
@@ -1155,6 +1304,18 @@ export function Burrow({
               test={test}
               {...(game?.title ? { title: game.title } : {})}
               {...((meta.pitch ?? game?.pitch) ? { pitch: meta.pitch ?? game?.pitch } : {})}
+              {...(studio
+                ? {
+                    round,
+                    onAnswer: studio.answerRound,
+                    onApprove: studio.approveBrief,
+                    onNewBuild: studio.newBuild,
+                    unsupported: state.failReason === "unsupported",
+                  }
+                : {})}
+              {...(gameSrc ? { gameSrc } : {})}
+              {...(game?.viewport ? { viewport: game.viewport } : {})}
+              needs={needs}
             />
           </motion.div>
         ) : null}
@@ -1267,6 +1428,7 @@ export function Burrow({
                 : {})}
               output={shownPeek.output}
               loreCards={peekCards}
+              {...(studio && peekFile ? { file: peekFile, loadText: studio.readFile } : {})}
               avatar={<PeekDot bot={shownPeek.bot} />}
               onStop={() => shownPeek.order && onStop(shownPeek.order.id)}
               onRedo={(note) => shownPeek.order && onRedo(shownPeek.order.id, note)}

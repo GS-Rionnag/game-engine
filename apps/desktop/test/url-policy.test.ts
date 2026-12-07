@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAllowedSignInUrl, originOf } from "../src/main/url-policy";
+import { frameNavigationAllowed, isAllowedSignInUrl, originOf } from "../src/main/url-policy";
 
 describe("originOf", () => {
   it.each([
@@ -48,5 +48,45 @@ describe("isAllowedSignInUrl", () => {
     "",
   ])("refuses %j", (url) => {
     expect(isAllowedSignInUrl(url)).toBe(false);
+  });
+});
+
+describe("frameNavigationAllowed (main's will-frame-navigate)", () => {
+  const app = "ce-app://main";
+  const policy = {
+    isAppUrl: (u: string) => u.startsWith(`${app}/`),
+    playerUrl: "ce-player://frame/index.html",
+    gameOrigin: "ce-game://game",
+    shellUrl: "ce-game://shell/index.html",
+  };
+
+  const sub = (url: string, parentUrl: string, isTop = true) =>
+    frameNavigationAllowed({ isMainFrame: false, url, parent: { url: parentUrl, isTop } }, policy);
+
+  it("lets the app frame a game page and the player page, and a pool shell frame a game page", () => {
+    expect(sub(game, `${app}/index.html`)).toBe(true);
+    expect(sub(policy.playerUrl, `${app}/index.html`)).toBe(true);
+    expect(sub(game, policy.shellUrl)).toBe(true);
+    expect(
+      frameNavigationAllowed({ isMainFrame: true, url: `${app}/index.html`, parent: null }, policy),
+    ).toBe(true);
+  });
+
+  it("refuses the shell as a subframe, a nested game frame, other sites and a main-frame escape", () => {
+    expect(sub(policy.shellUrl, `${app}/index.html`)).toBe(false);
+    expect(sub("ce-game://shell/other.html", `${app}/index.html`)).toBe(false);
+    // A game page inside a game page (the parent is not the window's main frame), or framed by a game page.
+    expect(sub(game, game, false)).toBe(false);
+    expect(sub(game, game, true)).toBe(false);
+    expect(sub(game, `${app}/index.html`, false)).toBe(false);
+    expect(sub("https://example.com/", `${app}/index.html`)).toBe(false);
+
+    expect(sub(policy.playerUrl, policy.shellUrl)).toBe(false);
+    expect(frameNavigationAllowed({ isMainFrame: true, url: game, parent: null }, policy)).toBe(
+      false,
+    );
+    expect(frameNavigationAllowed({ isMainFrame: false, url: game, parent: null }, policy)).toBe(
+      false,
+    );
   });
 });

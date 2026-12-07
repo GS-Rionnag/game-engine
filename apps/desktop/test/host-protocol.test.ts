@@ -5,7 +5,22 @@ const account = { accountId: "work", env: { FOO: "bar" } };
 const status = { installed: true, checkedAt: 1 };
 
 describe("HostCommand", () => {
-  const start = { kind: "start", buildId: "b1", prompt: "a game", worldId: "w" };
+  it("the legacy start and answers commands are gone (R5)", () => {
+    expect(
+      HostCommand.safeParse({ kind: "start", buildId: "b1", prompt: "a", worldId: "w" }).success,
+    ).toBe(false);
+    expect(HostCommand.safeParse({ kind: "answers", buildId: "b1", answers: [] }).success).toBe(
+      false,
+    );
+  });
+
+  const start = {
+    kind: "studioStart",
+    requestId: "r1",
+    buildId: "b1",
+    prompt: "a game",
+    worldId: "w",
+  };
 
   it("parses start without an account", () => {
     expect(HostCommand.safeParse(start).success).toBe(true);

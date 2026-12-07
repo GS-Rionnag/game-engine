@@ -40,7 +40,7 @@ export function NeedsYouStyles(): ReactElement {
 }
 
 /** "on" lets the amber pulse loop; "off" (reduced motion) leaves it static. Put it on `data-pulse` of `.ny-dot` or `.ny-halo`. */
-export function useNeedsYouPulse(): "on" | "off" {
+function useNeedsYouPulse(): "on" | "off" {
   return useMotionReduced() ? "off" : "on";
 }
 

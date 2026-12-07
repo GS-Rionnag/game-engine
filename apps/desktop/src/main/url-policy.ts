@@ -36,3 +36,36 @@ export function isAllowedSignInUrl(raw: string): boolean {
   const host = url.hostname;
   return SIGN_IN_HOSTS.has(host) || host.endsWith(".anthropic.com");
 }
+
+/** One `will-frame-navigate`, as the policy needs it: the target and, for a subframe, its parent. */
+export interface FrameNavigation {
+  isMainFrame: boolean;
+  url: string;
+  /** The navigating subframe's parent; `isTop` when that parent is the window's own main frame. */
+  parent: { url: string; isTop: boolean } | null;
+}
+
+export interface FramePolicy {
+  isAppUrl(url: string): boolean;
+  /** The player frame's one page. */
+  playerUrl: string;
+  /** `ce-game://game`: game pages (the board's play dists, the pool's test dists). */
+  gameOrigin: string;
+  /** The pool window's shell page, the only non-app page that may frame a game page. */
+  shellUrl: string;
+}
+
+/**
+ * Where a frame may go (main's `will-frame-navigate`). A main frame: only the app. A subframe: only directly inside
+ * the window's main frame, and only the player page (inside the app) or a game page (inside the app, or inside a pool
+ * window's shell). So the shell is never framed, and a game page never frames another (no nesting).
+ */
+export function frameNavigationAllowed(n: FrameNavigation, p: FramePolicy): boolean {
+  if (n.isMainFrame) return p.isAppUrl(n.url);
+  const parent = n.parent;
+  if (parent === null || !parent.isTop) return false;
+  if (n.url === p.playerUrl) return p.isAppUrl(parent.url);
+  if (n.url.startsWith(`${p.gameOrigin}/`))
+    return p.isAppUrl(parent.url) || parent.url === p.shellUrl;
+  return false;
+}

@@ -80,8 +80,7 @@ function fakeEngine(): WiringEngine {
     signIn: vi.fn<WiringEngine["signIn"]>(async () => undefined),
     signInCancel: vi.fn<WiringEngine["signInCancel"]>(),
     signOut: vi.fn<WiringEngine["signOut"]>(async () => ({ ok: true })),
-    startBuild: vi.fn<WiringEngine["startBuild"]>(() => ({ buildId: "b1" })),
-    failBuild: vi.fn<WiringEngine["failBuild"]>(() => ({ buildId: "b2" })),
+    startBuild: vi.fn<WiringEngine["startBuild"]>(async () => ({ buildId: "b1", gameId: "g1" })),
   };
 }
 
@@ -109,50 +108,57 @@ async function setup(over: Partial<AccountsWiringDeps> = {}, settings?: Partial<
 
 
 describe("startBuild", () => {
-  it("resolves the default account and forwards it with the payload", async () => {
+  it("resolves the default account and forwards it with the crew size and critic panel", async () => {
     const { wiring, engine } = await setup();
     const result = await wiring.startBuild(validBuild);
-    expect(result).toEqual({ buildId: "b1" });
+    expect(result).toEqual({ buildId: "b1", gameId: "g1" });
     expect(engine.startBuild).toHaveBeenCalledWith(validBuild, {
-      accountId: "work",
-      env: { ANTHROPIC_API_KEY: SENTINEL, CLAUDE_CONFIG_DIR: "/cfg/work" },
+      account: {
+        accountId: "work",
+        env: { ANTHROPIC_API_KEY: SENTINEL, CLAUDE_CONFIG_DIR: "/cfg/work" },
+      },
+      crew: "medium",
+      criticPanel: "quick",
     });
-    expect(engine.failBuild).not.toHaveBeenCalled();
   });
 
   it("resolves the account the payload names", async () => {
     const other: ClaudeAccount = { ...account, id: "other", displayName: "Other", env: [] };
     const { wiring, engine } = await setup(
       {},
-      { accounts: [account, other], defaultAccountId: "work" },
+      { accounts: [account, other], defaultAccountId: "work", crewSize: "small" },
     );
     await wiring.startBuild({ ...validBuild, accountId: "other" });
     expect(engine.startBuild).toHaveBeenCalledWith(
       { ...validBuild, accountId: "other" },
-      { accountId: "other", env: { CLAUDE_CONFIG_DIR: "/cfg/work" } },
+      {
+        account: { accountId: "other", env: { CLAUDE_CONFIG_DIR: "/cfg/work" } },
+        crew: "small",
+        criticPanel: "quick",
+      },
     );
   });
 
-  it("fails the build with reason account when the account is unavailable", async () => {
+  it("rejects with the plain reason when the account is unavailable; no build starts", async () => {
     const off: ClaudeAccount = { ...account, enabled: false };
     const { wiring, engine } = await setup({}, { accounts: [off], defaultAccountId: undefined });
-    const result = await wiring.startBuild({ ...validBuild, accountId: "work" });
-    expect(result).toEqual({ buildId: "b2" });
-    expect(engine.failBuild).toHaveBeenCalledWith("account", "Work is turned off in Settings");
+    await expect(wiring.startBuild({ ...validBuild, accountId: "work" })).rejects.toThrow(
+      "Work is turned off in Settings",
+    );
     expect(engine.startBuild).not.toHaveBeenCalled();
   });
 
-  it("fails the build when no default account exists", async () => {
+  it("rejects when no default account exists", async () => {
     const { wiring, engine } = await setup({}, { accounts: [] });
-    await wiring.startBuild(validBuild);
-    expect(engine.failBuild).toHaveBeenCalledWith("account", "No default account is set");
+    await expect(wiring.startBuild(validBuild)).rejects.toThrow("No default account is set");
+    expect(engine.startBuild).not.toHaveBeenCalled();
   });
 
   it("rejects an invalid payload without resolving an account", async () => {
     const { wiring, engine } = await setup();
 
+    await expect(wiring.startBuild({ prompt: "a", worldId: "../x" })).rejects.toThrow();
     expect(engine.startBuild).not.toHaveBeenCalled();
-    expect(engine.failBuild).not.toHaveBeenCalled();
   });
 });
 

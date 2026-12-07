@@ -1156,9 +1156,20 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     case "fuzz.result": {
       d.wb.fuzz = a.result;
       // A random win is a fuzz finding that blocks `finish` until fixed or waived (§2.4, WO12.B6).
+      const before = d.wb.findings;
       const findings = fuzzFindings(d.wb, a.result, a.replayed ?? []);
       if (findings !== d.wb.findings) d.wb.findings = findings;
       d.events.push({ type: "fuzz.result", result: a.result });
+      // The customer's waiver card needs the finding's real id (R5-fix): announce a fuzz finding when it is added and
+      // when it is dropped (fixed), like the critics' findings.
+      if (findings !== before) {
+        const was = new Map(before.map((f) => [f.id, f]));
+        for (const f of findings) {
+          const old = was.get(f.id);
+          if (!old || old.status !== f.status)
+            d.events.push({ type: "critic.finding", finding: f });
+        }
+      }
       return true;
     }
     case "tester.report":
@@ -1192,6 +1203,12 @@ function waiveFinding(d: Draft, a: Extract<BurrowAction, { t: "finding.waive" }>
   if (d.origin !== "host") throw new IllegalAction(a.t, "not-host: only the customer waives here");
   const f = d.wb.findings.find((x) => x.id === a.findingId);
   if (!f) throw new IllegalAction(a.t, `finding ${a.findingId} is unknown`);
+  if (f.status !== "verified") {
+    throw new IllegalAction(
+      a.t,
+      `finding ${f.id} is ${f.status}, not open: only an open finding is waived`,
+    );
+  }
   if (f.category === "lore") {
     throw new IllegalAction(a.t, `finding ${f.id} is about lore; lore can't be waived`);
   }

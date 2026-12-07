@@ -1,7 +1,7 @@
 /* The crowd status strip: a slim line under the Director pill, "waiting on you 1 · working 4 · queued 3 (quota) ·
    napping 5", needs-you first. Each count is a button that highlights those bots. The needs-you segment is the only
    amber in the strip (shared tokens from needs-you.ts). Prop-driven; the window title mirrors the needs-you count. */
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useMemo } from "react";
 import { useMotionReduced } from "../../theme/use-motion-reduced";
 import {
@@ -80,7 +80,6 @@ export function CrowdStrip({
   mirrorTitle = true,
   className = "",
 }: CrowdStripProps) {
-  const reduced = useMotionReduced();
   const segments = useMemo(() => buildStrip(members), [members]);
   const waiting = useMemo(() => (mirrorTitle ? needsYouCount(members) : 0), [members, mirrorTitle]);
   useNeedsYouTitle(waiting);
@@ -90,25 +89,21 @@ export function CrowdStrip({
     <nav aria-label="Crowd status" className={`font-ui ${className}`}>
       <NeedsYouStyles />
       <ul className="relative m-0 flex list-none flex-wrap items-center gap-y-1 p-0">
-        <AnimatePresence initial={false} mode="popLayout">
-          {segments.map((s) => (
-            <motion.li
-              key={s.state}
-              layout={reduced ? false : "position"}
-              initial={{ opacity: 0, y: reduced ? 0 : -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, transition: { duration: 0.15 } }}
-              transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
-              className="flex items-center [&:not(:first-child)]:before:mx-1 [&:not(:first-child)]:before:text-faint [&:not(:first-child)]:before:content-['·']"
-            >
-              <Segment
-                segment={s}
-                pressed={highlighted === s.state}
-                onClick={() => onHighlight?.(highlighted === s.state ? null : s.state)}
-              />
-            </motion.li>
-          ))}
-        </AnimatePresence>
+        {/* No layout or exit animation: segments come and go in place, so two labels never share one spot (a
+            popLayout leaver, or a position animation held by a busy or hidden window, drew "working" over "napping").
+            Segments appear at once (DESIGN.md 1.5: frequent changes are instant); the counts still tick in. */}
+        {segments.map((s) => (
+          <li
+            key={s.state}
+            className="flex items-center [&:not(:first-child)]:before:mx-1 [&:not(:first-child)]:before:text-faint [&:not(:first-child)]:before:content-['·']"
+          >
+            <Segment
+              segment={s}
+              pressed={highlighted === s.state}
+              onClick={() => onHighlight?.(highlighted === s.state ? null : s.state)}
+            />
+          </li>
+        ))}
       </ul>
     </nav>
   );

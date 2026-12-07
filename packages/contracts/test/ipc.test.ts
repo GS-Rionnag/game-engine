@@ -25,17 +25,14 @@ import {
   ReadProjectFileResponse,
   SendMessageRequest,
   Settings,
-  StartBuildRequest,
-  StartBuildResponse,
   StatusResponse,
   StudioStartBuildRequest,
   StudioStartBuildResponse,
-  SubmitAnswersRequest,
 } from "../src/ipc";
 import { UsageIpcChannels } from "../src/usage";
 
 describe("ipc", () => {
-  it("StartBuildRequest enforces 1..2000 chars", () => {
+  it("StudioStartBuildRequest enforces 1..2000 chars", () => {
 
     expect(
 
@@ -45,7 +42,6 @@ describe("ipc", () => {
     ).toBe(true);
   });
   it("parses responses and exposes channels", () => {
-    expect(StartBuildResponse.parse({ buildId: "b" })).toEqual({ buildId: "b" });
     expect(
       StatusResponse.parse({ providers: [{ id: "claude", status: { installed: true } }] }),
     ).toBeTruthy();
@@ -61,20 +57,8 @@ describe("ipc", () => {
 });
 
 describe("ipc additions", () => {
-  it("StartBuildRequest requires worldId", () => {
-    expect(StartBuildRequest.safeParse({ prompt: "a" }).success).toBe(false);
-    expect(StartBuildRequest.safeParse({ prompt: "a", worldId: "" }).success).toBe(false);
-
-  });
-  it("SubmitAnswersRequest and channel", () => {
-    expect(IpcChannels.submitAnswers).toBe("ce:submit-answers");
-    expect(
-      SubmitAnswersRequest.safeParse({ buildId: "b", answers: [{ questionId: "q", answer: "a" }] })
-        .success,
-    ).toBe(true);
-    expect(
-      SubmitAnswersRequest.safeParse({ buildId: "b", answers: [{ questionId: "q" }] }).success,
-    ).toBe(false);
+  it("the legacy answers channel is gone", () => {
+    expect(Object.keys(IpcChannels)).not.toContain("submitAnswers");
   });
 });
 
@@ -85,11 +69,11 @@ describe("accounts in ipc", () => {
     expect(s.defaultAccountId).toBeUndefined();
     expect(Settings.safeParse({ theme: "dark", defaultAccountId: "Bad" }).success).toBe(false);
   });
-  it("StartBuildRequest accountId is optional but validated", () => {
+  it("StudioStartBuildRequest accountId is optional but validated", () => {
 
-    expect(StartBuildRequest.safeParse(base).success).toBe(true);
-    expect(StartBuildRequest.safeParse({ ...base, accountId: "work" }).success).toBe(true);
-    expect(StartBuildRequest.safeParse({ ...base, accountId: "../x" }).success).toBe(false);
+    expect(StudioStartBuildRequest.safeParse(base).success).toBe(true);
+    expect(StudioStartBuildRequest.safeParse({ ...base, accountId: "work" }).success).toBe(true);
+    expect(StudioStartBuildRequest.safeParse({ ...base, accountId: "../x" }).success).toBe(false);
   });
   it("channel names are unique and the account ones exist", () => {
     const values = Object.values(IpcChannels);
@@ -230,7 +214,7 @@ describe("studio ipc (contract only)", () => {
     ] as const) {
       expect(IpcChannels[key]).toMatch(/^ce:/);
     }
-    // startBuild keeps its channel; the studio shapes are new schema names beside the legacy ones.
+    // startBuild keeps its channel; it takes the studio shapes.
     expect(IpcChannels.startBuild).toBe("ce:start-build");
   });
 
@@ -252,8 +236,6 @@ describe("studio ipc (contract only)", () => {
 
     });
     expect(StudioStartBuildResponse.safeParse({ buildId: "b1" }).success).toBe(false);
-    // The legacy response still parses a bare buildId.
-    expect(StartBuildResponse.safeParse({ buildId: "b1" }).success).toBe(true);
   });
 
   it("AnswerRoundRequest takes 1..ROUND_SIZE answers with distinct question ids", () => {

@@ -1,20 +1,27 @@
 import type {
   AccountStatus,
   AccountsListResponse,
+  AnswerRoundRequest,
+  ApproveBriefRequest,
+  ApproveBriefResponse,
   ClaudeAccount,
   ClaudeAccountInput,
+  CrewControlRequest,
   EngineEvent,
   GetDatasetResponse,
   GetPassageRequest,
   GetPassageResponse,
   PickDirResponse,
+  ReadProjectFileRequest,
+  ReadProjectFileResponse,
   RescanResponse,
+  SendMessageRequest,
   Settings,
   SignInMethod,
   SignInProgress,
-  StartBuildResponse,
   StatusResponse,
-  SubmitAnswersRequest,
+  StudioStartBuildRequest,
+  StudioStartBuildResponse,
   UsageRefreshRequest,
   UsageSnapshot,
 } from "@ce/contracts";
@@ -48,13 +55,29 @@ interface CeUsageApi {
   onChange(callback: (snapshot: UsageSnapshot) => void): () => void;
 }
 
+/**
+ * A running studio build's customer actions (R5). Each goes to the engine host, which journals it with origin "host".
+ * A refusal rejects with a fixed code (`refused`, `unknown-build`, `busy`, …), never with content.
+ */
+interface CeStudioApi {
+  answerRound(request: AnswerRoundRequest): Promise<void>;
+  /** "Approve", or "Approve with edits" (`edits`): answers the version that is now approved. */
+  approveBrief(request: ApproveBriefRequest): Promise<ApproveBriefResponse>;
+  /** Pause, resume (a budget pause's "continue"), raise a budget limit, or waive a finding. */
+  crewControl(request: CrewControlRequest): Promise<void>;
+  /** A file of a game at its live version, or at an earlier `hash` the journal recorded (Peek's diffs). */
+  readProjectFile(request: ReadProjectFileRequest): Promise<ReadProjectFileResponse>;
+  /** A chat message to the Director (`botId`: an "Ask" from a Dot's peek panel). */
+  sendMessage(request: SendMessageRequest): Promise<void>;
+}
+
 /** The whole surface the preload script exposes to the renderer as `window.ce`. */
 export interface CeApi {
   readonly version: string;
-  startBuild(prompt: string): Promise<StartBuildResponse>;
+  /** Starts a studio build on the picked account (the default without one). Rejects when it could not start. */
+  startBuild(request: StudioStartBuildRequest): Promise<StudioStartBuildResponse>;
   cancelBuild(buildId: string): Promise<void>;
-  /** Answers the Director's questions for a build that is awaiting them. */
-  submitAnswers(buildId: string, answers: SubmitAnswersRequest["answers"]): Promise<void>;
+  readonly studio: CeStudioApi;
   /** Subscribes to engine events; returns an unsubscribe function. */
   onEvent(callback: (event: EngineEvent) => void): () => void;
   getStatus(): Promise<StatusResponse>;

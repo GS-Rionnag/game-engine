@@ -1,21 +1,24 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AccountStatus,
-  BuildFailReason,
-  EngineEvent,
-  SignInMethod,
-  SignInProgress,
-  StartBuildResponse,
-  StatusResponse,
-} from "@ce/contracts";
-import type { HostCommand, UsageProbeResult } from "./host-protocol";
 import {
-  BuildTracker,
-  parseCancelRequest,
-  parseHostMessage,
-  parseStartRequest,
-  parseSubmitAnswersRequest,
-} from "./ipc-routing";
+  type AccountStatus,
+  AnswerRoundRequest,
+  ApproveBriefRequest,
+  type ApproveBriefResponse,
+  CrewControlRequest,
+  type CrewSize,
+  type CriticPanel,
+  type EngineEvent,
+  ReadProjectFileRequest,
+  type ReadProjectFileResponse,
+  SendMessageRequest,
+  type SignInMethod,
+  type SignInProgress,
+  type StatusResponse,
+  StudioStartBuildRequest,
+  type StudioStartBuildResponse,
+} from "@ce/contracts";
+import type { HostCommand, HostMessage, StudioRefusal, UsageProbeResult } from "./host-protocol";
+import { BuildTracker, parseCancelRequest, parseHostMessage } from "./ipc-routing";
 import { isAllowedSignInUrl } from "./url-policy";
 
 /** An account as main resolved it for one spawn (secrets included); never log or echo it. */
@@ -29,9 +32,44 @@ export interface HostHandle {
   onExit(cb: (code: number) => void): void;
 }
 
+/**
+ * A studio command the host refused or never answered: `code` is a fixed refusal (`busy`, `unsupported`, …), or
+ * `timeout` / `stopped` (the host went away). The message is the code, so nothing else crosses IPC.
+ */
+class StudioCommandError extends Error {
+  constructor(readonly code: StudioRefusal | "timeout" | "stopped") {
+    super(code);
+    this.name = "StudioCommandError";
+  }
+}
+
+/** The play transport's main end (Q1's `createPlayBridge`): sees every host message first. */
+interface EnginePlayHook {
+  /** True when `raw` was a play message (handled, valid or not). */
+  handle(raw: unknown): boolean;
+  /** The host exited: destroy its pool windows. */
+  hostExited(): void;
+}
+
+/** The customer's settings main adds to a studio start. */
+export interface StudioStartExtras {
+  account?: ResolvedAccount;
+  crew?: CrewSize;
+  criticPanel?: CriticPanel;
+}
+
+type StudioReply = Extract<HostMessage, { kind: "studioReply" }>;
+type ProjectFileReply = Extract<HostMessage, { kind: "projectFile" }>;
+
 export interface EngineClientOptions {
   fork: () => HostHandle;
   sendEvent: (event: EngineEvent) => void;
+  /** The play bridge (R5): it gets every host message before the engine protocol does. */
+  play?: EnginePlayHook;
+  /** How long a studio start may wait for its reply (dataset load + project open; default 120 000). */
+  studioStartTimeoutMs?: number;
+  /** How long any other studio command or a Peek read may wait (default 20 000). */
+  studioTimeoutMs?: number;
   newId?: () => string;
   statusTimeoutMs?: number;
   /** How long an account status check or sign-out may take before it gives up (default 20 000). */
@@ -79,7 +117,11 @@ export function createEngineClient(options: EngineClientOptions) {
   const accountTimeoutMs = options.accountTimeoutMs ?? 20_000;
   const killGraceMs = options.killGraceMs ?? 2_000;
   const usageTimeoutMs = options.usageTimeoutMs ?? 25_000;
+  const studioStartTimeoutMs = options.studioStartTimeoutMs ?? 120_000;
+  const studioTimeoutMs = options.studioTimeoutMs ?? 20_000;
   const tracker = new BuildTracker();
+  const pendingStudio = new Map<string, PendingAccountRequest<StudioReply>>();
+  const pendingFiles = new Map<string, PendingAccountRequest<ProjectFileReply>>();
   const pendingStatus: PendingStatus[] = [];
   const pendingAccountStatus = new Map<string, PendingAccountRequest<AccountStatus>>();
   const pendingSignOut = new Map<string, PendingAccountRequest<{ ok: boolean; error?: string }>>();
@@ -143,6 +185,16 @@ export function createEngineClient(options: EngineClientOptions) {
     for (const id of [...pendingUsage.keys()]) {
       takeAccountRequest(pendingUsage, id)?.resolve(probeFailed());
     }
+    for (const id of [...pendingStudio.keys()]) {
+      takeAccountRequest(pendingStudio, id)?.resolve({
+        kind: "studioReply",
+        requestId: id,
+        ok: false,
+      });
+    }
+    for (const id of [...pendingFiles.keys()]) {
+      takeAccountRequest(pendingFiles, id)?.resolve({ kind: "projectFile", requestId: id });
+    }
     for (const id of [...pendingSignIn.keys()]) {
       const entry = dropSignIn(id);
       if (!entry) continue;
@@ -161,6 +213,11 @@ export function createEngineClient(options: EngineClientOptions) {
   function onHostExit(h: HostHandle): void {
     if (host !== h) return;
     host = undefined;
+    try {
+      options.play?.hostExited();
+    } catch {
+      // The pool's teardown must not keep the builds from failing.
+    }
     for (const event of tracker.failInFlight("engine-crashed")) options.sendEvent(event);
     failPendingStatus(new Error("Engine host exited"));
     failPendingAccountRequests();
@@ -173,6 +230,8 @@ export function createEngineClient(options: EngineClientOptions) {
     host = h;
     h.onMessage((raw) => {
       if (host !== h) return;
+      // Play messages (Q1's transport) go to the bridge first; they never reach the engine protocol.
+      if (options.play?.handle(raw)) return;
       const message = parseHostMessage(raw);
       if (!message) {
         console.error("engine host sent an invalid message; dropped");
@@ -194,6 +253,10 @@ export function createEngineClient(options: EngineClientOptions) {
             ? { ok: message.ok }
             : { ok: message.ok, error: message.error },
         );
+      } else if (message.kind === "studioReply") {
+        takeAccountRequest(pendingStudio, message.requestId)?.resolve(message);
+      } else if (message.kind === "projectFile") {
+        takeAccountRequest(pendingFiles, message.requestId)?.resolve(message);
       } else if (message.kind === "usageResult") {
         takeAccountRequest(pendingUsage, message.requestId)?.resolve(message.result);
       } else if (message.kind === "signInProgress") {
@@ -210,39 +273,150 @@ export function createEngineClient(options: EngineClientOptions) {
     return h;
   }
 
+  /** Sends one studio command and waits for its reply; a host exit or a timeout answers `ok: false`. */
+  function studioRequest(
+    command: (requestId: string) => HostCommand,
+    timeoutMs = studioTimeoutMs,
+  ): Promise<StudioReply> {
+    return new Promise<StudioReply>((resolve) => {
+      const requestId = newId();
+      const timer = setTimeout(() => {
+        pendingStudio.delete(requestId);
+        resolve({ kind: "studioReply", requestId, ok: false });
+      }, timeoutMs);
+      pendingStudio.set(requestId, { resolve, timer });
+      try {
+        send(ensureHost(), command(requestId));
+      } catch {
+        takeAccountRequest(pendingStudio, requestId)?.resolve({
+          kind: "studioReply",
+          requestId,
+          ok: false,
+        });
+      }
+    });
+  }
+
+  /** A reply that is not ok becomes a `StudioCommandError` with its code (`stopped` when the host went away). */
+  function ensureOk(reply: StudioReply, timedOut: () => boolean): StudioReply {
+    if (reply.ok) return reply;
+    throw new StudioCommandError(reply.error ?? (timedOut() ? "timeout" : "stopped"));
+  }
+
+  /** A command for a build main started and the host has not ended; anything else is `unknown-build`. */
+  function tracked(buildId: string): void {
+    if (!host || !tracker.has(buildId)) throw new StudioCommandError("unknown-build");
+  }
+
+  async function command(buildId: string, make: (requestId: string) => HostCommand): Promise<void> {
+    tracked(buildId);
+    const startedAt = Date.now();
+    const reply = await studioRequest(make);
+    ensureOk(reply, () => Date.now() - startedAt >= studioTimeoutMs);
+  }
+
   return {
-    /** Puts `account` in the start command when given; without one this behaves as before. */
-    startBuild(payload: unknown, account?: ResolvedAccount): StartBuildResponse {
-      const { prompt, worldId } = parseStartRequest(payload);
-      const h = ensureHost();
+    /**
+     * A studio build (B16 `studioStart`): main issues the build id, so every event of it passes the tracker from the
+     * first one. Resolves with the build and its game, or rejects with a `StudioCommandError` (the host already sent
+     * the build's `build.failed` when it knew the id).
+     */
+    async startBuild(
+      payload: unknown,
+      extras: StudioStartExtras = {},
+    ): Promise<StudioStartBuildResponse> {
+      const req = StudioStartBuildRequest.parse(payload);
       const buildId = newId();
       tracker.begin(buildId);
-      send(
-        h,
-        account === undefined
-          ? { kind: "start", buildId, prompt, worldId }
-          : { kind: "start", buildId, prompt, worldId, account },
+      const startedAt = Date.now();
+      const reply = await studioRequest(
+        (requestId) => ({
+          kind: "studioStart",
+          requestId,
+          buildId,
+          worldId: req.worldId,
+          prompt: req.prompt,
+          ...(req.remixOf !== undefined ? { remixOf: req.remixOf } : {}),
+          ...(extras.account !== undefined ? { account: extras.account } : {}),
+          ...(extras.crew !== undefined ? { crew: extras.crew } : {}),
+          ...(extras.criticPanel !== undefined ? { criticPanel: extras.criticPanel } : {}),
+        }),
+        studioStartTimeoutMs,
       );
-      return { buildId };
+      ensureOk(reply, () => Date.now() - startedAt >= studioStartTimeoutMs);
+      if (reply.ref === undefined) throw new StudioCommandError("failed");
+      return { buildId, gameId: reply.ref.gameId };
     },
 
-    /**
-     * A build main refused before it reached the host (e.g. the account cannot run): tracks a new
-     * id and emits `build.failed` (seq 0) with the plain message main passes in.
-     */
-    failBuild(reason: BuildFailReason, detail?: string): StartBuildResponse {
-      const buildId = newId();
-      tracker.begin(buildId);
-      const event: EngineEvent = {
-        type: "build.failed",
+    /** One round's answers (host origin). Rejects with a `StudioCommandError` when refused. */
+    async answerRound(payload: unknown): Promise<void> {
+      const { buildId, round, answers } = AnswerRoundRequest.parse(payload);
+      return command(buildId, (requestId) => ({
+        kind: "answerRound",
+        requestId,
         buildId,
-        seq: 0,
-        at: new Date().toISOString(),
-        reason,
-        ...(detail === undefined ? {} : { detail }),
-      };
-      if (tracker.accept(event)) options.sendEvent(event);
-      return { buildId };
+        round,
+        answers,
+      }));
+    },
+
+    /** Approve, or approve with edits (the engine then approves the customer's new version, the next one). */
+    async approveBrief(payload: unknown): Promise<ApproveBriefResponse> {
+      const { buildId, version, edits } = ApproveBriefRequest.parse(payload);
+      await command(buildId, (requestId) => ({
+        kind: "approveBrief",
+        requestId,
+        buildId,
+        version,
+        ...(edits !== undefined ? { edits } : {}),
+      }));
+      return { version: edits === undefined ? version : version + 1 };
+    },
+
+    /** Pause, resume (a budget pause's "continue" too), raise a limit, or waive a finding. */
+    async crewControl(payload: unknown): Promise<void> {
+      const { buildId, op } = CrewControlRequest.parse(payload);
+      return command(buildId, (requestId) => ({ kind: "crew", requestId, buildId, op }));
+    },
+
+    /** A Peek read through the host (it owns the store, the authors and the versions). */
+    async readProjectFile(payload: unknown): Promise<ReadProjectFileResponse> {
+      const { worldId, gameId, path, hash } = ReadProjectFileRequest.parse(payload);
+      return new Promise<ProjectFileReply>((resolve) => {
+        const requestId = newId();
+        const timer = setTimeout(() => {
+          pendingFiles.delete(requestId);
+          resolve({ kind: "projectFile", requestId, error: "failed" });
+        }, studioTimeoutMs);
+        pendingFiles.set(requestId, { resolve, timer });
+        try {
+          send(ensureHost(), {
+            kind: "projectFile",
+            requestId,
+            ref: { worldId, gameId },
+            path,
+            ...(hash !== undefined ? { hash } : {}),
+          });
+        } catch {
+          takeAccountRequest(pendingFiles, requestId)?.resolve({ kind: "projectFile", requestId });
+        }
+      }).then((reply) => {
+        if (reply.file) return reply.file;
+        throw new StudioCommandError(reply.error ?? "stopped");
+      });
+    },
+
+    /** A customer chat message (the Director's, or an "Ask" to one bot); ignored for builds main did not start. */
+    sendMessage(payload: unknown): void {
+      const { buildId, text, botId } = SendMessageRequest.parse(payload);
+      if (host && tracker.has(buildId)) {
+        send(host, { kind: "message", buildId, text, ...(botId !== undefined ? { botId } : {}) });
+      }
+    },
+
+    /** A play result for the host (the bridge's `post`); dropped when no host runs. */
+    postToHost(message: unknown): void {
+      host?.postMessage(message);
     },
 
     /** Never rejects: a failure comes back as `error` on the status. */
@@ -348,12 +522,6 @@ export function createEngineClient(options: EngineClientOptions) {
     cancelBuild(payload: unknown): void {
       const buildId = parseCancelRequest(payload);
       if (host && tracker.has(buildId)) send(host, { kind: "cancel", buildId });
-    },
-
-    /** Throws on a malformed payload; silently ignores ids main did not issue or that finished. */
-    submitAnswers(payload: unknown): void {
-      const { buildId, answers } = parseSubmitAnswersRequest(payload);
-      if (host && tracker.has(buildId)) send(host, { kind: "answers", buildId, answers });
     },
 
     getStatus(): Promise<StatusResponse> {

@@ -20,14 +20,17 @@ import { createAccountsWiring } from "./accounts-wiring";
 import { createDatasetService } from "./dataset-service";
 import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
+import { GAME_ORIGIN, GAME_SCHEME, gameSchemeHandler, SHELL_URL } from "./game-scheme";
 import { hiddenWindowOptions, isHidden } from "./hidden-mode";
 import { hostEnv } from "./host-env";
 import { resolveKitPaths } from "./kit-paths";
 import { createPassageService } from "./passage-service";
+import { createPlayBridge } from "./play-bridge";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
+import { createRenderPool, electronPool } from "./render-pool";
 import { createSecretsStore, safeStorageCipher } from "./secrets";
 import { createSettingsStore } from "./settings-store";
-import { originOf } from "./url-policy";
+import { frameNavigationAllowed, originOf } from "./url-policy";
 import { registerUsageIpc, sendUsageChanged } from "./usage-ipc";
 import { createUsageService } from "./usage-service";
 import { windowBackground } from "./window-theme";
@@ -55,7 +58,8 @@ function buildAppCsp(): string {
     `script-src 'self'${devHttp}`,
     `style-src 'self' 'unsafe-inline'${devHttp}`,
     "img-src 'self' data:",
-    `frame-src ${PLAYER_ORIGIN}`,
+    // The player frame, and the board's live game (R5: the latest play dist on `ce-game:`).
+    `frame-src ${PLAYER_ORIGIN} ${GAME_ORIGIN}`,
     `connect-src 'self'${devHttp}${devWs}`,
     "base-uri 'none'",
     "form-action 'none'",
@@ -87,12 +91,11 @@ const testUserDataDir = app.isPackaged ? undefined : process.env.CE_USER_DATA_DI
 if (testUserDataDir) app.setPath("userData", testUserDataDir);
 const discoveryHome = (app.isPackaged ? undefined : process.env.CE_DISCOVERY_HOME) || os.homedir();
 
-/**
+/*
  * The game frame scheme (R/Q C22, name frozen): `ce-game://game/<worldId>/<gameId>/<distKey>/<file>`. Privileged here,
- * before `ready`; nothing serves it yet. Q1's `main/game-scheme.ts` (`gameSchemeHandler(gamesRoot)`) is the handler:
- * the render pool mounts it on its own partitions, and R5 mounts it on the main window's session (see `whenReady`).
+ * before `ready`. Q1's `gameSchemeHandler` serves it: the render pool mounts it on its own partitions, and the main
+ * window's session mounts it for the board's play dists (see `whenReady`).
  */
-const GAME_SCHEME = "ce-game";
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -157,6 +160,22 @@ const engineEnv = hostEnv(process.env, {
     : path.resolve(app.getAppPath(), "..", "..", "studio-kit"),
 });
 
+// The render pool (Q1): hidden game windows for the host's play sessions (proof, fuzz, testers, critics). It is never
+// shown or focused; it dies with the engine host (the bridge's `hostExited`) and on quit.
+const gamesRoot = kitPaths?.gamesDir ?? path.join(userDataDir, "games");
+const pool = createRenderPool({
+  electron: electronPool({ app, BrowserWindow, session }),
+  gamesRoot,
+  log: (line) => console.warn(`[pool] ${line}`),
+});
+/** The host's play messages run on the pool; results go back to whichever host is up (the engine client's). */
+let postPlayResult: (message: unknown) => void = () => {};
+const playBridge = createPlayBridge({
+  pool,
+  post: (m) => postPlayResult(m),
+  log: (line) => console.warn(`[play] ${line}`),
+});
+
 function forkEngineHost(): HostHandle {
   const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
     serviceName: "engine-host",
@@ -178,12 +197,15 @@ function forkEngineHost(): HostHandle {
 
 const engine = createEngineClient({
   fork: forkEngineHost,
+  play: playBridge,
   sendEvent: (event) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IpcChannels.engineEvent, event);
     }
   },
 });
+
+postPlayResult = (m) => engine.postToHost(m);
 
 const accounts = createAccountsWiring({
   settings,
@@ -264,9 +286,26 @@ function registerIpc(): void {
     IpcChannels.cancelBuild,
     guarded((payload: unknown) => engine.cancelBuild(payload)),
   );
+  // Studio (R5): every customer decision goes to the host, which journals it with origin "host".
   ipcMain.handle(
-    IpcChannels.submitAnswers,
-    guarded((payload: unknown) => engine.submitAnswers(payload)),
+    IpcChannels.answerRound,
+    guarded((payload: unknown) => engine.answerRound(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.approveBrief,
+    guarded((payload: unknown) => engine.approveBrief(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.crewControl,
+    guarded((payload: unknown) => engine.crewControl(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.readProjectFile,
+    guarded((payload: unknown) => engine.readProjectFile(payload)),
+  );
+  ipcMain.handle(
+    IpcChannels.sendMessage,
+    guarded((payload: unknown) => engine.sendMessage(payload)),
   );
   ipcMain.handle(
     IpcChannels.getDataset,
@@ -303,6 +342,8 @@ let shuttingDown = false;
 app.on("before-quit", (event) => {
   // Before the host goes away: a probe still running must not fork it again.
   usage.dispose();
+  // No pool window outlives the app (nor waits for the host's shutdown).
+  pool.destroyAll();
   if (shuttingDown || !engine.hasHost()) return;
   shuttingDown = true;
   event.preventDefault();
@@ -431,16 +472,19 @@ app.on("web-contents-created", (_event, contents) => {
   contents.on("will-navigate", (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
-  // Covers iframes too: a subframe may only load the player page, directly inside the app's
-  // own main frame.
+  // Covers iframes too: a subframe may only load the player page or a game page (`ce-game://game/…`), directly inside
+  // the app's own main frame; a pool window's shell (`ce-game://shell/`) may frame only a game page. The pool adds its
+  // own stricter rules on its windows (no navigation after the first load).
   contents.on("will-frame-navigate", (details) => {
     const parent = details.frame?.parent ?? null;
-    const allowed = details.isMainFrame
-      ? isAppUrl(details.url)
-      : details.url === PLAYER_FRAME_URL &&
-        parent !== null &&
-        parent === contents.mainFrame &&
-        isAppUrl(parent.url);
+    const allowed = frameNavigationAllowed(
+      {
+        isMainFrame: details.isMainFrame,
+        url: details.url,
+        parent: parent ? { url: parent.url, isTop: parent === contents.mainFrame } : null,
+      },
+      { isAppUrl, playerUrl: PLAYER_FRAME_URL, gameOrigin: GAME_ORIGIN, shellUrl: SHELL_URL },
+    );
     if (!allowed) details.preventDefault();
   });
   contents.on("will-redirect", (event, url) => {
@@ -474,6 +518,8 @@ async function createWindow(): Promise<void> {
       devTools: !app.isPackaged,
       // Hidden windows are occluded; keep timers and animations running for CDP/Playwright captures.
       backgroundThrottling: !hidden,
+      // The board's game makes no sound until the customer clicks inside it (R/Q G42).
+      autoplayPolicy: "document-user-activation-required",
     },
   });
   mainWindow = window;
@@ -521,12 +567,23 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
     if (studioCli) {
       // Dev CLI: no window, no IPC; the host runs the script and exits, and the app quits with its code.
       const h = forkEngineHost();
-      h.onExit((code) => app.exit(code));
+      postPlayResult = (m) => h.postMessage(m);
+      h.onMessage((raw) => playBridge.handle(raw));
+      h.onExit((code) => {
+        playBridge.hostExited();
+        app.exit(code);
+      });
       return;
     }
     registerAppProtocol();
     registerPlayerProtocol();
-    // R5 (C22): mount Q1's `gameSchemeHandler(gamesDir)` for `GAME_SCHEME` on the main window's session here.
+    // The board's live game (C22): play dists on the main window's session, framed only by the app.
+    if (kitPaths !== null) {
+      protocol.handle(
+        GAME_SCHEME,
+        gameSchemeHandler(kitPaths.gamesDir, { frameAncestors: appOrigin }),
+      );
+    }
     registerIpc();
     // Not awaited: the window must not wait on discovery (it can spawn the CLI a few times).
     void accounts.ensureFirstRun();

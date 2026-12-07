@@ -16,7 +16,8 @@
     "e2e": "playwright test",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "test-storybook": "vitest run --config .storybook/vitest.config.ts"
+    "test-storybook": "vitest run --config .storybook/vitest.config.ts",
+    "test-layout": "vitest run --config .storybook/vitest.config.ts src/renderer/studio src/renderer/screens/Burrow src/renderer/burrow/crowd"
   },
   "dependencies": {
     "@ce/contracts": "*",

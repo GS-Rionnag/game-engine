@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDatasetLoader,
   createHostController,
-  type HostBuild,
-  type HostRun,
+  type StudioHostDeps,
+  type StudioRunInput,
 } from "../src/main/engine-host-core";
 import { HostMessage, type UsageProbeResult } from "../src/main/host-protocol";
 import type { HostProvider, ResolvedAccount } from "../src/main/host-provider";
@@ -37,16 +37,42 @@ const failed = (buildId: string, seq: number): EngineEvent => ({
 
 
 
+/** A test build: what the fake run hands back (the controller awaits `done`). */
+interface HostBuild {
+  done: Promise<unknown>;
+}
+type HostRun = (o: StudioRunInput) => HostBuild;
+
+/** The studio deps over a simple fake run: every build is game "g" of its world. */
+function studioFrom(run: HostRun): StudioHostDeps {
+  return {
+    run: async (input) => {
+      const b = run(input);
+      return {
+        buildId: input.buildId,
+        ref: { worldId: input.worldId, gameId: "g" },
+        answerRound: () => true,
+        approveBrief: () => true,
+        control: () => true,
+        message: () => {},
+        readFile: () => Promise.reject(new Error("no file")),
+        done: b.done,
+      };
+    },
+    readFile: () => Promise.reject(new Error("no file")),
+  };
+}
+
 /** A build that never finishes by itself (it settles only when `settle` is called). */
 function hanging(): HostBuild & { settle: () => void } {
   let settle = () => {};
   const done = new Promise<void>((resolve) => {
     settle = resolve;
   });
-  return { submitAnswers: () => {}, done, settle };
+  return { done, settle };
 }
 
-const finished = (): HostBuild => ({ submitAnswers: () => {}, done: Promise.resolve() });
+const finished = (): HostBuild => ({ done: Promise.resolve() });
 
 const SENTINEL = "sk-SENTINEL-123";
 const CONFIG_DIR = "C:\\acct\\one";
@@ -85,10 +111,11 @@ function setup(
   } = {},
 ) {
   const posted: HostMessage[] = [];
+  const replies: HostMessage[] = [];
   const exits: number[] = [];
   const loaded: string[] = [];
   const host = createHostController({
-    run,
+    studio: studioFrom(run),
     loadDataset:
       extra.loadDataset ??
       (async (id) => {
@@ -99,16 +126,17 @@ function setup(
     readCodexUsage: extra.readCodexUsage ?? (async () => usageOk),
     post: (m) => {
       extra.onPost?.(m);
-      posted.push(m);
+      (m.kind === "studioReply" ? replies : posted).push(m);
     },
     exit: (code) => exits.push(code),
     shutdownGraceMs: 50,
   });
-  return { host, posted, exits, loaded };
+  return { host, posted, replies, exits, loaded };
 }
 
 const start = (buildId: string, extra: Record<string, unknown> = {}) => ({
-  kind: "start",
+  kind: "studioStart",
+  requestId: `r-${buildId}`,
   buildId,
   prompt: "hi",
 
@@ -220,20 +248,6 @@ describe("engine host controller", () => {
     expect(posted[0]).toMatchObject({ event: { type: "build.failed", reason: "cancelled" } });
   });
 
-  it("ignores legacy answers (R2: studio answers come as answerRound)", async () => {
-    const received: unknown[] = [];
-    const { host } = setup(() => ({
-      submitAnswers: (a) => received.push(a),
-      done: new Promise(() => {}),
-    }));
-    host.handle(start("b1"));
-    await tick();
-    const answers = [{ questionId: "tone", answer: "Spooky" }];
-    host.handle({ kind: "answers", buildId: "b1", answers });
-    host.handle({ kind: "answers", buildId: "other", answers });
-    expect(received).toEqual([]);
-  });
-
   it("accepts a chat message for an unknown or running build without events or errors", async () => {
     const { host, posted } = setup(() => hanging());
     const msg = (buildId: string) => ({ kind: "message", buildId, text: "hello" });
@@ -261,7 +275,7 @@ describe("engine host controller", () => {
   it("posts a synthetic build.failed when the run rejects without a terminal event", async () => {
     const { host, posted } = setup((o) => {
       o.onEvent(started(o.buildId, 0));
-      return { submitAnswers: () => {}, done: Promise.reject(new Error("boom")) };
+      return { done: Promise.reject(new Error("boom")) };
     });
     host.handle(start("b1"));
     await tick();
@@ -274,7 +288,7 @@ describe("engine host controller", () => {
   it("does not add a failure when the run already reported one", async () => {
     const { host, posted } = setup((o) => {
       o.onEvent(failed(o.buildId, 0));
-      return { submitAnswers: () => {}, done: Promise.reject(new Error("cancelled")) };
+      return { done: Promise.reject(new Error("cancelled")) };
     });
     host.handle(start("b1"));
     await tick();
@@ -296,7 +310,7 @@ describe("engine host controller", () => {
   it("reports not installed when detection throws", async () => {
     const posted: HostMessage[] = [];
     const host = createHostController({
-      run: () => hanging(),
+      studio: studioFrom(() => hanging()),
       loadDataset: async () => fakeDataset,
       providerFor: () =>
         fakeProvider({
@@ -315,9 +329,9 @@ describe("engine host controller", () => {
     ]);
   });
 
-  it("passes the start command's account to run", async () => {
+  it("passes the start command's account to the run, and answers the start once", async () => {
     let seen: Parameters<HostRun>[0] | undefined;
-    const { host } = setup((o) => {
+    const { host, replies } = setup((o) => {
       seen = o;
       return finished();
     });
@@ -328,6 +342,22 @@ describe("engine host controller", () => {
     host.handle(start("b2"));
     await tick();
     expect(seen?.account).toBeUndefined();
+    expect(replies).toEqual([
+      {
+        kind: "studioReply",
+        requestId: "r-b1",
+        ok: true,
+        buildId: "b1",
+
+      },
+      {
+        kind: "studioReply",
+        requestId: "r-b2",
+        ok: true,
+        buildId: "b2",
+
+      },
+    ]);
   });
 
   it("answers status from the plain provider (no account)", async () => {
@@ -825,7 +855,7 @@ describe("engine host controller", () => {
   it("ignores malformed commands, including unsafe world ids", () => {
     const { host, posted, loaded } = setup(() => hanging());
     expect(() =>
-      host.handle({ kind: "start", buildId: "", prompt: "", worldId: "" }),
+      host.handle({ kind: "studioStart", requestId: "r", buildId: "", prompt: "", worldId: "" }),
     ).not.toThrow();
     expect(() => host.handle(start("b1", { worldId: "../etc" }))).not.toThrow();
     expect(() => host.handle("garbage")).not.toThrow();
@@ -1028,14 +1058,16 @@ describe("engine host controller", () => {
       const baseLoader = createDatasetLoader(dir, (l) => logs.push(l));
       const dataLoads: string[] = [];
       const host = createHostController({
-        run,
+        studio: studioFrom(run),
         loadDataset: (id) => {
           dataLoads.push(id);
           return baseLoader(id);
         },
         providerFor: () => fakeProvider(),
         readCodexUsage: async () => usageOk,
-        post: (m) => posted.push(m),
+        post: (m) => {
+          if (m.kind !== "studioReply") posted.push(m);
+        },
         exit: () => {},
       });
       return { host, posted, dataLoads, logs };
