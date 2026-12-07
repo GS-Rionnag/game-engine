@@ -16,7 +16,7 @@ import type { LookupCard } from "../../src/burrow/director";
 import type { BotRunRequest, OrderRecord, Workbench } from "../../src/burrow/types";
 import { createBotExecutor, type ExecutorDeps } from "../../src/executor";
 import { loadStudioKit, type StudioKit } from "../../src/kit";
-import { createRunContexts, type McpTool } from "../../src/mcp/registry";
+import { createRunContexts, type McpTool, type RunContexts } from "../../src/mcp/registry";
 import { createMcpSessions, type McpSessions } from "../../src/mcp/sessions";
 import { FS_READ_TOOLS } from "../../src/mcp/tools/fs-read";
 import { FS_WRITE_TOOLS } from "../../src/mcp/tools/fs-write";
@@ -170,7 +170,8 @@ export async function harness(o: {
   order?: Partial<OrderRecord>;
   wb?: Partial<Workbench>;
   canned?: CannedOptions;
-  tools?: McpTool[];
+  /** The session's tools (a function gets the harness's run contexts, e.g. for `createPlayTools`). */
+  tools?: McpTool[] | ((contexts: RunContexts) => McpTool[]);
 }): Promise<Harness> {
   const project = memoryProject(o.seed ?? { "src/main.ts": "export const main = 1;\n" });
   const writes = [...ROLE_WRITE_ROOTS[o.role]].filter(
@@ -195,12 +196,15 @@ export async function harness(o: {
   const contexts = createRunContexts();
   const sessions = createMcpSessions({
     url: (sid) => `http://127.0.0.1:1/mcp/${sid}`,
-    tools: o.tools ?? [
-      ...FS_READ_TOOLS,
-      ...FS_WRITE_TOOLS,
-      ...createKitTools(contexts),
-      ...createWorldTools(contexts),
-    ],
+    tools:
+      typeof o.tools === "function"
+        ? o.tools(contexts)
+        : (o.tools ?? [
+            ...FS_READ_TOOLS,
+            ...FS_WRITE_TOOLS,
+            ...createKitTools(contexts),
+            ...createWorldTools(contexts),
+          ]),
   });
   const provider = new CannedCli(sessions, o.scripts, o.canned);
   const clock = new FakeClock();

@@ -5,7 +5,9 @@
  * **Routing (A1).**
  * - archivist: an order with dataset refs → the code path (lore cards from the lookup, no LLM); with none (a
  *   free-text query) → one Haiku run on the generic runner with the `world_*` tools.
- * - tester and critic: the generic runner until Q2 adds their own runners (`ROUTES`; the play tools are Q1's).
+ * - tester and critic: their own runners (Q2) when the host has a play server (`play`): the tester plays one session
+ *   (a second, independent one to confirm `unwinnable`), the critic runs the panel (`tester.ts`, `critics.ts`).
+ *   Without `play` they fall back to the generic runner (their `game_*` tools then answer `no-session`).
  * - designer, coder, artist, sound, scribe, builder, inspector → the generic runner (`llm-run.ts`).
  *
  * **Profile (A4).** Every role uses tools and the MCP server. `profile(type)` sees only the type, so the archivist
@@ -13,8 +15,9 @@
  * `{true, true}`: the conservative answer (the longer watchdog idle, MCP memory counted). Telling them apart needs
  * the order, which the frozen `profile?(type)` does not get.
  *
- * Composition (the studio host, R2): register `createKitTools(contexts)` and `createWorldTools(contexts)` with the
- * MCP sessions, and pass the same `contexts` here; the executor binds each run's kit view and world to its port.
+ * Composition (the studio host, R2/Q2): register `createKitTools(contexts)`, `createWorldTools(contexts)` and
+ * `createPlayTools(contexts)` with the MCP sessions, and pass the same `contexts` here; the executor binds each run's
+ * kit view, world and play session to its port.
  */
 import type { AgentProvider, MakerBotType } from "@ce/contracts";
 import type { BotExecutor, BotRunOutcome, BotRunRequest, Clock, Workbench } from "../burrow/types";
@@ -25,9 +28,12 @@ import type { PortBlobs } from "../project/fs-port";
 import { type Catalogue, entryOf, resolveRun } from "../stages/bots/catalogue";
 import type { PromptSource } from "../stages/bots/prompts";
 import { isCodeArchivist, runCodeArchivist } from "./archivist";
+import { runCritics } from "./critics";
 import { runLlmBot } from "./llm-run";
+import { type PlayService, runTester } from "./tester";
 
 export { createDirectorRunner } from "./director";
+export type { PlayService } from "./tester";
 
 export interface ExecutorDeps {
   provider: AgentProvider;
@@ -40,13 +46,19 @@ export interface ExecutorDeps {
   store: { wb(): Workbench; blobs: PortBlobs };
   dataset: WorldLookup & { worldSummary: string };
   clock: Clock;
+  /** The play server (Q2): testers and critics play through it. Absent → they run on the generic runner. */
+  play?: PlayService;
 }
 
-/** How a role's orders run. Q2 replaces the tester's and critic's routes with their own runners. */
-type Route = "code-archivist" | "llm";
+/** How a role's orders run. */
+type Route = "code-archivist" | "tester" | "critic" | "llm";
 
-const routeOf = (o: BotRunRequest["order"]): Route =>
-  o.botType === "archivist" && isCodeArchivist(o) ? "code-archivist" : "llm";
+const routeOf = (o: BotRunRequest["order"], play: boolean): Route =>
+  o.botType === "archivist" && isCodeArchivist(o)
+    ? "code-archivist"
+    : play && (o.botType === "tester" || o.botType === "critic")
+      ? o.botType
+      : "llm";
 
 const PROFILE = { usesTools: true, usesMcp: true } as const;
 
@@ -54,8 +66,11 @@ export function createBotExecutor(d: ExecutorDeps): BotExecutor {
   return {
     async run(req): Promise<BotRunOutcome> {
       const o = req.order;
-      if (routeOf(o) === "code-archivist") return runCodeArchivist(o, d.dataset);
+      const route = routeOf(o, d.play !== undefined);
+      if (route === "code-archivist") return runCodeArchivist(o, d.dataset);
       const run = resolveRun(entryOf(d.catalogue, o.botType));
+      if (route === "tester" && d.play) return runTester({ ...d, play: d.play }, req, run);
+      if (route === "critic" && d.play) return runCritics({ ...d, play: d.play }, req, run);
       return runLlmBot(d, req, run);
     },
     profile: (_type: MakerBotType) => PROFILE,

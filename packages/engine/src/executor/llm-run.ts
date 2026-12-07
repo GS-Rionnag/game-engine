@@ -39,6 +39,7 @@ import type { StudioKit } from "../kit";
 import { BOT_ALLOWED_BUILTINS, checkMcpInit } from "../mcp/init-check";
 import type { RunContexts, WorldLookup } from "../mcp/registry";
 import type { McpSessions } from "../mcp/sessions";
+import type { PlaySession } from "../play";
 import { renderBriefMd } from "../project/engine-files";
 import type { PortBlobs } from "../project/fs-port";
 import { openStorePort } from "../project/store-port";
@@ -174,12 +175,24 @@ async function stdinInput(
   };
 }
 
+/**
+ * What a tester's or critic's runner adds to a run (Q2): the play session the `game_*` tools drive, the critic's
+ * persona (its kit view adds the persona's core skills) and a tag that keeps the run ids of several runs of one order
+ * apart (a second tester, the panel's personas).
+ */
+export interface RunExtras {
+  play?: PlaySession;
+  persona?: string;
+  runTag?: string;
+}
+
 /** Runs one order on the generic runner. Rejects on provider errors (the loop classifies them). */
 export async function runLlmBot(
   d: LlmRunDeps,
   req: BotRunRequest,
   run: BotRun,
   variant?: string,
+  extras: RunExtras = {},
 ): Promise<BotRunOutcome> {
   const o = req.order;
   const role = StudioRole.parse(o.botType);
@@ -191,10 +204,17 @@ export async function runLlmBot(
 
   const wb = d.store.wb();
   const engine = approvedBrief(wb)?.brief.engine.value ?? wb.game?.engine;
-  const kit = d.kit.forRole(role, engine !== undefined ? { engine } : {});
+  const kit = d.kit.forRole(role, {
+    ...(engine !== undefined ? { engine } : {}),
+    ...(extras.persona !== undefined ? { persona: extras.persona } : {}),
+  });
   const systemPrompt = systemPromptOf(d.prompts.get(o.botType, variant), kit.core());
   const port = openStorePort({ wb: d.store.wb, orderId: o.id, blobs: d.store.blobs });
-  const unbind = d.contexts.bind(port, { kit, world: d.dataset });
+  const unbind = d.contexts.bind(port, {
+    kit,
+    world: d.dataset,
+    ...(extras.play !== undefined ? { play: extras.play } : {}),
+  });
   let costUsd = 0;
   let n = 0;
 
@@ -202,7 +222,7 @@ export async function runLlmBot(
   async function attempt(i: StdinInput, budgetUsd: number): Promise<Attempt> {
     n++;
     const session = d.sessions.open({
-      runId: `${o.id}.${o.attempt}.${n}`,
+      runId: `${o.id}.${o.attempt}.${extras.runTag !== undefined ? `${extras.runTag}.` : ""}${n}`,
       role,
       port,
       orderId: o.id,

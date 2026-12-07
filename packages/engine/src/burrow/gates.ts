@@ -13,7 +13,17 @@
  * reducer) that blocks `finish` until fixed or waived; a re-check of the last passed route (`wb.passedProof`, kept
  * after a failed re-check) comes before any new tester order. Without keys a finish never passes.
  */
-import type { FindingRecord, FuzzResult, ProofResult, RouteId, Sha256 } from "@ce/contracts";
+import type {
+  CriticPanel,
+  CritiqueItem,
+  FindingCategory,
+  FindingRecord,
+  FuzzResult,
+  MakerBotType,
+  ProofResult,
+  RouteId,
+  Sha256,
+} from "@ce/contracts";
 import { approvedBrief } from "./brief-gate";
 import type { StudioKeys } from "./ledger";
 import type { GateId, Workbench } from "./types";
@@ -50,6 +60,22 @@ function openBlockers(wb: Workbench): FindingRecord[] {
   return wb.findings.filter(
     (f) =>
       f.status === "verified" &&
+      f.severity === "blocker" &&
+      (f.category === "lore" || !waived.has(f.id)),
+  );
+}
+
+/**
+ * Critic blockers the engine could not verify for an infrastructure failure (status `candidate`, unverified-infra,
+ * Q2): they are not the game's fault, so they keep their severity, hold the critic gate and are re-checked (never
+ * silently passed, never a fuzz finding). Waivable like a verified one, except lore.
+ */
+function unverifiedBlockers(wb: Workbench): FindingRecord[] {
+  const waived = waivedIds(wb);
+  return wb.findings.filter(
+    (f) =>
+      f.persona !== FUZZ_PERSONA &&
+      f.status === "candidate" &&
       f.severity === "blocker" &&
       (f.category === "lore" || !waived.has(f.id)),
   );
@@ -120,24 +146,44 @@ export function openFuzzFindings(wb: Workbench): FindingRecord[] {
   );
 }
 
+/** The fuzz seeds a fuzz-win finding names (its `repro` lines "fuzz seed <s> to frame <f>"). @public */
+export function fuzzFindingSeeds(f: FindingRecord): number[] {
+  const out: number[] = [];
+  for (const line of f.repro ?? []) {
+    const m = /^fuzz seed (\d{1,10}) to frame \d+$/.exec(line);
+    if (m) out.push(Number(m[1]));
+  }
+  return out;
+}
+
 /**
  * The findings after a `fuzz.result` (pure; the reducer stores them). A fuzz whose random play won adds one
- * `FindingRecord` (persona `fuzz`, category `bug`, a verified blocker) unless one is already open or waived — one
- * finding per win check, not per seed. A later fuzz on a new dist with no win drops the open ones as fixed. A
- * waiver stays a waiver. Returns `wb.findings` itself when nothing changes.
+ * `FindingRecord` (persona `fuzz`, category `bug`, a verified blocker, its winning seeds in `repro`) unless one is
+ * already open or waived — one finding per win check, not per seed.
+ *
+ * **Clearing (Q2).** A fuzz run's inputs follow from its seed, so a fuzz that re-ran a finding's own seeds
+ * (`replayed`) and none of them won any more drops it as fixed. A fuzz that merely happened not to win (other seeds)
+ * never clears one. A waiver stays a waiver. Returns `wb.findings` itself when nothing changes.
  */
-export function fuzzFindings(wb: Workbench, fuzz: FuzzResult): FindingRecord[] {
-  const live = wb.findings.filter((f) => f.persona === FUZZ_PERSONA && f.status === "verified");
-  if (fuzz.wins.length === 0) {
-    if (live.length === 0) return wb.findings;
-    const reason = `fixed: the fuzz of dist ${short(fuzz.key)} found no random win`;
-    return wb.findings.map((f) =>
-      f.persona === FUZZ_PERSONA && f.status === "verified"
-        ? { ...f, status: "dropped", droppedReason: reason }
-        : f,
-    );
-  }
-  if (live.length > 0) return wb.findings;
+export function fuzzFindings(
+  wb: Workbench,
+  fuzz: FuzzResult,
+  replayed: readonly number[] = [],
+): FindingRecord[] {
+  const ran = new Set(replayed);
+  const winning = new Set(fuzz.wins.map((w) => w.seed));
+  const reason = `fixed: its seeds no longer win on dist ${short(fuzz.key)}`;
+  let changed = false;
+  const findings = wb.findings.map((f) => {
+    if (f.persona !== FUZZ_PERSONA || f.status !== "verified") return f;
+    const seeds = fuzzFindingSeeds(f);
+    const fixed = seeds.length > 0 && seeds.every((x) => ran.has(x) && !winning.has(x));
+    if (!fixed) return f;
+    changed = true;
+    return { ...f, status: "dropped" as const, droppedReason: reason };
+  });
+  const live = findings.filter((f) => f.persona === FUZZ_PERSONA && f.status === "verified");
+  if (fuzz.wins.length === 0 || live.length > 0) return changed ? findings : wb.findings;
   const next = wb.findings.reduce((m, f) => Math.max(m, Number(f.id.slice(2)) || 0), 0) + 1;
   const shown = fuzz.wins.slice(0, 3);
   const first = shown[0] as { seed: number; frame: number };
@@ -158,7 +204,135 @@ export function fuzzFindings(wb: Workbench, fuzz: FuzzResult): FindingRecord[] {
       "Make the win check require the goal the brief names, not a state random input reaches.",
     quip: "A monkey on the keyboard just beat your game.",
   };
-  return [...wb.findings, finding];
+  return [...findings, finding];
+}
+
+// ── Critic panel results and tester progress (Q2) ───────────────────────────────────────────────
+
+/** Who fixes a critic finding of each category (C30); accessibility and other go to the module's Coder. */
+export const FINDING_ROUTES: Readonly<Record<FindingCategory, MakerBotType>> = {
+  feel: "coder",
+  controls: "coder",
+  difficulty: "coder",
+  bug: "coder",
+  performance: "coder",
+  accessibility: "coder",
+  other: "coder",
+  visuals: "artist",
+  sound: "sound",
+  readability: "scribe",
+  lore: "scribe",
+};
+
+const SEVERITY_ORDER: Record<string, number> = { blocker: 3, major: 2, minor: 1, nit: 0 };
+const sameClaim = (a: FindingRecord, b: FindingRecord): boolean =>
+  a.persona === b.persona &&
+  a.category === b.category &&
+  oneLine(a.claim, 300).toLowerCase() === oneLine(b.claim, 300).toLowerCase();
+
+/** What a `critics.result` does to the workbench (pure; the reducer applies it). @public */
+export interface CriticsMerge {
+  findings: FindingRecord[];
+  /** The records this result added (ids assigned). */
+  added: FindingRecord[];
+  passed: boolean;
+  /** The verified findings, most severe first (≤ 5), with who fixes each. */
+  critique: CritiqueItem[];
+}
+
+/**
+ * A panel result merged into `wb.findings` (Q2, C30):
+ * - Every earlier open finding (verified, unconfirmed or candidate) of a persona that played this time is superseded:
+ *   `dropped` with "re-checked on dist <k>" (a blocker the re-check no longer finds is thereby fixed; one it finds
+ *   again comes back as a new record). Waived findings stay as they are, and a new finding with the same persona,
+ *   category and claim as a waived one is not added again (the customer's waiver holds).
+ * - New findings get fresh ids (`f-<n>` past every id in the store). Fuzz findings are never touched.
+ * - `passed`: no verified or unverified-infra (`candidate`) critic blocker is open afterwards (lore can't be waived).
+ */
+export function mergeCriticResult(
+  wb: Workbench,
+  r: { key: Sha256; findings: readonly FindingRecord[]; personas?: readonly string[] },
+): CriticsMerge {
+  const waived = waivedIds(wb);
+  const played = new Set([...(r.personas ?? []), ...r.findings.map((f) => f.persona)]);
+  const reason = `re-checked on dist ${short(r.key)}`;
+  const kept = wb.findings.map((f) =>
+    f.persona !== FUZZ_PERSONA &&
+    played.has(f.persona) &&
+    f.status !== "dropped" &&
+    !waived.has(f.id)
+      ? { ...f, status: "dropped" as const, droppedReason: reason }
+      : f,
+  );
+  let next = wb.findings.reduce((m, f) => Math.max(m, Number(f.id.slice(2)) || 0), 0);
+  const waivedRecs = wb.findings.filter((f) => waived.has(f.id));
+  const added: FindingRecord[] = [];
+  for (const f of r.findings) {
+    if (f.persona === FUZZ_PERSONA) continue;
+    if (waivedRecs.some((w) => sameClaim(w, f))) continue;
+    next = Math.min(next + 1, 999_999);
+    added.push({ ...f, id: `f-${next}` });
+  }
+  const findings = [...kept, ...added];
+  const passed = !findings.some(
+    (f) =>
+      f.persona !== FUZZ_PERSONA &&
+      (f.status === "verified" || f.status === "candidate") &&
+      f.severity === "blocker" &&
+      (f.category === "lore" || !waived.has(f.id)),
+  );
+  const critique = added
+    .filter((f) => f.status === "verified")
+    .sort((a, b) => (SEVERITY_ORDER[b.severity] ?? 0) - (SEVERITY_ORDER[a.severity] ?? 0))
+    .slice(0, 5)
+    .map((f) => ({
+      findingId: f.id,
+      priority: SEVERITY_ORDER[f.severity] ?? 0,
+      severity: f.severity,
+      summary: oneLine(f.claim, 200),
+      route: FINDING_ROUTES[f.category],
+      personas: [f.persona],
+    }));
+  return { findings, added, passed, critique };
+}
+
+/** The panel a `critics.result` records, as gate detail. @public */
+export interface CriticsDetail {
+  panel: CriticPanel;
+  personas: string[];
+  findings: number;
+  verified: number;
+}
+
+/**
+ * A tester proof's outcome as `<verdict>:<first failed condition>` (Q2, N §8 B10): the stall counter counts a tester
+ * proof as progress only when this changes, so a tester repeating one failure never resets it.
+ */
+export function testerOutcome(p: ProofResult): string {
+  const why = p.passed
+    ? "passed"
+    : !p.route
+      ? "no-route"
+      : !p.eligible
+        ? "not-eligible"
+        : p.guards.wonAtFrame0
+          ? "won-at-frame-0"
+          : p.guards.inputEvents < 1
+            ? "no-input"
+            : p.guards.foreignActions > 0
+              ? "foreign-actions"
+              : !p.guards.engineSeed
+                ? "seed"
+                : !p.replay
+                  ? "no-replay"
+                  : !p.replay.won
+                    ? "replay-lost"
+                    : p.replay.checkpointsMatched < p.replay.checkpointsTotal
+                      ? "nondeterministic"
+                      : p.control?.won !== false
+                        ? "control-won"
+                        : "failed";
+  return `${p.verdict}:${why}`;
 }
 
 /** The last passed proof that has a route: what a re-check replays (kept even when a later re-check failed). */
@@ -254,6 +428,11 @@ function criticStudioMisses(wb: Workbench, keys: GateKeys): string[] {
       f.category === "lore" && waived.has(f.id)
         ? `verified blocker ${f.id} is about lore, and lore findings can't be waived: fix it (${oneLine(f.claim, 120)})`
         : `verified blocker ${f.id} (${f.category}) is neither fixed nor waived: ${oneLine(f.claim, 120)}`,
+    );
+  }
+  for (const f of unverifiedBlockers(wb)) {
+    out.push(
+      `blocker ${f.id} (${f.category}) could not be verified (the engine's play windows failed); it is re-checked: ${oneLine(f.claim, 120)}`,
     );
   }
   return out;
@@ -372,8 +551,20 @@ export function studioMissingChecks(wb: Workbench, keys: GateKeys): StudioCheck[
   if (!panel) {
     return [{ check: "critics", via: "order", reason: "the critic panel has not played the game" }];
   }
-  if (atKey(panel.key, dist)) return [];
-  const open = openBlockers(wb).filter((f) => f.persona !== FUZZ_PERSONA);
+  const unverified = unverifiedBlockers(wb);
+  if (atKey(panel.key, dist)) {
+    return unverified.length === 0
+      ? []
+      : [
+          {
+            check: "critics",
+            via: "order",
+            reason: `re-check ${list(unverified.map((f) => f.id))}: the engine could not verify them`,
+            personas: [...new Set(unverified.map((f) => f.persona))].sort(),
+          },
+        ];
+  }
+  const open = [...openBlockers(wb).filter((f) => f.persona !== FUZZ_PERSONA), ...unverified];
   if (open.length > 0) {
     return [
       {

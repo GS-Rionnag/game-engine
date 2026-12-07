@@ -96,6 +96,11 @@ export interface PlaySession {
   reset(): Promise<string>;
   look(r?: ShotRegion): Promise<LookOut>;
   investigate(i: InvIn): Promise<string>;
+  /**
+   * The inputs of the current timeline (since the last reset or rewind) as the game recorded them, up to the current
+   * frame (Q2: evidence replays a prefix of it). Not a tool: the engine reads it.
+   */
+  timeline(): Promise<Route>;
   close(): void;
 }
 
@@ -484,6 +489,8 @@ export async function openPlaySession(
           start,
         );
       }),
+
+    timeline: () => serial(() => call({ op: "route" }, Route)),
 
     close() {
       if (closed) return;

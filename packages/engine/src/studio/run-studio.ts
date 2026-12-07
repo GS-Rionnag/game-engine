@@ -3,8 +3,9 @@
  *
  * **Composition.** One opener per game (its one `BlobStore`), the journal writer, the result memo, the MCP host (one
  * loopback server; fs, build, kit and world tools) and its sessions, the executor and the Director runner (R1), the
- * build checks bound to the worker (`build-checks.ts`), the engine files (`engine-files.ts`) and the engine with a
- * `StudioHost` (keys, round cards, `derive`, `beforeFinish`).
+ * build checks bound to the worker (`build-checks.ts`) plus, with a play server (`play`), the play checks
+ * (`play-checks.ts`: proof, re-check, fuzz) and the `game_*` tools, the engine files (`engine-files.ts`) and the
+ * engine with a `StudioHost` (keys, round cards, `derive`, `beforeFinish`).
  *
  * **New, remix, resume.**
  * - New: a fresh game folder (`createGame`, its id from the prompt), then `build.start`.
@@ -71,7 +72,10 @@ import { buildTools, workerBuildToolDeps } from "../mcp/tools/build-tools";
 import { FS_READ_TOOLS } from "../mcp/tools/fs-read";
 import { FS_WRITE_TOOLS } from "../mcp/tools/fs-write";
 import { createKitTools } from "../mcp/tools/kit-tools";
+import { createPlayTools } from "../mcp/tools/play-tools";
 import { createWorldTools } from "../mcp/tools/world-tools";
+import type { PlayPort } from "../play";
+import { createPlaySessionLog } from "../play/log";
 import { openBlobStore } from "../project/blob-store";
 import { projectDirs, writeHead } from "../project/layout";
 import {
@@ -89,6 +93,7 @@ import { loadCatalogue, promptPins } from "../stages/bots/catalogue";
 import { createPromptSource, PROMPT_TEXTS } from "../stages/bots/prompts";
 import { createStudioBuildChecks, type StudioBuildChecks } from "./build-checks";
 import { deriveEngineFiles } from "./engine-files";
+import { createPlayChecks } from "./play-checks";
 import { RecordedVersions, readProjectFile } from "./project-files";
 import { createProjectQueue, type ProjectQueue } from "./queue";
 
@@ -125,7 +130,12 @@ export interface RunStudioOptions {
   kit(): Promise<KitSource>;
   manifest: KitManifest;
   studioKit: StudioKit;
-  // play?: PlayPort — Q1/Q2: absent → the play checks stay off (Q2 spreads them into the build checks).
+  /**
+   * The play server (Q1's render pool behind the host's parentPort; Q2): testers and critics play through it and the
+   * proof, re-check and fuzz run on it. Absent → the play checks stay off (tester and critic orders run without a
+   * game, and a studio build can't finish).
+   */
+  play?: PlayPort;
   /** Dists the host has open in play windows: GC never removes them. */
   pinnedDists?(): Iterable<Sha256>;
   cards(): CardContext;
@@ -344,6 +354,7 @@ export async function runStudio(o: RunStudioOptions): Promise<StudioRun> {
         ...buildTools(workerBuildToolDeps(o.worker)),
         ...createKitTools(contexts),
         ...createWorldTools(contexts),
+        ...createPlayTools(contexts),
       ],
     });
   } catch (e) {
@@ -352,6 +363,8 @@ export async function runStudio(o: RunStudioOptions): Promise<StudioRun> {
   }
   const host = mcp;
   const pids = o.pids ?? { record: async () => {}, remove: async () => {} };
+  /** Tester routes by order (the tester runner writes, the proof reads; Q2). */
+  const playLog = createPlaySessionLog();
   const executor = createBotExecutor({
     provider: o.provider,
     catalogue,
@@ -369,6 +382,7 @@ export async function runStudio(o: RunStudioOptions): Promise<StudioRun> {
     },
     dataset: { ...o.dataset.lookup, worldSummary: o.dataset.worldSummary },
     clock,
+    ...(o.play ? { play: { port: o.play, ref, store: opened.blobs, log: playLog } } : {}),
   });
   const director = createDirectorRunner({
     provider: o.provider,
@@ -385,7 +399,7 @@ export async function runStudio(o: RunStudioOptions): Promise<StudioRun> {
 
   // ── Checks, engine files, the engine ──
   const project = { opened, wb: wbOf };
-  const checks: StudioBuildChecks = createStudioBuildChecks({
+  const buildChecks: StudioBuildChecks = createStudioBuildChecks({
     project,
     worker: o.worker,
     manifest: o.manifest,
@@ -393,6 +407,20 @@ export async function runStudio(o: RunStudioOptions): Promise<StudioRun> {
     queue,
     ...(log ? { log } : {}),
   });
+  // Q2: the proof, re-check and fuzz on the play server; `testerProof` lets a studio build finish (B6/B7a).
+  const checks: StudioBuildChecks = o.play
+    ? {
+        ...buildChecks,
+        ...createPlayChecks({
+          port: o.play,
+          ref,
+          wb: wbOf,
+          blobs: opened.blobs,
+          sessions: playLog,
+          ...(log ? { log } : {}),
+        }),
+      }
+    : buildChecks;
   const filesDeps = {
     ref,
     blobs: opened.blobs,

@@ -147,9 +147,16 @@ describe("evaluateFinish: critics, canon and the Inspector (ported from the myst
     ]);
   });
 
-  it("only verified blockers block: unverified findings and lesser severities don't", () => {
+  it("a candidate blocker (unverified-infra, Q2) blocks and is re-checked: the engine's failure is not a pass", () => {
+    const wb = panelOn({ findings: [blocker({ status: "candidate" })] });
+    expect(evaluateFinish(wb, KEYS)).toMatchObject({
+      ok: false,
+      missing: [{ gate: "critics", reason: expect.stringContaining("could not be verified") }],
+    });
+  });
+
+  it("only verified (or unverified-infra) blockers block: unconfirmed findings and lesser severities don't", () => {
     for (const f of [
-      blocker({ status: "candidate" }),
       blocker({ status: "unconfirmed" }),
       blocker({ severity: "major" }),
       blocker({ severity: "minor" }),
@@ -262,11 +269,25 @@ describe("fuzz wins become a fuzz finding (reducer + gates)", () => {
     expect(evaluateFinish(waived, KEYS)).toEqual({ ok: true });
   });
 
-  it("one finding per win check: a second winning fuzz adds none; a fuzz without a win drops it as fixed", () => {
+  it("one finding per win check: a second winning fuzz adds none; only a re-run of its own seeds without a win drops it", () => {
     const one = reduce(green({ fuzz: undefined }), { t: "fuzz.result", result: win }).wb;
     const two = reduce(one, { t: "fuzz.result", result: { ...win, key: k("6") } }).wb;
     expect(two.findings).toHaveLength(1);
-    const fixed = reduce(two, { t: "fuzz.result", result: fuzzOf() }).wb;
+    // Other seeds that happened not to win clear nothing.
+    const lucky = reduce(two, { t: "fuzz.result", result: fuzzOf() }).wb;
+    expect(lucky.findings[0]?.status).toBe("verified");
+    // Its seeds re-ran, one still wins: still open.
+    const still = reduce(lucky, {
+      t: "fuzz.result",
+      result: fuzzOf({ wins: [{ seed: 9, frame: 44 }] }),
+      replayed: [7, 9],
+    }).wb;
+    expect(still.findings).toHaveLength(1);
+    expect(still.findings[0]?.status).toBe("verified");
+    // Only some of its seeds re-ran: still open.
+    const part = reduce(still, { t: "fuzz.result", result: fuzzOf(), replayed: [7] }).wb;
+    expect(part.findings[0]?.status).toBe("verified");
+    const fixed = reduce(part, { t: "fuzz.result", result: fuzzOf(), replayed: [7, 9] }).wb;
     expect(fixed.findings[0]).toMatchObject({ status: "dropped", droppedReason: /fixed/ });
     expect(openFuzzFindings(fixed)).toEqual([]);
     expect(evaluateFinish(fixed, KEYS)).toEqual({ ok: true });

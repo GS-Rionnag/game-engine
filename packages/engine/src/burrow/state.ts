@@ -33,7 +33,8 @@
  * - **Records.** `design.set`, `game.write`, `build.result`, `strings.result`, `proof.result`, `fuzz.result` and
  *   `tester.report` store their record and emit its event (`tester.report` has none: `proof.result` carries the run).
  *   A passed proof with a route is also kept as `passedProof` (a re-check replays it, WO12.B6); a fuzz's random wins
- *   become one fuzz `FindingRecord` (`fuzzFindings`), dropped as fixed by a later fuzz without a win.
+ *   become one fuzz `FindingRecord` (`fuzzFindings`), dropped as fixed only when a later fuzz re-ran its seeds
+ *   (`replayed`) and none won (Q2).
  *   `gate.result` / `canon.result` store `key`.
  * - **Budgets (WO12.B9b).** `budget.raise` is refused unless the record's origin is "host", then goes through
  *   `applyRaise` into `wb.limits` (a refused raise throws). A `crew.resume` that ends a budget pause (host origin
@@ -46,7 +47,12 @@
  * - **Roles without write roots** (director, archivist, inspector, tester, critic) complete with a report or a noop.
  * - **Stall progress (WO12.B10).** `appliedWrites` (the stall counter's progress mark) counts a file commit, a
  *   customer's round answers and brief approval, and a completed report of a role without write roots (not a noop):
- *   the rounds, the brief and the proof would otherwise look like three stalled Director turns.
+ *   the rounds, the brief and the proof would otherwise look like three stalled Director turns. A tester's report is
+ *   the exception (Q2): its `proof.result` counts instead, and only when the outcome (`<verdict>:<failure>`,
+ *   `testerOutcome`) differs from the last tester proof's, so a tester repeating one failure never resets the counter.
+ * - **Critic results (Q2).** `critics.result` (engine only) merges the panel's findings (`mergeCriticResult`: the
+ *   personas' earlier open findings superseded, new ids, waivers kept), sets `gates.critics` at the dist key, and
+ *   emits each new `critic.finding` plus a `critique.summary` of the verified ones with who fixes each.
  *
  * Question rounds and the brief (WO12.B2, Phase N §2.2–§2.3; the checks live in the pure `brief-gate.ts`):
  * - **Rounds.** `questions.ask` appends the round as built (the engine builds cards from its `CardContext`; replay
@@ -106,7 +112,13 @@ import {
   MAX_STALE_PATHS,
   MAX_WRITES,
 } from "./files";
-import { FUZZ_PERSONA, fuzzFindings } from "./gates";
+import {
+  type CriticsDetail,
+  FUZZ_PERSONA,
+  fuzzFindings,
+  mergeCriticResult,
+  testerOutcome,
+} from "./gates";
 import { checkCompletion, dupGuard, transition, workKey } from "./order-machine";
 import {
   acquire as acquireGlobs,
@@ -627,7 +639,12 @@ function complete(d: Draft, a: Extract<BurrowAction, { t: "order.complete" }>): 
   d.wb.version = r.version;
   // Progress for the stall counter: a file change, or the report of a role that makes none (a tester's verdict, an
   // Inspector's ruling); a noop is neither (WO12.B10).
-  const reported = !makesFiles(paid) && a.report !== undefined && a.noop === undefined;
+  // A tester's report is not progress by itself: its proof is, when the outcome changed (`proof.result`, Q2).
+  const reported =
+    !makesFiles(paid) &&
+    paid.botType !== "tester" &&
+    a.report !== undefined &&
+    a.noop === undefined;
   if (r.changes.length > 0 || reported) d.wb.appliedWrites += 1;
   end(d, paid, "completed", undefined, {
     reads: [...reads],
@@ -1096,16 +1113,50 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
       });
       return true;
     }
-    case "proof.result":
+    case "proof.result": {
       d.wb.proof = a.result;
-      // The last passed route survives a failed re-check: the next re-check replays it (WO12.B6).
+      // The last passed route survives a failed re-check: the next re-check replays it (WO12.B6, Q2's
+      // `lastPassedRoute`).
       if (a.result.passed && a.result.route) d.wb.passedProof = a.result;
+      // A tester's proof is progress only when its outcome changed (Q2, N §8 B10 note).
+      if (a.result.testerOrder !== undefined) {
+        const outcome = testerOutcome(a.result);
+        if (outcome !== d.wb.testerOutcome) d.wb.appliedWrites += 1;
+        d.wb.testerOutcome = outcome;
+      }
       d.events.push({ type: "proof.result", result: a.result });
       return true;
+    }
+    case "critics.result": {
+      if (d.origin === "host") throw new IllegalAction(a.t, "the engine records critic results");
+      const m = mergeCriticResult(d.wb, a);
+      d.wb.findings = m.findings;
+      const detail: CriticsDetail = {
+        panel: a.panel,
+        personas: [...new Set([...(a.personas ?? []), ...a.findings.map((f) => f.persona)])],
+        findings: m.added.length,
+        verified: m.added.filter((f) => f.status === "verified").length,
+      };
+      d.wb.gates = {
+        ...d.wb.gates,
+        critics: {
+          gate: "critics",
+          atVersion: d.wb.version,
+          passed: m.passed,
+          detail,
+          key: a.key,
+        },
+      };
+      for (const f of m.added) d.events.push({ type: "critic.finding", finding: f });
+      if (m.critique.length > 0) {
+        d.events.push({ type: "critique.summary", critique: { items: m.critique } });
+      }
+      return true;
+    }
     case "fuzz.result": {
       d.wb.fuzz = a.result;
       // A random win is a fuzz finding that blocks `finish` until fixed or waived (§2.4, WO12.B6).
-      const findings = fuzzFindings(d.wb, a.result);
+      const findings = fuzzFindings(d.wb, a.result, a.replayed ?? []);
       if (findings !== d.wb.findings) d.wb.findings = findings;
       d.events.push({ type: "fuzz.result", result: a.result });
       return true;

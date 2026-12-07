@@ -4,7 +4,8 @@
  * checks (`BuildChecks`) are injected, it journals nothing and never mutates its input. Engine-origin orders go to a
  * live bot of the type, or one the engine hires (`bot.spawn`); none while an order of that type is live.
  * - `afterOrder(wb, orderId, changed)` (the order's commit is already reduced into `wb`): a completed Inspector
- *   order → `gate.result` inspector at the inspector key (a noop is never a pass); when `changed` touches a project
+ *   order → `gate.result` inspector at the inspector key (a noop is never a pass); a completed critic order whose
+ *   report is the panel outcome (`CriticsOutcome`, Q2) → `critics.result`; when `changed` touches a project
  *   input (`src/ assets/ sounds/ game.json`) and the test build isn't at the project key → `buildCheck("test")` →
  *   `build.result`, and its error diagnostics bounce to each file's last writer (`bounceDiagnostics`); a clean new
  *   build then re-checks the last passed route at once (`replayProof` → `proof.result { recheckOf }`). Every
@@ -21,7 +22,9 @@ import {
   type BotId,
   type BuildMode,
   type BuildResult,
+  CriticPanel,
   type Diagnostic,
+  FindingRecord,
   type FuzzResult,
   foldKey,
   globCovers,
@@ -31,13 +34,21 @@ import {
   type ProjectPath,
   type ProofResult,
   type RouteId,
-  type Sha256,
+  Sha256,
   type StringsReport,
   type TextEntry,
 } from "@ce/contracts";
+import { z } from "zod";
 import type { CanonV2Issue, CanonV2Report } from "../checks/canon-v2";
 import { MAX_BOUNCES_PER_WORK } from "./constants";
-import { type GateKeys, type GateMiss, type StudioCheck, studioMissingChecks } from "./gates";
+import {
+  fuzzFindingSeeds,
+  type GateKeys,
+  type GateMiss,
+  openFuzzFindings,
+  type StudioCheck,
+  studioMissingChecks,
+} from "./gates";
 import { isTerminal, workKey } from "./order-machine";
 import { reduce } from "./state";
 import type { BotRecord, BurrowAction, Clock, OrderRecord, TesterReport, Workbench } from "./types";
@@ -143,8 +154,11 @@ export interface BuildChecks {
   keys(wb: Workbench): Promise<GateKeys>;
   /** Replays a passed route on the current test dist (replay + control, same seed); the result carries `recheckOf`. */
   replayProof?(route: ProvenRoute, recheckOf: RouteId): Promise<ProofResult>;
-  /** Random play on the current test dist. */
-  fuzz?(): Promise<FuzzResult>;
+  /**
+   * Random play on the current test dist; `replay` = the seeds of open fuzz-win findings, run again first (a run's
+   * inputs follow from its seed) so a fix can be shown on them.
+   */
+  fuzz?(replay?: readonly number[]): Promise<FuzzResult>;
   /** The entries of a proof replay's captured text, by its hash (absent when the store lost them). */
   capturedText?(hash: Sha256): Promise<readonly TextEntry[] | undefined>;
   /**
@@ -153,6 +167,33 @@ export interface BuildChecks {
    * unproven result (no route, not eligible, not passed) at the dist key.
    */
   testerProof?(order: OrderRecord, report: TesterReport | undefined): Promise<ProofResult>;
+}
+
+/**
+ * A critic order's report when the panel ran (Q2, C30): engine-made by the critic runner (never the model's own text),
+ * journaled after the order completes as `critics.result`. A report of another shape records nothing.
+ */
+export const CriticsOutcome = z.strictObject({
+  panel: CriticPanel,
+  key: Sha256,
+  personas: z.array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)).max(7),
+  findings: z.array(FindingRecord).max(64),
+});
+export type CriticsOutcome = z.infer<typeof CriticsOutcome>;
+
+/** The `critics.result` of a completed critic order, or nothing when its report is not a panel outcome. */
+function criticsResultOf(o: OrderRecord): BurrowAction[] {
+  const r = CriticsOutcome.safeParse(o.report);
+  if (!r.success) return [];
+  return [
+    {
+      t: "critics.result",
+      key: r.data.key,
+      panel: r.data.panel,
+      findings: r.data.findings,
+      personas: r.data.personas,
+    },
+  ];
 }
 
 /** The route of a passed proof, as a re-check replays it. @public */
@@ -455,6 +496,7 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     if (o.botType === "tester" && o.state === "completed") {
       out.push(...(await testerProofOf(wb, o, keys)));
     }
+    if (o.botType === "critic" && o.state === "completed") out.push(...criticsResultOf(o));
     const stale = keys.project === undefined || wb.build?.test?.key !== keys.project;
     if (stale && changed.some(isProjectInput)) {
       const built = await runBuild(reduceAll(wb, out), now);
@@ -502,8 +544,15 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
         const result = await build.replayProof(route, c.recheckOf);
         return [{ t: "proof.result", result: { ...result, recheckOf: c.recheckOf } }];
       }
-      case "fuzz":
-        return build.fuzz ? [{ t: "fuzz.result", result: await build.fuzz() }] : [];
+      case "fuzz": {
+        if (!build.fuzz) return [];
+        // The seeds of open fuzz-win findings run again: only they can show the win is fixed (Q2).
+        const replayed = [...new Set(openFuzzFindings(wb).flatMap(fuzzFindingSeeds))].sort(
+          (a, b) => a - b,
+        );
+        const result = await build.fuzz(replayed);
+        return [{ t: "fuzz.result", result, ...(replayed.length > 0 ? { replayed } : {}) }];
+      }
       case "strings": {
         const capturedHash = wb.proof?.capturedText?.hash;
         if (capturedHash === undefined) return [];
@@ -557,22 +606,26 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     }
     if (c.check !== "critics") return [];
     if (Object.values(wb.orders).some((x) => x.botType === "critic" && LIVE_STATES(x))) return [];
+    // One order runs the whole panel (Q2: the critic runner plays its personas, verifies, votes).
     const { bots, spawn } = botsOf(wb, "critic");
+    const bot = bots[0] as BotRecord;
     const personas = c.personas?.length
       ? ` Re-check the findings of: ${c.personas.join(", ")}.`
       : "";
     const task = `Play the game and file your findings (${c.reason}).${personas}`;
-    const out: BurrowAction[] = spawn ? [{ t: "bot.spawn", bot: spawn }] : [];
-    const taken = new Set<string>();
-    for (const bot of bots) {
-      const id = freshId(wb, `critique-${tag}-${bot.id}`, taken);
-      taken.add(id);
-      out.push({
+    return [
+      ...(spawn ? [{ t: "bot.spawn", bot: spawn } as const] : []),
+      {
         t: "order.create",
-        order: studioEngineOrder(wb, id, { id: bot.id, type: "critic" }, task, now),
-      });
-    }
-    return out;
+        order: studioEngineOrder(
+          wb,
+          freshId(wb, `critique-${tag}-${bot.id}`),
+          { id: bot.id, type: "critic" },
+          task,
+          now,
+        ),
+      },
+    ];
   }
 
   /** `studioMissingChecks` at fresh keys after every run, until nothing new runs. */

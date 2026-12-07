@@ -308,6 +308,7 @@ describe("BurrowAction", () => {
     "files.engine": true,
     "budget.raise": true,
     "finding.waive": true,
+    "critics.result": true,
   } as const satisfies Record<BurrowAction["t"], true>;
 
   /** Compile-time exhaustiveness: adding a member without a case fails at `never`. */
@@ -350,6 +351,7 @@ describe("BurrowAction", () => {
       case "files.engine":
       case "budget.raise":
       case "finding.waive":
+      case "critics.result":
         return a.t;
       default: {
         const unreachable: never = a;
@@ -359,7 +361,7 @@ describe("BurrowAction", () => {
   }
 
   it("covers every action the split doc and Phase N §2.2 list", () => {
-    expect(Object.keys(TAGS)).toHaveLength(37);
+    expect(Object.keys(TAGS)).toHaveLength(38);
     expect(describeAction({ t: "crew.resume" })).toBe("crew.resume");
     expect(describeAction({ t: "order.admit", orderId: "o-1" })).toBe("order.admit");
     expect(

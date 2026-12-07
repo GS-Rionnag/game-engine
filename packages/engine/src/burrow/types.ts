@@ -308,6 +308,11 @@ export interface Workbench {
   fuzz?: FuzzResult;
   /** Tester order → its report. */
   testerReports?: Record<OrderId, TesterReport>;
+  /**
+   * The outcome of the latest tester proof (`<verdict>:<first failed condition>`, Q2): a tester's proof counts as
+   * progress for the stall counter only when this changes (N §8 B10 note).
+   */
+  testerOutcome?: string;
   /** Work key (the module id, else the sorted folded writes) → failures and bounces (decision 5). */
   failuresByWork?: Record<string, number>;
   /** A remix: the parent project `project.import` copied (absent for a new game). */
@@ -418,8 +423,21 @@ export type BurrowAction =
   | { t: "build.result"; result: BuildResult }
   | { t: "strings.result"; report: StringsReport; capturedHash?: Sha256 }
   | { t: "proof.result"; result: ProofResult }
-  | { t: "fuzz.result"; result: FuzzResult }
+  /** `replayed`: the seeds of open fuzz-win findings this fuzz re-ran (only they can clear those findings, Q2). */
+  | { t: "fuzz.result"; result: FuzzResult; replayed?: number[] }
   | { t: "tester.report"; orderId: OrderId; report: TesterReport }
+  /**
+   * The critic panel's outcome on dist `key` (Q2, C30): its findings with the engine's verification (ids are
+   * re-assigned by the reducer), and the personas that played. Earlier open findings of those personas are superseded
+   * (a re-check that no longer finds a blocker drops it as fixed). Sets `wb.findings` and `gates.critics`.
+   */
+  | {
+      t: "critics.result";
+      key: Sha256;
+      panel: CriticPanel;
+      findings: FindingRecord[];
+      personas?: string[];
+    }
   /**
    * Remix: the first action after `build.start`. The parent's blobs are copied (never hard-linked) before it is
    * journaled; never the parent's journal. `provenance`: the parent's records for its downloaded files (A4), each
