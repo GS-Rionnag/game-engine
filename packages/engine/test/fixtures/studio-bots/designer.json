@@ -22,11 +22,6 @@
         "export": "won",
         "summary": "The bearer reaches the lantern before the fog catches up."
       },
-      "loseCheck": {
-        "module": "src/game/rules.ts",
-        "export": "lost",
-        "summary": "The fog passes the bearer."
-      },
       "physics": "none",
       "modules": [
         {

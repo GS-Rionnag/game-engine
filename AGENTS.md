@@ -61,7 +61,8 @@ for every CLI pin bump; no script yet), react-doctor (pinned, without its remote
 
 ## Commands
 
-- `npm run dev` — Electron app via Forge (set `CE_DEV_DEBUG=1` to expose DevTools port 9222; never in packaged builds).
+- `npm run dev` — Electron app via Forge (set `CE_DEV_DEBUG=1` to expose DevTools port 9222, or `CE_DEV_DEBUG_PORT`; never in packaged builds).
+- `npm run demo` — the scripted studio in dev (fake CLI + its demo bots, Canvas kit built first, synthetic world, a signed-in temp account; all state in a temp folder removed on exit): round → brief → starter on the board.
 - `npm run check` — typecheck, Biome, Vitest, Knip, dependency-cruiser. Must pass before claiming done.
 - `npm run storybook` / `npm run build-storybook` — Storybook dev server (port 6006) / static build to `apps/desktop/storybook-static`.
 - `npm run test-storybook` — story interaction tests in headless Chromium (not part of `check` yet).

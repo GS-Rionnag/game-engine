@@ -172,86 +172,108 @@ test("first run lists a signed-in Claude config folder from the home as the defa
  * the Canvas starter; its first clean gate build is followed by a play build, which the board shows live in the
  * sandboxed game frame on `ce-game:`.
  */
-test("a studio build reaches an approved brief and shows the seeded starter live on the board", async () => {
-  test.setTimeout(300_000);
-  const { page } = await launch(
-    {
-      ...happy,
-      FAKE_CLAUDE_STUDIO: "1",
-      // R2's integration bots (the engine test that reaches a clean Canvas build and its play build), not the demo set.
+const BOT_SETS: { name: string; env: () => Record<string, string> }[] = [
+  {
+    // R2's integration bots (the engine test that reaches a clean Canvas build and its play build), the Director's
+    // runs crashing so the engine's fallback playbook asks and proposes.
+    name: "R2 integration bots",
+    env: () => ({
       FAKE_CLAUDE_BOT_DIR: path.resolve(desktopDir, "../../packages/engine/test/studio/bots"),
       FAKE_CLAUDE_BOT_FAULTS: JSON.stringify([{ bot: "director", kind: "crash" }]),
-      FAKE_CLAUDE_BOT_STATE: tempDir("ce-e2e-botstate-"),
-      CE_GAMES_DIR: tempDir("ce-e2e-games-"),
-    },
-    (home) => {
-      const dir = path.join(home, ".claude_work");
-      mkdirSync(dir);
-      writeFileSync(path.join(dir, "settings.json"), "{}");
-      writeFileSync(path.join(dir, ".fake-signed-in"), "");
-    },
-  );
+    }),
+  },
+  {
+    // The default demo set (FAKE_CLAUDE_BOT_DIR unset: fake-claude's own studio-bots, Lantern Run), as the owner runs
+    // a demo: no faults injected (WO12.R5-bug1).
+    name: "the default demo bots",
+    env: () => ({}),
+  },
+];
 
-  // The start screen: the first-run account is the default, signed in; Build is on once there is a prompt.
-  await page.getByTestId("studio-prompt").fill("A short chase home before the lamps go out");
-  await expect(page.getByTestId("account-picker")).toHaveAccessibleName(/Signed in/, {
-    timeout: 45_000,
-  });
-  await expect(page.getByTestId("studio-start-build")).toBeEnabled();
-  await page.getByTestId("studio-start-build").click();
-  await expect(page.getByTestId("burrow")).toBeVisible({ timeout: 60_000 });
-
-  // Answer every round the playbook asks (Canvas for the engine), until the brief waits for approval.
-  const brief = page.getByTestId("brief-sheet");
-  const card = page.getByTestId("round-card");
-  for (let round = 0; round < 6; round++) {
-    await expect(card.or(brief).first()).toBeVisible({ timeout: 90_000 });
-    if (await brief.isVisible()) break;
-    const n = await card.getAttribute("data-round");
-    const questions = card.getByTestId("round-question");
-    for (let i = 0; i < (await questions.count()); i++) {
-      const q = questions.nth(i);
-      if ((await q.getAttribute("data-answered")) === "true") continue;
-      if ((await q.getAttribute("data-topic")) === "engine") {
-        await q.locator('[data-testid=round-option][data-value="canvas"]').click();
-      } else if ((await q.getByTestId("round-text").count()) > 0) {
-        await q.getByTestId("round-text").fill("Quiet and moonlit; reach home to win.");
-      } else if ((await q.getByTestId("round-you-decide").count()) > 0) {
-        await q.getByTestId("round-you-decide").click();
-      } else {
-        await q.getByTestId("round-option").first().click();
-      }
-      await expect(q).toHaveAttribute("data-answered", "true");
-    }
-    await card.getByTestId("round-send").click();
-    await expect(card.and(page.locator(`[data-round="${n}"]`))).toHaveCount(0, { timeout: 30_000 });
-  }
-  await expect(brief).toBeVisible();
-  await brief.getByTestId("brief-approve").click();
-  await expect(
-    page.getByTestId("board-brief-approved").or(page.getByTestId("board-game-frame")).first(),
-  ).toBeVisible({
-    timeout: 60_000,
-  });
-
-  // The seeded starter's play dist, live on the board: a sandboxed frame on ce-game:, and the game's page in it.
-  const frame = page.getByTestId("board-game-frame");
-  await expect(frame).toBeVisible({ timeout: 180_000 });
-  await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-  const src = (await frame.getAttribute("src")) ?? "";
-
-  await expect
-    .poll(
-      async () => {
-        const game = page.frames().find((f) => f.url() === src);
-        return game ? game.evaluate(() => document.querySelectorAll("canvas").length) : 0;
+for (const set of BOT_SETS)
+  test(`a studio build reaches an approved brief and shows the seeded starter live on the board (${set.name})`, async () => {
+    test.setTimeout(300_000);
+    const { page } = await launch(
+      {
+        ...happy,
+        FAKE_CLAUDE_STUDIO: "1",
+        ...set.env(),
+        FAKE_CLAUDE_BOT_STATE: tempDir("ce-e2e-botstate-"),
+        CE_GAMES_DIR: tempDir("ce-e2e-games-"),
       },
-      { timeout: 30_000 },
-    )
-    .toBeGreaterThan(0);
-  // Hidden all along: never shown, never focused.
-  const state = await app?.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })),
-  );
-  expect(state?.every((w) => !w.visible && !w.focused)).toBe(true);
-});
+      (home) => {
+        const dir = path.join(home, ".claude_work");
+        mkdirSync(dir);
+        writeFileSync(path.join(dir, "settings.json"), "{}");
+        writeFileSync(path.join(dir, ".fake-signed-in"), "");
+      },
+    );
+
+    // The start screen: the first-run account is the default, signed in; Build is on once there is a prompt.
+    await page.getByTestId("studio-prompt").fill("A short chase home before the lamps go out");
+    await expect(page.getByTestId("account-picker")).toHaveAccessibleName(/Signed in/, {
+      timeout: 45_000,
+    });
+    await expect(page.getByTestId("studio-start-build")).toBeEnabled();
+    await page.getByTestId("studio-start-build").click();
+    await expect(page.getByTestId("burrow")).toBeVisible({ timeout: 60_000 });
+
+    // Answer every round the playbook asks (Canvas for the engine), until the brief waits for approval.
+    const brief = page.getByTestId("brief-sheet");
+    const card = page.getByTestId("round-card");
+    for (let round = 0; round < 6; round++) {
+      await expect(card.or(brief).first()).toBeVisible({ timeout: 90_000 });
+      if (await brief.isVisible()) break;
+      const n = await card.getAttribute("data-round");
+      const questions = card.getByTestId("round-question");
+      for (let i = 0; i < (await questions.count()); i++) {
+        const q = questions.nth(i);
+        if ((await q.getAttribute("data-answered")) === "true") continue;
+        if ((await q.getAttribute("data-topic")) === "engine") {
+          await q.locator('[data-testid=round-option][data-value="canvas"]').click();
+        } else if ((await q.getByTestId("round-text").count()) > 0) {
+          await q.getByTestId("round-text").fill("Quiet and moonlit; reach home to win.");
+        } else if ((await q.getByTestId("round-you-decide").count()) > 0) {
+          await q.getByTestId("round-you-decide").click();
+        } else {
+          await q.getByTestId("round-option").first().click();
+        }
+        await expect(q).toHaveAttribute("data-answered", "true");
+      }
+      await card.getByTestId("round-send").click();
+      await expect(card.and(page.locator(`[data-round="${n}"]`))).toHaveCount(0, {
+        timeout: 30_000,
+      });
+    }
+    await expect(brief).toBeVisible();
+    await brief.getByTestId("brief-approve").click();
+    await expect(
+      page.getByTestId("board-brief-approved").or(page.getByTestId("board-game-frame")).first(),
+    ).toBeVisible({
+      timeout: 60_000,
+    });
+
+    // The seeded starter's play dist, live on the board: a sandboxed frame on ce-game:, and the game's page in it.
+    const frame = page.getByTestId("board-game-frame");
+    await expect(frame).toBeVisible({ timeout: 180_000 });
+    await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+    const src = (await frame.getAttribute("src")) ?? "";
+
+    await expect
+      .poll(
+        async () => {
+          const game = page.frames().find((f) => f.url() === src);
+          return game ? game.evaluate(() => document.querySelectorAll("canvas").length) : 0;
+        },
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(0);
+    // Hidden all along: never shown, never focused.
+    const state = await app?.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map((w) => ({
+        visible: w.isVisible(),
+        focused: w.isFocused(),
+      })),
+    );
+    expect(state?.every((w) => !w.visible && !w.focused)).toBe(true);
+  });

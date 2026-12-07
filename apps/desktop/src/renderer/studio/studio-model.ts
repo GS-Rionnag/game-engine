@@ -84,6 +84,24 @@ export function createBuildFeed(subscribe: EventSubscribe, max = 50_000): BuildF
   };
 }
 
+const FEEDS = new WeakMap<object, BuildFeed>();
+
+/**
+ * The feed of one event source (`window.ce`) for the renderer's whole life, made on first use and never disposed by
+ * a component. WO12.R5-bug1: the Studio screen made its feed per mount and disposed it on unmount; React's StrictMode
+ * (development builds: `npm run dev`) mounts, unmounts and mounts again, so the feed was dead before the first
+ * build and the Burrow never heard an event (no round card). A screen that mounts late, or again, subscribes through
+ * `source(buildId)`, which replays everything kept for that build.
+ */
+export function feedFor(ce: { onEvent: EventSubscribe }): BuildFeed {
+  let feed = FEEDS.get(ce);
+  if (!feed) {
+    feed = createBuildFeed((cb) => ce.onEvent(cb));
+    FEEDS.set(ce, feed);
+  }
+  return feed;
+}
+
 /* ---------- the round card ---------- */
 
 export interface Draft {

@@ -15,12 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FileContent } from "../burrow/peek/file-diff";
 import { type ClaudeStatus, describeClaudeStatus } from "../lib/status";
 import { StudioStart } from "../studio/StudioStart";
-import {
-  type AccountCheck,
-  type BuildFeed,
-  createBuildFeed,
-  ipcErrorText,
-} from "../studio/studio-model";
+import { type AccountCheck, type BuildFeed, feedFor, ipcErrorText } from "../studio/studio-model";
 import { Burrow, type BurrowStudio } from "./Burrow/Burrow";
 
 /** The one world the studio builds in for now (the World screen reads the same). */
@@ -50,9 +45,9 @@ export function Studio({ onManageAccounts = () => {} }: StudioProps) {
   const [checks, setChecks] = useState<Record<string, AccountCheck>>({});
   const [world, setWorld] = useState<DatasetWorld | undefined>(undefined);
   const [running, setRunning] = useState<Running | null>(null);
+  // The app's one feed (never disposed by a mount): see `feedFor` (WO12.R5-bug1).
   const feed = useRef<BuildFeed | null>(null);
-  feed.current ??= createBuildFeed((cb) => window.ce.onEvent(cb));
-  useEffect(() => () => feed.current?.dispose(), []);
+  feed.current = feedFor(window.ce);
 
   useEffect(() => {
     let cancelled = false;

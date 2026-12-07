@@ -1,11 +1,16 @@
 {
-  "output": {
-    "assessment": {
-      "satisfied": false,
-      "progressing": true,
-      "looping": false,
-      "note": "The crew is building the starter game; waiting for the next report."
+  "runs": [
+    {
+      "output": {
+        "assessment": {
+          "satisfied": false,
+          "progressing": true,
+          "looping": false,
+          "note": "The crew is building the starter game; waiting for the next report."
+        },
+        "say": "The crew is on it."
+      }
     },
-    "say": "The crew is on it."
-  }
+    { "faults": [{ "kind": "crash" }] }
+  ]
 }

@@ -15,6 +15,7 @@
     "check": "npm run typecheck && npm run lint && npm run test && npm run knip && npm run depcruise",
     "dev": "npm run dev -w @ce/desktop",
     "dev:hidden": "npm run dev:hidden -w @ce/desktop",
+    "demo": "node tools/demo.mjs",
     "e2e": "npm run e2e -w @ce/desktop",
     "studio:make": "npm run studio:make -w @ce/desktop --",
     "storybook": "npm run storybook -w @ce/desktop",

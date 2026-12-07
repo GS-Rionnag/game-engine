@@ -82,7 +82,11 @@ const devDebug = process.env.CE_DEV_DEBUG === "1" && !app.isPackaged;
 
 // Must run before `ready`.
 if (devDebug) {
-  app.commandLine.appendSwitch("remote-debugging-port", "9222");
+  // 9222 by default; `CE_DEV_DEBUG_PORT` moves it when another dev instance already holds 9222 (dev only).
+  const port = /^[0-9]{4,5}$/.test(process.env.CE_DEV_DEBUG_PORT ?? "")
+    ? (process.env.CE_DEV_DEBUG_PORT as string)
+    : "9222";
+  app.commandLine.appendSwitch("remote-debugging-port", port);
 }
 
 // Dev/test isolation (ignored in a packaged build): tests and e2e never touch the owner's profile.
