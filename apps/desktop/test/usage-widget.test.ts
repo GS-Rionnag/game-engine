@@ -168,6 +168,49 @@ describe("usage labels", () => {
     expect(label).toContain("44 percent comes back in 1 hour 20 minutes.");
   });
 
+  it("says nothing about pace once nothing is left, and keeps it while something is", () => {
+    const spent = usageView(
+      {
+        generatedAt: NOW,
+        providers: [
+          {
+            provider: "claude",
+            accounts: [
+              {
+                provider: "claude",
+                accountId: "b",
+                label: "Personal",
+                plan: "max",
+                checkedAt: NOW,
+                windows: [
+                  {
+                    id: "five_hour",
+                    kind: "session",
+                    label: "Session",
+                    usedPercent: 100,
+                    windowMins: 300,
+                    resetsAt: NOW + 2 * HOUR,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      NOW,
+    );
+    const spentRow = spent.providers[0]?.rows[0];
+    if (!spentRow) throw new Error("no spent row");
+    expect(spentRow.pace).not.toBeNull();
+    const spentSentence = rowAriaLabel("Claude", spentRow);
+    expect(spentSentence).toMatch(/^Claude session: 0 percent left, resets in 2 hours\./);
+    expect(spentSentence).not.toMatch(/pace/i);
+
+    const live = claude.rows.find((r) => r.id === "session:five_hour");
+    if (!live) throw new Error("no session row");
+    expect(rowAriaLabel("Claude", live)).toMatch(/even pace/i);
+  });
+
   it("names a per-model row with its model", () => {
     const row = claude.rows.find((r) => r.id === "weekly:seven_day_fable");
     if (!row) throw new Error("no fable row");

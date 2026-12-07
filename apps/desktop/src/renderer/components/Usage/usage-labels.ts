@@ -61,7 +61,8 @@ export function rowAriaLabel(providerLabel: string, row: UsageRowView): string {
         : `, resets in ${spokenDuration(row.resetsIn.text)}`;
   }
   const parts = [`${first}.`];
-  if (row.pace) parts.push(`${PACE_WORDS[row.pace]}.`);
+  // Nothing left to pace: a spent row says no more than the sighted one does (no arrow there either).
+  if (row.pace && row.leftPercent > 0) parts.push(`${PACE_WORDS[row.pace]}.`);
   if (row.recovery) {
     const when = spokenDuration(formatDuration(row.recovery.inMs));
     parts.push(`${row.recovery.percent} percent comes back in ${when}.`);

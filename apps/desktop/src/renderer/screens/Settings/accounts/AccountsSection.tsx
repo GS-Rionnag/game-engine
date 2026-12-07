@@ -14,6 +14,7 @@ import { CueLight } from "../../../components/CueLight";
 import { useMotionReduced } from "../../../theme/use-motion-reduced";
 import { type AccountBusy, AccountCard } from "./AccountCard";
 import { AccountForm } from "./AccountForm";
+import { type UsageApi, useAccountsUsage } from "./AccountUsage";
 import { candidateInput, type FormMode, isCandidateAdded } from "./accounts-form-model";
 import {
   type AccountCheck,
@@ -67,6 +68,10 @@ interface Found {
 export interface AccountsSectionProps {
   /** Defaults to `window.ce.accounts`. */
   api?: AccountsApi;
+  /** Defaults to `window.ce.usage`; without one the cards simply show no usage. */
+  usageApi?: UsageApi;
+  /** Fixed clock for the usage countdowns (stories, tests). Omit for the wall clock. */
+  usageNow?: number;
   /** The section heading; it takes DOM focus when the last account is removed (its card and Refresh all are gone). */
   headingId?: string;
 }
@@ -75,9 +80,16 @@ export interface AccountsSectionProps {
  * Settings → Accounts: every Claude account as a card with its live status. Statuses are checked when the section
  * opens, after an edit and on "Refresh all", in parallel per account, and never polled in the background.
  */
-export function AccountsSection({ api: given, headingId }: AccountsSectionProps) {
+export function AccountsSection({
+  api: given,
+  usageApi,
+  usageNow,
+  headingId,
+}: AccountsSectionProps) {
   // Read once: the effects below key on it.
   const [api] = useState<AccountsApi>(() => given ?? window.ce.accounts);
+  // Each card's own rate-limit numbers, from the one shared usage subscription (never polled from here).
+  const usage = useAccountsUsage(usageApi, usageNow);
   const reduced = useMotionReduced();
   const [phase, setPhase] = useState<Phase>("loading");
   const [list, setList] = useState<AccountsListResponse>({ accounts: [] });
@@ -509,6 +521,7 @@ export function AccountsSection({ api: given, headingId }: AccountsSectionProps)
                 )}
                 {list.accounts.map((account) => {
                   const own = form && form.mode !== "add" && form.accountId === account.id;
+                  const accountUsage = usage.forAccount("claude", account.id);
                   return [
                     <motion.li
                       key={account.id}
@@ -533,6 +546,17 @@ export function AccountsSection({ api: given, headingId }: AccountsSectionProps)
                         busy={busy[account.id]}
                         error={errors[account.id]}
                         flip={flips[account.id] === true}
+                        {...(accountUsage
+                          ? {
+                              usage: {
+                                data: accountUsage,
+                                now: usage.now,
+                                refreshing: usage.refreshing,
+                                onRetry: () =>
+                                  usage.refresh({ provider: "claude", accountId: account.id }),
+                              },
+                            }
+                          : {})}
                         onSetDefault={() => void setDefault(account.id)}
                         onToggle={(next) => void toggle(account, next)}
                         onRefresh={() => check(account.id)}

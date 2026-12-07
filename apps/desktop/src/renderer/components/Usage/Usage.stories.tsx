@@ -1,7 +1,7 @@
 import type { AccountUsage, UsageSnapshot, UsageWindow } from "@ce/contracts";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import { UsagePill } from "./UsagePill";
+import { expect, fn, type Mock, userEvent, waitFor, within } from "storybook/test";
+import { UsageMeter, UsagePill } from "./UsagePill";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -195,6 +195,9 @@ export const OwnerScreenshot: Story = {
     await expect(canvas.getByTestId("usage-credits-codex")).toHaveTextContent("2 resets banked");
     const segments = within(row).getAllByRole("listitem");
     await expect(segments.map((li) => li.dataset.tone)).toEqual(["warning", "error"]);
+    // Account rows read "left" too (the visual "%" alone is just a number to a screen reader).
+    await expect(segments[0]).toHaveTextContent("Work12% left");
+    await expect(segments[1]).toHaveTextContent("Personal0% left");
   },
 };
 
@@ -288,6 +291,16 @@ export const AllExhausted: Story = {
     await expect(canvas.getByTestId("usage-pill")).toHaveTextContent("0%");
     // Nothing left to pace: spent rows show no arrow.
     await expect(canvas.queryAllByTestId(/^usage-pace-(ahead|under)$/)).toHaveLength(0);
+    // ...and the screen-reader sentence doesn't talk about pace either.
+    for (const sentence of canvas.getAllByTestId("usage-row-sentence")) {
+      await expect(sentence).not.toHaveTextContent(/pace/i);
+    }
+    // A spent row tints its own bar only; the per-account mini bars keep the plain track.
+    const row = canvas.getByTestId("usage-row-claude-session:five_hour");
+    const tracks = [...row.querySelectorAll<HTMLElement>("[data-track]")].map(
+      (t) => t.dataset.track,
+    );
+    await expect(tracks).toEqual(["danger", "plain", "plain"]);
   },
 };
 
@@ -326,5 +339,40 @@ export const RefreshClick: Story = {
   play: async ({ canvas, args }) => {
     await userEvent.click(canvas.getByTestId("usage-refresh"));
     await expect(args.onRefresh).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** The meter wired to a fake `window.ce.usage`: one `get` when it mounts, one more every time the popover opens. */
+let fakeUsage: { get: Mock; refresh: Mock; onChange: Mock };
+
+export const OpeningAsksMainForNumbers: Story = {
+  name: "Opening the popover calls get()",
+  args: { defaultOpen: false },
+  render: () => <UsageMeter />,
+  beforeEach: () => {
+    fakeUsage = {
+      get: fn(async () => OWNER),
+      refresh: fn(async () => OWNER),
+      onChange: fn(() => () => {}),
+    };
+    const w = window as unknown as { ce?: unknown };
+    const before = w.ce;
+    w.ce = { ...(before as object | undefined), usage: fakeUsage };
+    return () => {
+      w.ce = before;
+    };
+  },
+  play: async ({ canvas }) => {
+    await waitFor(() => expect(canvas.getByTestId("usage-pill")).toHaveTextContent("6%"));
+    await expect(fakeUsage.get).toHaveBeenCalledTimes(1);
+    await userEvent.click(canvas.getByTestId("usage-pill"));
+    await expect(canvas.getByTestId("usage-popover")).toBeInTheDocument();
+    await expect(fakeUsage.get).toHaveBeenCalledTimes(2);
+    // Closing and opening again asks again; merely opening never forces a refresh and nothing polls.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvas.queryByTestId("usage-popover")).toBeNull());
+    await userEvent.click(canvas.getByTestId("usage-pill"));
+    await expect(fakeUsage.get).toHaveBeenCalledTimes(3);
+    await expect(fakeUsage.refresh).not.toHaveBeenCalled();
   },
 };

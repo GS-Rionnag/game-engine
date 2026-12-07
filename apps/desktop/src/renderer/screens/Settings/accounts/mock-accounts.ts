@@ -2,6 +2,7 @@ import type {
   AccountCandidate,
   AccountStatus,
   AccountsListResponse,
+  AccountUsage,
   ClaudeAccount,
   ClaudeAccountInput,
   EnvVar,
@@ -9,6 +10,9 @@ import type {
   RescanResponse,
   SignInMethod,
   SignInProgress,
+  UsageRefreshRequest,
+  UsageSnapshot,
+  UsageWindow,
 } from "@ce/contracts";
 import { fn } from "storybook/test";
 
@@ -330,3 +334,110 @@ export function installAccounts(api: MockAccountsApi): () => void {
     w.ce = before;
   };
 }
+
+/** Fixed clock for the usage fixtures below: every countdown and pace tick is computed against it. */
+export const USAGE_NOW = 1_800_000_000_000;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+const usageWindow = (
+  id: string,
+  kind: "session" | "weekly",
+  label: string,
+  usedPercent: number,
+  resetsIn: number,
+  modelName?: string,
+): UsageWindow => ({
+  id,
+  kind,
+  label,
+  usedPercent,
+  windowMins: kind === "session" ? 300 : 10_080,
+  resetsAt: USAGE_NOW + resetsIn,
+  ...(modelName ? { modelName } : {}),
+});
+
+const usageOf = (
+  accountId: string,
+  label: string,
+  windows: UsageWindow[],
+  extra: Partial<AccountUsage> = {},
+): AccountUsage => ({
+  provider: "claude",
+  accountId,
+  label,
+  plan: "max",
+  checkedAt: USAGE_NOW,
+  windows,
+  ...extra,
+});
+
+/** Story fixtures: one account's usage in each state the Accounts card has words for. */
+export const FIXTURE_USAGE = {
+  /** Session 12 % left, weekly 54 %, and a per-model weekly (Fable) — the full card. */
+  healthy: usageOf("claude-default", "Claude", [
+    usageWindow("five_hour", "session", "Session", 88, HOUR + 20 * MIN),
+    usageWindow("seven_day", "weekly", "Weekly", 46, 5 * DAY + 7 * HOUR),
+    usageWindow("seven_day_fable", "weekly", "Weekly · Fable", 6, 5 * DAY, "Fable"),
+  ]),
+  plenty: usageOf("claude-default", "Claude", [
+    usageWindow("five_hour", "session", "Session", 31, 3 * HOUR + 5 * MIN),
+    usageWindow("seven_day", "weekly", "Weekly", 38, 3 * DAY + 4 * HOUR),
+  ]),
+  spent: usageOf("claude-default", "Claude", [
+    usageWindow("five_hour", "session", "Session", 100, 40 * MIN),
+    usageWindow("seven_day", "weekly", "Weekly", 100, DAY + 2 * HOUR),
+  ]),
+  stale: usageOf(
+    "claude-default",
+    "Claude",
+    [
+      usageWindow("five_hour", "session", "Session", 64, 2 * HOUR),
+      usageWindow("seven_day", "weekly", "Weekly", 41, 4 * DAY),
+    ],
+    { checkedAt: USAGE_NOW - 12 * MIN, stale: true, unavailable: { reason: "probe-failed" } },
+  ),
+  failed: usageOf("claude-default", "Claude", [], { unavailable: { reason: "probe-failed" } }),
+  unsupported: usageOf("claude-default", "Claude", [], { unavailable: { reason: "unsupported" } }),
+  signedOut: usageOf("claude-default", "Claude", [], { unavailable: { reason: "signed-out" } }),
+} satisfies Record<string, AccountUsage>;
+
+/** The same fixture, filed under another account id. */
+export const usageFor = (id: string, usage: AccountUsage): AccountUsage => ({
+  ...usage,
+  accountId: id,
+});
+
+/** An in-memory `window.ce.usage`: `get` answers the current snapshot, `push` sends a new one to every listener. */
+export function mockUsage(first: UsageSnapshot) {
+  let current = first;
+  const listeners = new Set<(s: UsageSnapshot) => void>();
+  return {
+    get: fn(async () => current),
+    refresh: fn(async (_request?: UsageRefreshRequest) => current),
+    onChange: fn((callback: (s: UsageSnapshot) => void) => {
+      listeners.add(callback);
+      return () => {
+        listeners.delete(callback);
+      };
+    }),
+    /** Stories: main pushes a newer snapshot. */
+    push: (next: UsageSnapshot) => {
+      current = next;
+      for (const l of listeners) l(next);
+    },
+    listenerCount: () => listeners.size,
+  };
+}
+
+export type MockUsageApi = ReturnType<typeof mockUsage>;
+
+/** One Claude-only snapshot of the given accounts. */
+export const usageSnapshot = (
+  accounts: AccountUsage[],
+  generatedAt = USAGE_NOW,
+): UsageSnapshot => ({
+  providers: [{ provider: "claude", accounts }],
+  generatedAt,
+});

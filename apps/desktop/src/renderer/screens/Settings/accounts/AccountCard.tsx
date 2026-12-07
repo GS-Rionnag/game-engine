@@ -4,6 +4,7 @@ import { type KeyboardEvent, useCallback, useId, useLayoutEffect, useRef, useSta
 import { Button } from "../../../components/Button";
 import { CueLight } from "../../../components/CueLight";
 import { useMotionReduced } from "../../../theme/use-motion-reduced";
+import { AccountUsagePanel, type AccountUsageProps } from "./AccountUsage";
 import { type AccountCardView, removeCopy, SIGN_IN_METHODS, signOutCopy } from "./accounts-model";
 import { SignInPanel } from "./SignInPanel";
 
@@ -29,6 +30,8 @@ export interface AccountCardProps {
   error?: string;
   /** The card just signed in: its status flips in once the check lands (instant with reduced motion). */
   flip?: boolean;
+  /** This account's rate-limit usage (WO12.U6b). Absent until the usage snapshot knows the account. */
+  usage?: AccountUsageProps;
   onSetDefault: () => void;
   onToggle: (enabled: boolean) => void;
   onRefresh: () => void;
@@ -63,6 +66,7 @@ export function AccountCard({
   busy,
   error,
   flip = false,
+  usage,
   onSetDefault,
   onToggle,
   onRefresh,
@@ -291,6 +295,13 @@ export function AccountCard({
           onChange={onToggle}
         />
       </div>
+
+      {/* Usage belongs to a signed-in, turned-on account: a signed-out or off card shows nothing of it. */}
+      {usage &&
+        view.enabled &&
+        !view.auth.progress &&
+        view.auth.action !== "sign-in" &&
+        view.auth.action !== "retry" && <AccountUsagePanel {...usage} />}
 
       <dl className="m-0 mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 pl-[21px] text-ui-sm">
         <dt className="text-muted">CLI</dt>

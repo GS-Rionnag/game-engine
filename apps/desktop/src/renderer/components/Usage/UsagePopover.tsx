@@ -36,7 +36,8 @@ interface UsageBarProps {
 
 /**
  * Tracks are a wash of the text colour, so they read on the glass sheet in both themes (board-well sat at ~1.2:1
- * on dark glass). Spent rows tint theirs so "nothing left" still reads at a glance.
+ * on dark glass). A spent row tints its own bar so "nothing left" still reads at a glance; the pill and the
+ * per-account mini bars keep the plain track (a full pink track under a 0 % segment read as an error banner).
  */
 export const TRACK = "color-mix(in oklab, var(--ce-text) 13%, transparent)";
 const ERROR_TRACK = "color-mix(in oklab, var(--ce-danger) 26%, transparent)";
@@ -56,11 +57,13 @@ export function UsageBar({
 }: UsageBarProps) {
   const reduced = useMotionReduced();
   const tick = tickPercent ?? null;
+  const tinted = size === "row" && tone === "error";
   return (
     <span aria-hidden className={`relative block ${BAR_SIZE[size]} ${className}`}>
       <span
+        data-track={tinted ? "danger" : "plain"}
         className="absolute inset-0 overflow-hidden rounded-full"
-        style={{ background: tone === "error" ? ERROR_TRACK : TRACK }}
+        style={{ background: tinted ? ERROR_TRACK : TRACK }}
       >
         <span
           className={`absolute inset-0 origin-left rounded-full ${
@@ -82,7 +85,7 @@ export function UsageBar({
   );
 }
 
-function PaceArrow({ pace }: { pace: UsageRowView["pace"] }) {
+export function PaceArrow({ pace }: { pace: UsageRowView["pace"] }) {
   if (pace !== "ahead" && pace !== "under") return null;
   const ahead = pace === "ahead";
   return (
@@ -120,6 +123,7 @@ function Segments({ row }: { row: UsageRowView }) {
             <span className="max-w-[9rem] truncate">{s.label}</span>
             <UsageBar leftPercent={s.leftPercent} tone={s.tone} size="mini" className="w-6" />
             <span className="tabular-nums text-text">{s.leftPercent}%</span>
+            <span className="sr-only"> left</span>
           </li>
         );
       })}
@@ -140,7 +144,9 @@ function Row({ provider, row }: { provider: UsageProviderView; row: UsageRowView
       {/* The row in one sentence for screen readers (real text, so browse mode reads it); the visuals are hidden. */}
       <span className="sr-only" data-testid="usage-row-sentence">
         {rowAriaLabel(provider.label, row)}
-        {tick !== null ? ` Even pace: ${Math.round(tick)} percent left by now.` : ""}
+        {tick !== null && row.leftPercent > 0
+          ? ` Even pace: ${Math.round(tick)} percent left by now.`
+          : ""}
       </span>
       <div aria-hidden className="flex items-baseline justify-between gap-3">
         <span className="truncate text-ui-sm font-medium text-text">{row.label}</span>
@@ -285,7 +291,7 @@ function ProviderSection({
 }
 
 /** Three static dots at rising opacity (as in Button): "working" without a looping animation. */
-function WorkingMark() {
+export function WorkingMark() {
   return (
     <span aria-hidden className="inline-flex gap-[3px]">
       <i className="size-[3px] rounded-full bg-current opacity-40" />
