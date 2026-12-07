@@ -78,10 +78,12 @@ export function needsSync(r: JournalRecord): boolean {
   if (!("a" in r)) return false;
   switch (r.a.t) {
     case "order.admit":
+    case "order.start":
     case "order.complete":
     case "order.end":
     case "order.requeue":
     case "director.turn":
+    case "director.start":
       return true;
     default:
       return r.a.t.startsWith("build.");

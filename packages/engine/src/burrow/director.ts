@@ -54,6 +54,7 @@ import {
 } from "@ce/contracts";
 import { approvedBrief, buildRound, canPropose } from "./brief-gate";
 import { checkBudgets } from "./budgets";
+import { MIN_RUN_BUDGET_USD } from "./constants";
 import { evaluateFinish, type GateKeys, ledgerKeys } from "./gates";
 import { buildDirectorSummary } from "./ledger";
 import { isTerminal } from "./order-machine";
@@ -67,6 +68,7 @@ import type {
   DirectorSummary,
   OrderRecord,
   Rejection,
+  RunBudget,
   Workbench,
 } from "./types";
 import { designProblems, validateTurn } from "./validate";
@@ -113,6 +115,8 @@ export interface DirectorTurnDeps {
   keys?: GateKeys;
   /** Studio: what the engine builds a round's cards from (sign-ins, characters); without it no round is asked. */
   cards?: CardContext;
+  /** The turn's share of the hard cap (Z-fix2): both runner calls spend from it. */
+  budget?: RunBudget;
 }
 
 const clip = (s: string, n: number): string => {
@@ -127,10 +131,14 @@ async function attempt(
   runner: DirectorRunner,
   summary: DirectorSummary,
   signal: AbortSignal,
+  budget?: RunBudget,
 ): Promise<{ turn: DirectorTurn } | { error: string }> {
+  if (budget !== undefined && budget.left() < MIN_RUN_BUDGET_USD) {
+    return { error: "no budget left for this Director run under the hard cap" };
+  }
   let raw: unknown;
   try {
-    raw = await runner(summary, signal);
+    raw = await (budget !== undefined ? runner(summary, signal, budget) : runner(summary, signal));
   } catch (e) {
     if (signal.aborted) throw signal.reason ?? e;
     return { error: errorText(e) };
@@ -161,8 +169,9 @@ export async function runDirectorTurn(
   // The ledger never drops customer messages: the summary holds every one pending right now.
   const consumedCustomer = wb.pendingCustomer.length;
 
-  const first = await attempt(deps.runner, summary, deps.signal);
-  const result = "turn" in first ? first : await attempt(deps.runner, summary, deps.signal);
+  const first = await attempt(deps.runner, summary, deps.signal, deps.budget);
+  const result =
+    "turn" in first ? first : await attempt(deps.runner, summary, deps.signal, deps.budget);
   const now = deps.clock.now();
   if ("turn" in result) {
     return settle(wb, result.turn, {

@@ -184,6 +184,8 @@ export interface OrderRecord {
   report?: BotReport;
   /** Re-runs on fresh files after a stale read set (not failures; past 3 the order fails and escalates). */
   reruns?: number;
+  /** The share of the hard cap its latest run started with (Z-fix2; absent without a reservation). */
+  budgetUsd?: number;
 }
 
 export interface BotRecord {
@@ -241,6 +243,8 @@ export interface LogMessage {
 
 /** The whole state of one build. Derived only by `reduce` over `BurrowAction`s (decision 1). */
 export interface Workbench {
+  /** The share of a Director turn that started and has not ended (`director.start`, Z-fix3). */
+  directorShareUsd?: number;
   buildId: string;
   /** Counts committed content changes (file commits); UI and staleness only. */
   version: number;
@@ -362,15 +366,28 @@ export type BurrowAction =
       forced: boolean;
       /** How many of the oldest `pendingCustomer` messages the turn's summary contained; absent = 0. */
       consumedCustomer?: number;
+      /** What the Director's runs for this turn spent (Z-fix2): it counts toward the build's cost. */
+      costUsd?: number;
     }
-  | { t: "director.failed"; reason: string }
+  | { t: "director.failed"; reason: string; costUsd?: number }
+  /** A Director turn starts on a share of the hard cap (Z-fix3): a turn in flight on resume is charged it. */
+  | { t: "director.start"; budgetUsd: number }
   | { t: "bot.spawn"; bot: BotRecord }
   | { t: "bot.retire"; botId: BotId; reason?: string }
   | { t: "order.create"; order: OrderRecord }
   /** Acquires the write leases. */
   | { t: "order.admit"; orderId: OrderId }
   /** `readVersions`: a field of older journals; nothing reads it. */
-  | { t: "order.start"; orderId: OrderId; attempt: number; readVersions?: Record<string, number> }
+  | {
+      t: "order.start";
+      orderId: OrderId;
+      attempt: number;
+      readVersions?: Record<string, number>;
+      /** The run's share of the hard cap (Z-fix2): a run still in flight on resume is charged it. */
+      budgetUsd?: number;
+    }
+  /** Spend of a run whose order already ended (canceled mid-run, Z-fix2): it still counts. */
+  | { t: "order.cost"; orderId: OrderId; costUsd: number }
   | { t: "order.wait"; orderId: OrderId; reason: WaitReason }
   | {
       t: "order.complete";
@@ -393,6 +410,8 @@ export type BurrowAction =
       reason?: string;
       /** What the ended run spent (Z-fix): a run that never completed still counts toward the caps. */
       costUsd?: number;
+      /** The run's share is settled by this end (Z-fix3): the order holds no unsettled `budgetUsd` any more. */
+      settled?: true;
     }
   | {
       t: "order.retry";
@@ -527,10 +546,26 @@ export interface BotRunRequest {
 /** An order's reservation under the hard cap (`createRunBudget`, budgets.ts). @public */
 export interface RunBudget {
   readonly capUsd: number;
+  /** What its provider runs spent (settled shares and direct spends). */
   readonly spentUsd: number;
-  /** What the order may still spend (never below 0). */
+  /** A run reported (or was charged) a cost, $0 included (Z-fix3: a reported $0 is known, not unknown). */
+  readonly reported: boolean;
+  /** What is still free: the cap less what was spent and what the runs in flight hold (never below 0). */
   left(): number;
+  /**
+   * Starts one provider run on at most `limitUsd` (clipped to `left()`): its limit is held at once, so runs in
+   * parallel (critic personas, votes) together never exceed the share (Z-fix3). `settle` once, with its cost.
+   */
+  open(limitUsd: number): RunShare;
+  /** Records a cost outside a share. */
   spend(usd: number): void;
+}
+
+/** One provider run's part of an order's (or a Director turn's) share. @public */
+export interface RunShare {
+  readonly limitUsd: number;
+  /** Releases the hold and records the run's cost (idempotent: only the first call counts). */
+  settle(costUsd: number): void;
 }
 
 export type BotRunOutcome =
@@ -565,7 +600,15 @@ export interface BotExecutor {
 }
 
 /** Runs one Director turn from its summary. */
-export type DirectorRunner = (s: DirectorSummary, signal: AbortSignal) => Promise<DirectorTurn>;
+export type DirectorRunner = ((
+  s: DirectorSummary,
+  signal: AbortSignal,
+  /** The turn's share of the hard cap (Z-fix2): each run is capped by `left()` and `spend`s its cost. */
+  budget?: RunBudget,
+) => Promise<DirectorTurn>) & {
+  /** The most one Director turn may spend (its runs'); with it the engine reserves the turn's share first. */
+  readonly budgetUsd?: number;
+};
 
 /** The part of the workbench a bot run is handed: the project version and its order's dataset refs. @public */
 export interface WorkbenchSlice {

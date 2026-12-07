@@ -39,6 +39,7 @@ import {
 } from "@ce/contracts";
 import type { z } from "zod";
 import { approvedBrief } from "../burrow/brief-gate";
+import { failedRunCost, runOnShare } from "../burrow/budgets";
 import type { CriticsOutcome } from "../burrow/checks-runner";
 import { MIN_RUN_BUDGET_USD } from "../burrow/constants";
 import { FUZZ_PERSONA } from "../burrow/gates";
@@ -438,42 +439,46 @@ async function runPlain(
   if (req.signal.aborted) onOuter();
   else req.signal.addEventListener("abort", onOuter, { once: true });
   let initFailure: string | undefined;
+  let ran = 0;
   try {
-    const r = await d.provider.run({
-      stage: "bot",
-      systemPrompt: d.prompts.get("critic", variant),
-      prompt,
-      workKey: `bot-critic-${variant}`,
-      output: SCHEMAS[variant],
-      model: run.model,
-      tools: [],
-      settingSources: "",
-      strictMcpConfig: true,
-      maxTurns: run.maxTurns,
-      maxBudgetUsd: budgetUsd,
-      timeoutMs: run.timeoutMs,
-      signal: ctl.signal,
-      onActivity: () => req.onActivity(),
-      onSpawn: (pid, startedAt) => req.onSpawn(pid, startedAt),
-      onInit: (init) => {
-        const c = checkNoToolInit(init);
-        if (!c.ok && initFailure === undefined) {
-          initFailure = c.reason;
-          ctl.abort(new Error("init"));
-        }
-      },
+    // On a share of the order's budget (Z-fix3): held while it runs (votes run in parallel), settled with its cost
+    // by the one rule — before an abort is rethrown, so a cut-off vote is charged too.
+    const r = await runOnShare(req.budget, budgetUsd, (limitUsd) => {
+      ran = limitUsd;
+      return d.provider.run({
+        stage: "bot",
+        systemPrompt: d.prompts.get("critic", variant),
+        prompt,
+        workKey: `bot-critic-${variant}`,
+        output: SCHEMAS[variant],
+        model: run.model,
+        tools: [],
+        settingSources: "",
+        strictMcpConfig: true,
+        maxTurns: run.maxTurns,
+        maxBudgetUsd: limitUsd,
+        timeoutMs: run.timeoutMs,
+        signal: ctl.signal,
+        onActivity: () => req.onActivity(),
+        onSpawn: (pid, startedAt) => req.onSpawn(pid, startedAt),
+        onInit: (init) => {
+          const c = checkNoToolInit(init);
+          if (!c.ok && initFailure === undefined) {
+            initFailure = c.reason;
+            ctl.abort(new Error("init"));
+          }
+        },
+      });
     });
     const costUsd = r.costUsd ?? 0;
-    req.budget?.spend(costUsd);
     if (r.costUsd !== undefined) req.onUsage({ costUsd: r.costUsd });
     return initFailure === undefined
       ? { output: r.output, costUsd }
       : { output: undefined, costUsd };
   } catch (e) {
-    if (req.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
-    const costUsd = e instanceof ProviderError ? (e.costUsd ?? 0) : 0;
-    req.budget?.spend(costUsd);
+    const costUsd = failedRunCost(e, ran);
     if (costUsd > 0) req.onUsage({ costUsd });
+    if (req.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
     return { output: undefined, costUsd };
   } finally {
     req.signal.removeEventListener("abort", onOuter);

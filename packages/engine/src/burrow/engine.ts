@@ -44,9 +44,12 @@ import {
   type BudgetRaise,
   checkBudgets,
   continueStep,
+  createRunBudget,
   decideBudget,
+  spendableUsd,
 } from "./budgets";
 import type { ChecksRunner } from "./checks-runner";
+import { MIN_RUN_BUDGET_USD } from "./constants";
 import { type DatasetLookup, runDirectorTurn } from "./director";
 import { createOrderLoop } from "./engine-loop";
 import { evaluateFinish, type GateKeys } from "./gates";
@@ -68,6 +71,7 @@ import type {
   EventBody,
   JournalOrigin,
   JournalRecord,
+  RunBudget,
   Workbench,
 } from "./types";
 import { due, onTrigger, onTurnEnd, onTurnStart, WAKE_IDLE, type WakeState } from "./wake";
@@ -217,6 +221,9 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   let closed = false;
   let ws: WakeState = WAKE_IDLE;
   let directorCtl: AbortController | undefined;
+  /** Live runs' reservations under the hard cap (order runs and Director turns), by run key (Z-fix2). */
+  const reserved = new Map<string, number>();
+  let directorSeq = 0;
   let cancelDirectorTimer: (() => void) | undefined;
   let flagSeq = 0;
   /** The soft-cap notice went to the Director. */
@@ -394,12 +401,31 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     if (!live() || awaitingCustomer(w) || w.crew.paused?.reason === "budget" || !due(ws, now)) {
       return;
     }
+    // The hard cap is hard for the Director too (Z-fix2): its turn reserves a share first, or waits for one.
+    let budget: RunBudget | undefined;
+    const turnKey = `director:${++directorSeq}`;
+    const limit = deps.director.budgetUsd;
+    if (limit !== undefined) {
+      const share = Math.min(limit, spendableUsd(w, reserved));
+      if (!(share >= MIN_RUN_BUDGET_USD)) return;
+      budget = createRunBudget(share);
+      reserved.set(turnKey, share);
+      // Journaled (synced) before the run: a turn in flight when the app dies is charged its share on resume.
+      commit({ t: "director.start", budgetUsd: share });
+    }
+    const spent = () => (budget !== undefined && budget.spentUsd > 0 ? budget.spentUsd : 0);
     ws = onTurnStart(ws, now);
     const forced = checkBudgets(w, now, startedAt).forceFinal;
     const ctl = new AbortController();
     directorCtl = ctl;
     const cards = deps.studio?.cards(w);
-    keysOf(w)
+    // Write-ahead (Z-fix4): the turn's `director.start` is on disk (fsynced) before the CLI exists.
+    const started = tail;
+    started
+      .then(() => {
+        if (ctl.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        return keysOf(w);
+      })
       .then((keys) =>
         runDirectorTurn(
           w,
@@ -415,19 +441,40 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
             signal: ctl.signal,
             ...(keys !== undefined ? { keys } : {}),
             ...(cards !== undefined ? { cards } : {}),
+            ...(budget !== undefined ? { budget } : {}),
           },
           forced,
         ),
       )
       .then(
-        (actions) => serial(() => applyTurn(actions, ctl)),
+        (actions) =>
+          serial(() =>
+            applyTurn(withTurnCost(actions, spent()), ctl, () => reserved.delete(turnKey)),
+          ),
         (e: unknown) =>
           serial(async () => {
             if (ctl.signal.aborted || !live()) return;
-            commit({ t: "director.failed", reason: errorText(e).slice(0, 300) });
+            const cost = spent();
+            commit({
+              t: "director.failed",
+              reason: errorText(e).slice(0, 300),
+              ...(cost > 0 ? { costUsd: cost } : {}),
+            });
             await endBuild({ t: "build.fail", reason: "engine-crashed" });
           }),
-      );
+      )
+      .finally(() => {
+        reserved.delete(turnKey);
+        kick();
+      });
+  }
+
+  /** The turn's spend on its first `director.turn` / `director.failed` record (Z-fix2). */
+  function withTurnCost(actions: BurrowAction[], costUsd: number): BurrowAction[] {
+    if (!(costUsd > 0)) return actions;
+    const i = actions.findIndex((a) => a.t === "director.turn" || a.t === "director.failed");
+    if (i < 0) return actions;
+    return actions.map((a, j) => (j === i ? ({ ...a, costUsd } as BurrowAction) : a));
   }
 
   /** Drops what a turn computed on an older workbench can no longer do (cancel an ended order…). */
@@ -448,16 +495,23 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     return { ...a, turn };
   }
 
-  async function applyTurn(actions: BurrowAction[], ctl: AbortController): Promise<void> {
+  async function applyTurn(
+    actions: BurrowAction[],
+    ctl: AbortController,
+    /** Releases the turn's reservation once its cost is recorded (its first record), before its orders start. */
+    costRecorded: () => void = () => {},
+  ): Promise<void> {
     if (directorCtl === ctl) directorCtl = undefined;
     if (ctl.signal.aborted || !live()) return;
     let refused = false;
     for (const a of actions) {
       if (a.t === "build.finish" || a.t === "build.fail") {
+        costRecorded();
         await endBuild(a);
         return;
       }
       commit(fit(a));
+      costRecorded();
       if (a.t === "director.turn" && a.rejections.some((r) => r.path === "finish")) refused = true;
     }
     ws = onTurnEnd(ws, clock.now(), opts.debounceMs);
@@ -534,9 +588,27 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     ending = true;
     stopAll();
     const why = canceled ? "the build was canceled" : "the build ended";
+    // Every share still held is charged in full: those runs are cut off before they could report (Z-fix2/3).
+    const turnShare = current().directorShareUsd;
+    if (turnShare !== undefined) {
+      commit({ t: "director.failed", reason: `${why} mid-turn`, costUsd: turnShare });
+    }
     for (const o of Object.values(current().orders)) {
-      if (!isTerminal(o.state))
-        commit({ t: "order.end", orderId: o.id, to: "canceled", reason: why });
+      const held = o.budgetUsd;
+      if (isTerminal(o.state)) {
+        // Canceled while its run was still dying: the share it holds is settled here.
+        if (held !== undefined) commit({ t: "order.cost", orderId: o.id, costUsd: held });
+        continue;
+      }
+      const cost = o.state === "running" ? (held ?? 0) : 0;
+      commit({
+        t: "order.end",
+        orderId: o.id,
+        to: "canceled",
+        reason: why,
+        ...(cost > 0 ? { costUsd: cost } : {}),
+        ...(held !== undefined ? { settled: true as const } : {}),
+      });
     }
     if (crashDetail !== undefined)
       commit({ t: "director.failed", reason: crashDetail.slice(0, 300) });
@@ -565,6 +637,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   // ── The order loop ────────────────────────────────────────────────────────────────────────────
 
   const loop = createOrderLoop({
+    reserved,
     executor: deps.executor,
     clock,
     resources: deps.resources,
@@ -640,9 +713,33 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
         resolveDone({ status: wb.status === "finished" ? "finished" : "failed" });
         return plan;
       }
+      // Every share still held when the app died is charged in full (Z-fix2/3): a Director turn that started and
+      // never ended, a run in flight, and a run whose order was canceled before its cost was written.
+      const turnShare = current().directorShareUsd;
+      if (turnShare !== undefined) {
+        commit({
+          t: "director.failed",
+          reason: "the app restarted mid-turn",
+          costUsd: turnShare,
+        });
+      }
+      for (const o of Object.values(current().orders)) {
+        if (o.budgetUsd !== undefined && o.state !== "running") {
+          commit({ t: "order.cost", orderId: o.id, costUsd: o.budgetUsd });
+        }
+      }
       for (const id of plan.requeue) {
-        if (current().orders[id]?.state !== "interrupted") {
-          commit({ t: "order.end", orderId: id, to: "interrupted", reason: "the app restarted" });
+        const o = current().orders[id];
+        if (o?.state !== "interrupted") {
+          const held = o?.state === "running" ? o.budgetUsd : undefined;
+          commit({
+            t: "order.end",
+            orderId: id,
+            to: "interrupted",
+            reason: "the app restarted",
+            ...(held !== undefined && held > 0 ? { costUsd: held } : {}),
+            ...(held !== undefined ? { settled: true as const } : {}),
+          });
         }
         commit({ t: "order.requeue", orderId: id });
       }

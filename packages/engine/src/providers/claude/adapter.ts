@@ -17,6 +17,7 @@ import {
   type SignInMethod,
 } from "@ce/contracts";
 import { z } from "zod";
+import { failedRunCost } from "../../burrow/budgets";
 import { mergeAccountEnv } from "./account-env";
 import { buildClaudeArgs } from "./args";
 import {
@@ -496,6 +497,18 @@ export function createProgressFeed(
   };
 }
 
+/**
+ * A run that ended without reporting its cost is charged by the one rule (`failedRunCost`, Z-fix3): killed, timed out
+ * or crashed before its result → its whole `--max-budget-usd`; a failure that spends nothing → $0. A reported cost
+ * stands. Without a limit there is nothing to charge.
+ */
+function charged(err: unknown, maxBudgetUsd: number | undefined): unknown {
+  if (!(err instanceof ProviderError) || err.costUsd !== undefined || maxBudgetUsd === undefined) {
+    return err;
+  }
+  return err.withCost(failedRunCost(err, maxBudgetUsd));
+}
+
 function execute(
   exe: ClaudeExecutable,
   args: string[],
@@ -556,7 +569,7 @@ function execute(
       const grace = new Promise((r) => setTimeout(r, KILL_GRACE_MS).unref());
       void killTree(child)
         .then(() => Promise.race([closed, grace]))
-        .then(() => reject(err));
+        .then(() => reject(charged(err, req.maxBudgetUsd)));
     };
     // Declared as a function so cleanup() can reference it before this point.
     function onAbort() {
@@ -649,15 +662,23 @@ function execute(
         p.error.message !== SCHEMA_FAILURE.retriesExhausted &&
         code !== 0
       ) {
-        fail(new ProviderError("exited", `Claude exited with code ${code ?? "unknown"}`, tail()));
+        fail(
+          charged(
+            new ProviderError("exited", `Claude exited with code ${code ?? "unknown"}`, tail()),
+            req.maxBudgetUsd,
+          ),
+        );
       } else if (p.error instanceof ProviderError && p.error.kind === "exited") {
         fail(
-          new ProviderError("exited", p.error.message, describe(p.error.detail, tail())).withCost(
-            p.error.costUsd,
+          charged(
+            new ProviderError("exited", p.error.message, describe(p.error.detail, tail())).withCost(
+              p.error.costUsd,
+            ),
+            req.maxBudgetUsd,
           ),
         );
       } else {
-        fail(p.error);
+        fail(charged(p.error, req.maxBudgetUsd));
       }
     });
   });

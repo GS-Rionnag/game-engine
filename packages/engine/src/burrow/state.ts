@@ -219,6 +219,11 @@ function end(
 
 function directorTurn(d: Draft, a: Extract<BurrowAction, { t: "director.turn" }>): void {
   const seq = d.wb.seq;
+  if (a.costUsd !== undefined && a.costUsd > 0) d.wb.costUsd += a.costUsd;
+  if (d.wb.directorShareUsd !== undefined) {
+    const { directorShareUsd: _s, ...rest } = d.wb;
+    d.wb = rest;
+  }
   d.wb.turns = [
     ...d.wb.turns,
     {
@@ -306,10 +311,12 @@ function startOrder(d: Draft, a: Extract<BurrowAction, { t: "order.start" }>): v
     throw new IllegalAction(a.t, `order ${o.id} doesn't hold the lease on ${missing}`);
   }
   const { waitReason: _w, ...rest } = transition(o, "running");
+  const { budgetUsd: _b, ...fresh } = rest;
   putOrder(d, {
-    ...rest,
+    ...fresh,
     attempt: a.attempt,
     ...(o.startedAt === undefined && d.at !== undefined ? { startedAt: d.at } : {}),
+    ...(a.budgetUsd !== undefined ? { budgetUsd: a.budgetUsd } : {}),
   });
   d.events.push({ type: "order.started", orderId: o.id, attempt: a.attempt });
 }
@@ -380,8 +387,22 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
     case "director.turn":
       directorTurn(d, a);
       return;
-    case "director.failed":
-      return; // the wake/retry policy lives in the engine; the journal keeps the reason
+    case "director.failed": {
+      // The wake/retry policy lives in the engine; the journal keeps the reason (and the spend, Z-fix2).
+      if (a.costUsd !== undefined && a.costUsd > 0) d.wb.costUsd += a.costUsd;
+      const { directorShareUsd: _s, ...rest } = d.wb;
+      d.wb = rest;
+      return;
+    }
+    case "director.start":
+      d.wb = { ...d.wb, directorShareUsd: a.budgetUsd };
+      return;
+    case "order.cost": {
+      // Settles a run whose order already ended (Z-fix3): its share is no longer held.
+      const { budgetUsd: _b, ...o } = paidFor(d, orderOf(d, a.orderId, a.t), a.costUsd);
+      putOrder(d, o);
+      return;
+    }
     case "bot.spawn": {
       const b = a.bot;
       if (d.wb.bots[b.id]) throw new IllegalAction(a.t, `bot ${b.id} already exists`);
@@ -429,7 +450,8 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
       complete(d, a);
       return;
     case "order.end": {
-      const o = paidFor(d, orderOf(d, a.orderId, a.t), a.costUsd);
+      const paid = paidFor(d, orderOf(d, a.orderId, a.t), a.costUsd);
+      const o = a.settled ? unheld(paid) : paid;
       if (a.to === "input-required") {
         // Decision 10: a bot needs input. Not terminal; the lease stays with the order.
         putOrder(d, {
@@ -442,7 +464,7 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
       return;
     }
     case "order.retry": {
-      const o = paidFor(d, orderOf(d, a.orderId, a.t), a.costUsd);
+      const o = unheld(paidFor(d, orderOf(d, a.orderId, a.t), a.costUsd));
       putOrder(d, { ...transition(o, "admitted"), attempt: o.attempt + 1 });
       if (a.kind === "watchdog") {
         d.events.push({ type: "order.stalled", orderId: o.id, attempt: o.attempt });
@@ -600,6 +622,13 @@ function makesFiles(o: OrderRecord): boolean {
   return (roots[o.botType]?.length ?? 0) > 0;
 }
 
+/** The order's run settled (Z-fix3): it holds no share of the hard cap any more. */
+function unheld(o: OrderRecord): OrderRecord {
+  if (o.budgetUsd === undefined) return o;
+  const { budgetUsd: _b, ...rest } = o;
+  return rest;
+}
+
 /** A run that never completed still spent (Z-fix): its cost counts toward the build's and the order's. */
 function paidFor(d: Draft, o: OrderRecord, costUsd: number | undefined): OrderRecord {
   if (costUsd === undefined || !(costUsd > 0)) return o;
@@ -612,7 +641,7 @@ function complete(d: Draft, a: Extract<BurrowAction, { t: "order.complete" }>): 
   transition(o, "completed"); // legality first: a late result of an ended run throws, applies nothing
   d.wb.costUsd += a.costUsd;
   const paid: OrderRecord = {
-    ...o,
+    ...unheld(o),
     costUsd: o.costUsd + a.costUsd,
     ...(a.memoKey !== undefined ? { memoKey: a.memoKey } : {}),
   };

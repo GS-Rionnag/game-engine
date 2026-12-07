@@ -161,10 +161,13 @@ describe("needsSync", () => {
   const rec = (a: BurrowAction): JournalRecord => ({ seq: 1, at, a });
   const synced: BurrowAction["t"][] = [
     "order.admit",
+    // Write-ahead before a CLI is spawned (Z-fix4): the run's share must survive a crash.
+    "order.start",
     "order.complete",
     "order.end",
     "order.requeue",
     "director.turn",
+    "director.start",
     "build.start",
     "build.finish",
     "build.fail",

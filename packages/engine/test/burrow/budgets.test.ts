@@ -1,3 +1,4 @@
+import { ProviderError } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   applyRaise,
@@ -15,6 +16,7 @@ import {
   type TurnRecord,
   type Workbench,
 } from "../../src/burrow";
+import { createRunBudget, failedRunCost, runOnShare } from "../../src/burrow/budgets";
 import { makeConfig, makeOrder, makeWb } from "./helpers";
 
 const START = 1_000_000;
@@ -417,5 +419,72 @@ describe("continued limits (stored in wb.limits, WO12.B9b)", () => {
       maxOrders: MAX_ORDERS,
       maxDirectorTurns: MAX_DIRECTOR_TURNS,
     });
+  });
+});
+
+describe("the one rule for a failed run's cost (Z-fix3)", () => {
+  const cut = (kind: ConstructorParameters<typeof ProviderError>[0], costUsd?: number) =>
+    new ProviderError(kind, "x", undefined, undefined, costUsd);
+
+  it("a reported cost stands, $0 included; a rate limit or sign-in costs $0", () => {
+    expect(failedRunCost(cut("exited", 0.3), 1)).toBe(0.3);
+    expect(failedRunCost(cut("rate-limited", 0), 1)).toBe(0);
+    expect(failedRunCost(cut("exited", 0), 1)).toBe(0);
+    expect(failedRunCost(cut("rate-limited"), 1)).toBe(0);
+    expect(failedRunCost(cut("not-signed-in"), 1)).toBe(0);
+    expect(failedRunCost(cut("not-installed"), 1)).toBe(0);
+  });
+
+  it("a run cut off before it reported is charged its whole limit; a non-provider bug nothing", () => {
+    for (const kind of ["cancelled", "timeout", "exited", "bad-output"] as const) {
+      expect(failedRunCost(cut(kind), 0.7), kind).toBe(0.7);
+    }
+    expect(failedRunCost(Object.assign(new Error("a"), { name: "AbortError" }), 0.7)).toBe(0.7);
+    expect(failedRunCost(Object.assign(new Error("w"), { name: "WatchdogError" }), 0.7)).toBe(0.7);
+    expect(failedRunCost(new Error("a bug"), 0.7)).toBe(0);
+  });
+
+  it("three parallel runs on one share near the cap never hold or spend more than the share", async () => {
+    const budget = createRunBudget(1);
+    const limits: number[] = [];
+    let peakHeld = 0;
+    const gates: (() => void)[] = [];
+    /** A runaway run: it spends its whole limit, once all three have started. */
+    const runaway = (limitUsd: number) => {
+      limits.push(limitUsd);
+      peakHeld = Math.max(
+        peakHeld,
+        limits.reduce((a, b) => a + b, 0),
+      );
+      return new Promise<{ costUsd: number }>((r) => gates.push(() => r({ costUsd: limitUsd })));
+    };
+    const runs = [0.6, 0.6, 0.6].map((l) => runOnShare(budget, l, runaway));
+    // The third finds the share fully held by the two in flight: it never starts.
+    expect(limits).toEqual([0.6, 0.4]);
+    expect(budget.left()).toBe(0);
+    for (const g of gates) g();
+    const settled = await Promise.allSettled(runs);
+    expect(settled.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "rejected"]);
+    expect(peakHeld).toBeLessThanOrEqual(1 + 1e-9);
+    expect(budget.spentUsd).toBeCloseTo(1, 9);
+    expect(budget.left()).toBe(0);
+  });
+
+  it("a cut-off run on a share is charged its limit; a reported $0 counts as reported", async () => {
+    const budget = createRunBudget(1);
+    await expect(
+      runOnShare(budget, 0.3, async () => {
+        throw Object.assign(new Error("aborted"), { name: "AbortError" });
+      }),
+    ).rejects.toThrow();
+    expect(budget.spentUsd).toBeCloseTo(0.3, 9);
+    const zero = createRunBudget(1);
+    await expect(
+      runOnShare(zero, 0.3, async () => {
+        throw cut("rate-limited", 0);
+      }),
+    ).rejects.toThrow();
+    expect(zero).toMatchObject({ spentUsd: 0, reported: true });
+    expect(zero.left()).toBe(1);
   });
 });

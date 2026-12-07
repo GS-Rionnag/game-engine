@@ -20,7 +20,7 @@
  * (the engine, `validate`, the ledger) goes through `budgetLimits`.
  */
 
-import type { OrderId } from "@ce/contracts";
+import { ProviderError } from "@ce/contracts";
 import {
   CONTINUE_COST_STEP_SHARE,
   CONTINUE_ORDERS_STEP,
@@ -31,7 +31,7 @@ import {
   MIN_RUN_BUDGET_USD,
   STALL_FORCE_FINAL_TURNS,
 } from "./constants";
-import type { BudgetLimits, RunBudget, Workbench } from "./types";
+import type { BudgetLimits, RunBudget, RunShare, Workbench } from "./types";
 
 export type { BudgetLimits } from "./types";
 
@@ -306,24 +306,98 @@ export function checkBudgets(
 /** A reservation of `capUsd` that the order's provider runs spend from. @public */
 export function createRunBudget(capUsd: number): RunBudget {
   let spent = 0;
+  let held = 0;
+  let reported = false;
+  const spend = (usd: number): void => {
+    if (!Number.isFinite(usd)) return;
+    reported = true;
+    if (usd > 0) spent += usd;
+  };
+  const left = (): number => Math.max(0, capUsd - spent - held);
   return {
     capUsd,
     get spentUsd() {
       return spent;
     },
-    left: () => Math.max(0, capUsd - spent),
-    spend(usd) {
-      if (Number.isFinite(usd) && usd > 0) spent += usd;
+    get reported() {
+      return reported;
     },
+    left,
+    open(limitUsd): RunShare {
+      const limit = Math.max(0, Math.min(limitUsd, left()));
+      held += limit;
+      let open = true;
+      return {
+        limitUsd: limit,
+        settle(costUsd) {
+          if (!open) return;
+          open = false;
+          held -= limit;
+          spend(costUsd);
+        },
+      };
+    },
+    spend,
   };
 }
 
+/** Failures in which the CLI spent nothing: it never ran a model turn. */
+const NO_SPEND_KINDS: ReadonlySet<string> = new Set([
+  "not-installed",
+  "not-signed-in",
+  "rate-limited",
+]);
+
 /**
- * What a new order may still reserve: the hard cap less what the build spent and what the running orders reserved.
- * A reservation counts only while its order is `running` (once the order ends, its cost is in `wb.costUsd`).
+ * THE rule for what a failed provider run cost (Z-fix3; the adapter, every executor runner and the engine use it): a
+ * reported cost stands, $0 included; a failure in which the CLI spends nothing (not installed, not signed in, rate
+ * limited) costs $0; any other run cut off before it reported (abort, watchdog, kill, timeout, crash) is charged its
+ * whole limit; an error that is no provider failure at all (a bug before any run) costs nothing.
  */
-export function spendableUsd(wb: Workbench, reserved: ReadonlyMap<OrderId, number>): number {
+export function failedRunCost(error: unknown, limitUsd: number): number {
+  if (error instanceof ProviderError) {
+    if (error.costUsd !== undefined) return Math.max(0, error.costUsd);
+    return NO_SPEND_KINDS.has(error.kind) ? 0 : limitUsd;
+  }
+  const name = (error as { name?: unknown } | null)?.name;
+  return name === "AbortError" || name === "WatchdogError" ? limitUsd : 0;
+}
+
+/**
+ * What a new run may still reserve: the hard cap less what the build spent and what the live runs reserved (orders'
+ * runs and Director turns, keyed by run). A reservation is held until its run settled and its cost was recorded
+ * (Z-fix2: not while the order merely looks `running`, so a canceled run keeps it until it really ended).
+ */
+export function spendableUsd(wb: Workbench, reserved: ReadonlyMap<string, number>): number {
   let held = 0;
-  for (const [id, usd] of reserved) if (wb.orders[id]?.state === "running") held += usd;
+  for (const usd of reserved.values()) held += usd;
   return Math.max(0, budgetLimits(wb).hardCapUsd - wb.costUsd - held);
+}
+
+/**
+ * Runs one provider call on a share of `budget` (Z-fix3): its limit (`limitUsd` clipped to what is free) is held while
+ * it runs, so calls in parallel never exceed the share together, and its cost is settled by the one rule — a reported
+ * cost, else `failedRunCost`. Without a budget it runs on `limitUsd`.
+ */
+export async function runOnShare<T extends { costUsd?: number }>(
+  budget: RunBudget | undefined,
+  limitUsd: number,
+  run: (limitUsd: number) => Promise<T>,
+): Promise<T> {
+  const share = budget?.open(limitUsd);
+  const limit = share?.limitUsd ?? limitUsd;
+  if (share !== undefined && limit < MIN_RUN_BUDGET_USD) {
+    // Runs in flight hold the rest: starting on less could not finish anything.
+    share.settle(0);
+    throw new ProviderError("exited", "no budget left for this run under the hard cap");
+  }
+  try {
+    const r = await run(limit);
+    // No reported cost is unknown, and unknown is the worst case: the whole limit (Z-fix4).
+    share?.settle(r.costUsd ?? limit);
+    return r;
+  } catch (e) {
+    share?.settle(failedRunCost(e, limit));
+    throw e;
+  }
 }

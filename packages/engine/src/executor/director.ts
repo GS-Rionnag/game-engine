@@ -10,7 +10,8 @@
  * when the turn ends), as the engine loop does for bot runs.
  */
 import { type AgentProvider, DirectorTurn, ProviderError } from "@ce/contracts";
-import type { DirectorRunner } from "../burrow/types";
+import { runOnShare } from "../burrow/budgets";
+import type { DirectorRunner, DirectorSummary, RunBudget } from "../burrow/types";
 import { checkNoToolInit } from "../mcp/init-check";
 import { type Catalogue, entryOf, resolveRun } from "../stages/bots/catalogue";
 import type { PromptSource } from "../stages/bots/prompts";
@@ -30,7 +31,7 @@ export function createDirectorRunner(d: {
 }): DirectorRunner {
   const run = resolveRun(entryOf(d.catalogue, "director"));
   if (run.tools !== "" || run.mcp.length > 0) throw new Error("the Director runs with no tools");
-  return async (s, signal) => {
+  const runner = async (s: DirectorSummary, signal: AbortSignal, budget?: RunBudget) => {
     const ctl = new AbortController();
     const onOuter = () => ctl.abort(signal.reason);
     if (signal.aborted) onOuter();
@@ -41,33 +42,36 @@ export function createDirectorRunner(d: {
     const crash = (why: string) =>
       new ProviderError("exited", `Director startup check failed: ${why}`);
     try {
-      const r = await d.provider.run({
-        stage: "bot",
-        systemPrompt: `${d.prompts.get("director").trimEnd()}\n\n${s.static}`,
-        prompt: [botMarker("director"), neutralize(s.ledger), neutralize(s.delta)].join("\n\n"),
-        workKey: "bot-director",
-        output: DirectorTurn,
-        model: run.model,
-        tools: [],
-        settingSources: "",
-        strictMcpConfig: true,
-        maxTurns: run.maxTurns,
-        maxBudgetUsd: run.maxBudgetUsd,
-        timeoutMs: run.timeoutMs,
-        signal: ctl.signal,
-        onSpawn: (p, startedAt) => {
-          pid = p;
-          d.pids?.record(p, startedAt);
-        },
-        onInit: (init) => {
-          sawInit = true;
-          const c = checkNoToolInit(init);
-          if (!c.ok && initFailure === undefined) {
-            initFailure = c.reason;
-            ctl.abort(new Error("init"));
-          }
-        },
-      });
+      // On a share of the turn's budget (Z-fix3): settled with its cost by the one rule, cut-off runs included.
+      const r = await runOnShare(budget, run.maxBudgetUsd, (limitUsd) =>
+        d.provider.run({
+          stage: "bot",
+          systemPrompt: `${d.prompts.get("director").trimEnd()}\n\n${s.static}`,
+          prompt: [botMarker("director"), neutralize(s.ledger), neutralize(s.delta)].join("\n\n"),
+          workKey: "bot-director",
+          output: DirectorTurn,
+          model: run.model,
+          tools: [],
+          settingSources: "",
+          strictMcpConfig: true,
+          maxTurns: run.maxTurns,
+          maxBudgetUsd: limitUsd,
+          timeoutMs: run.timeoutMs,
+          signal: ctl.signal,
+          onSpawn: (p, startedAt) => {
+            pid = p;
+            d.pids?.record(p, startedAt);
+          },
+          onInit: (init) => {
+            sawInit = true;
+            const c = checkNoToolInit(init);
+            if (!c.ok && initFailure === undefined) {
+              initFailure = c.reason;
+              ctl.abort(new Error("init"));
+            }
+          },
+        }),
+      );
       if (initFailure !== undefined) throw crash(initFailure);
       if (!sawInit) throw crash("the run reported no system/init");
       return r.output;
@@ -79,4 +83,6 @@ export function createDirectorRunner(d: {
       if (pid !== undefined) d.pids?.remove(pid);
     }
   };
+  // The engine reserves this much of the hard cap before each turn (Z-fix2).
+  return Object.assign(runner, { budgetUsd: run.maxBudgetUsd });
 }

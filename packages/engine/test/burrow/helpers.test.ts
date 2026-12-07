@@ -309,6 +309,10 @@ describe("BurrowAction", () => {
     "budget.raise": true,
     "finding.waive": true,
     "critics.result": true,
+    // A canceled run's spend (Z-fix2).
+    "order.cost": true,
+    // A Director turn's share, journaled when it starts (Z-fix3).
+    "director.start": true,
   } as const satisfies Record<BurrowAction["t"], true>;
 
   /** Compile-time exhaustiveness: adding a member without a case fails at `never`. */
@@ -352,6 +356,8 @@ describe("BurrowAction", () => {
       case "budget.raise":
       case "finding.waive":
       case "critics.result":
+      case "order.cost":
+      case "director.start":
         return a.t;
       default: {
         const unreachable: never = a;
@@ -361,7 +367,7 @@ describe("BurrowAction", () => {
   }
 
   it("covers every action the split doc and Phase N §2.2 list", () => {
-    expect(Object.keys(TAGS)).toHaveLength(38);
+    expect(Object.keys(TAGS)).toHaveLength(40);
     expect(describeAction({ t: "crew.resume" })).toBe("crew.resume");
     expect(describeAction({ t: "order.admit", orderId: "o-1" })).toBe("order.admit");
     expect(

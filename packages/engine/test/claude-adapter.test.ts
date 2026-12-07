@@ -617,6 +617,60 @@ process.stdin.resume(); process.stdin.on("end", () => {
     expect(err.kind).toBe("timeout");
     expect(Date.now() - started).toBeLessThan(60_000);
   });
+
+  it("charges a run cut off before its result its whole --max-budget-usd; a run never spawned costs nothing (Z-fix2)", async () => {
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "success.jsonl"),
+      FAKE_CLAUDE_SLEEP_MS: "120000",
+    });
+    const cut = await failure(
+      new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        timeoutMs: 300,
+        maxBudgetUsd: 0.4,
+      }),
+    );
+    expect(cut.kind).toBe("timeout");
+    expect(cut.costUsd).toBe(0.4);
+    // Without a limit there is nothing to charge; an aborted-before-spawn run spent nothing.
+    const plain = await failure(
+      new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, timeoutMs: 300 }),
+    );
+    expect(plain.costUsd).toBeUndefined();
+    const never = await failure(
+      new ClaudeProvider().run({
+        ...base,
+        prompt: "x",
+        output: Mystery,
+        maxBudgetUsd: 0.4,
+        signal: AbortSignal.abort(),
+      }),
+    );
+    expect(never.kind).toBe("cancelled");
+    expect(never.costUsd).toBeUndefined();
+  });
+
+  it("charges a crash without a result its whole limit, and a rate limit nothing (Z-fix3, one rule)", async () => {
+    useFake({
+      FAKE_CLAUDE_FIXTURE: join(fixtures, "malformed.jsonl"),
+      FAKE_CLAUDE_EXIT_CODE: "3",
+      FAKE_CLAUDE_STDERR: "fatal: something broke",
+    });
+    const crash = await failure(
+      new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, maxBudgetUsd: 0.4 }),
+    );
+    expect(crash.kind).toBe("exited");
+    expect(crash.costUsd).toBe(0.4);
+    vi.unstubAllEnvs();
+    useFake({ FAKE_CLAUDE_FIXTURE: join(fixtures, "rate-limited.jsonl") });
+    const limited = await failure(
+      new ClaudeProvider().run({ ...base, prompt: "x", output: Mystery, maxBudgetUsd: 0.4 }),
+    );
+    expect(limited.kind).toBe("rate-limited");
+    expect(limited.costUsd ?? 0).toBe(0);
+  });
 });
 
 describe("ClaudeProvider per account", () => {

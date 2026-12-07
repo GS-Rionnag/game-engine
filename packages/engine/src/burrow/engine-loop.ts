@@ -52,7 +52,7 @@ import {
 } from "@ce/contracts";
 import { REPORT_ROLES, type ReportRole } from "../stages/bots/role-schemas";
 import { toRecords } from "../stages/bots/to-records";
-import { createRunBudget, spendableUsd } from "./budgets";
+import { createRunBudget, failedRunCost, spendableUsd } from "./budgets";
 import type { ChecksRunner } from "./checks-runner";
 import { CREW_CAPS, MIN_RUN_BUDGET_USD, START_WINDOW_MS, WATCHDOG_IDLE_MS } from "./constants";
 import { staleReads } from "./files";
@@ -105,6 +105,8 @@ export interface LoopHost {
   fail(reason: string): void;
   /** Asks for a full engine tick (budgets, pump, Director) soon. */
   kick(): void;
+  /** Live runs' reservations under the hard cap, by run key (orders here, Director turns in the engine). */
+  reserved: Map<string, number>;
 }
 
 export interface OrderLoop {
@@ -120,13 +122,34 @@ export interface OrderLoop {
 /** The cost field of an ended run's action: only a positive spend is recorded. */
 const paid = (usd: number): { costUsd?: number } => (usd > 0 ? { costUsd: usd } : {});
 
+/** An ending the run's settle writes: its cost, and (when the order held a share) that the share is settled. */
+const ended = (o: OrderRecord, usd: number): { costUsd?: number; settled?: true } => ({
+  ...paid(usd),
+  ...(o.budgetUsd !== undefined ? { settled: true as const } : {}),
+});
+
 /** The cost a provider error carries (every attempt's, `ProviderError.withCost`), else 0. */
 function costOf(error: unknown): number {
   const c = (error as { costUsd?: unknown } | null)?.costUsd;
   return typeof c === "number" && Number.isFinite(c) && c > 0 ? c : 0;
 }
 
+/**
+ * What a run that did not complete spent (Z-fix3): what its provider runs reported — a reported $0 included — else the
+ * one rule (`failedRunCost`): a run cut off before it reported anything (abort, watchdog, kill, timeout, crash) is
+ * charged its whole share; a failure that spends nothing (rate limit, sign-in) costs $0.
+ */
+function spentBy(run: Run, outcome: BotRunOutcome | undefined, error: unknown): number {
+  const b = run.budget;
+  if (b === undefined) return costOf(error);
+  if (outcome !== undefined || b.reported) return Math.max(b.spentUsd, costOf(error));
+  if (run.hung || run.ctl.signal.aborted) return b.capUsd;
+  return failedRunCost(error, b.capUsd);
+}
+
 interface Run {
+  /** Its reservation's key (Z-fix2). */
+  key: string;
   ctl: AbortController;
   /** `Workbench.version` when the run started: what it read. */
   startVersion: number;
@@ -258,8 +281,9 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
   const runs = new Map<OrderId, Run>();
   /** Retries in their backoff: order → earliest start. */
   const notBefore = new Map<OrderId, number>();
-  /** Running orders' reservations under the hard cap (Z-fix), released when their cost is recorded. */
-  const reserved = new Map<OrderId, number>();
+  /** Live runs' reservations under the hard cap (shared with the Director's turns), by run key (Z-fix2). */
+  const reserved = host.reserved;
+  let runSeq = 0;
   const retryTimers = new Map<OrderId, () => void>();
   const prefix: Record<string, PrefixLeader> = {};
   /** Heads-ups already delivered, per bot (journal seq). */
@@ -378,7 +402,8 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
       budget = createRunBudget(share);
     }
     const attempt = Math.max(1, o.attempt);
-    if (!host.commit({ t: "order.start", orderId: id, attempt, readVersions: {} })) return;
+    const start = { t: "order.start", orderId: id, attempt, readVersions: {} } as const;
+    if (!host.commit(budget ? { ...start, budgetUsd: budget.capUsd } : start)) return;
     const now = clock.now();
     lastSpawnAt = now;
     const p = prefix[o.prefixKey];
@@ -390,10 +415,12 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
       ctl: new AbortController(),
       startVersion: host.wb().version,
       hung: false,
+      key: `order:${id}:${++runSeq}`,
       ...(budget !== undefined ? { budget } : {}),
     };
     runs.set(id, run);
-    if (budget !== undefined) reserved.set(id, budget.capUsd);
+    // Held until the run settled and its cost is recorded, whatever happens to the order meanwhile (Z-fix2).
+    if (budget !== undefined) reserved.set(run.key, budget.capUsd);
     void execute(id, run);
   }
 
@@ -530,18 +557,28 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     putKey: string | undefined,
   ): Promise<void> {
     if (runs.get(id) === run) runs.delete(id);
+    const release = () => reserved.delete(run.key);
     const o = host.wb().orders[id];
+    const spent = spentBy(run, outcome, error);
     if (!host.live() || !o || o.state !== "running") {
-      if (reserved.get(id) === run.budget?.capUsd) reserved.delete(id);
-      return; // ended meanwhile (canceled)
+      // Ended meanwhile (canceled mid-run): what the run spent still counts, recorded on its own; that also settles
+      // the share the order still holds (Z-fix3).
+      const cost =
+        outcome?.kind === "done" ? Math.max(outcome.costUsd, run.budget?.spentUsd ?? 0) : spent;
+      if (o && host.live() && (cost > 0 || o.budgetUsd !== undefined)) {
+        host.commit({ t: "order.cost", orderId: id, costUsd: Math.max(0, cost) });
+      }
+      release();
+      host.kick();
+      return;
     }
-    // What the run spent when it did not complete: what its provider runs reported, else the error's own cost.
-    const spent = Math.max(run.budget?.spentUsd ?? 0, costOf(error));
-    if (outcome?.kind === "done" && records) await onDone(o, outcome, records, putKey);
-    else if (outcome && outcome.kind !== "done") onOutcome(o, outcome, spent);
+    if (outcome?.kind === "done" && records) {
+      // A completed run is charged what it reported or what its provider runs spent, whichever is more (Z-fix4).
+      const paidUsd = Math.max(outcome.costUsd, run.budget?.spentUsd ?? 0);
+      await onDone(o, { ...outcome, costUsd: paidUsd }, records, putKey, release);
+    } else if (outcome && outcome.kind !== "done") onOutcome(o, outcome, spent);
     else onError(o, error, spent);
-    // Released once the order's cost is recorded (a reservation counts only while its order runs).
-    if (reserved.get(id) === run.budget?.capUsd) reserved.delete(id);
+    release();
     host.kick();
     const drained = !Object.values(host.wb().orders).some((x) => LIVE_STATES.includes(x.state));
     if (drained && host.live()) host.trigger("drain");
@@ -555,7 +592,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         orderId: o.id,
         to: "rejected",
         reason: outcome.reason,
-        ...paid(spent),
+        ...ended(o, spent),
       });
       return;
     }
@@ -565,7 +602,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         orderId: o.id,
         to: "input-required",
         reason: outcome.question,
-        ...paid(spent),
+        ...ended(o, spent),
       });
       host.trigger("input-required");
     }
@@ -582,6 +619,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     outcome: Done,
     records: BurrowAction[],
     putKey: string | undefined,
+    release: () => void,
   ): Promise<void> {
     const refusal = followUpRefusal(host.wb(), records);
     if (refusal !== null) {
@@ -591,7 +629,16 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     const [head, ...rest] = records;
     if (head?.t !== "order.complete") return;
     // Always the fresh key (absent for a memo hit): a re-run records the key it was computed with.
-    const ok = host.commit({ ...head, ...(putKey !== undefined ? { memoKey: putKey } : {}) });
+    const ok = host.commit({
+      ...head,
+      costUsd: Math.max(head.costUsd, outcome.costUsd),
+      ...(putKey !== undefined ? { memoKey: putKey } : {}),
+    });
+    if (!ok && (outcome.costUsd > 0 || host.wb().orders[o.id]?.budgetUsd !== undefined)) {
+      host.commit({ t: "order.cost", orderId: o.id, costUsd: Math.max(0, outcome.costUsd) });
+    }
+    // The cost is in `wb.costUsd` now: the reservation goes before the (long) checks.
+    release();
     if (!ok || host.wb().orders[o.id]?.state !== "completed") return;
     for (const a of rest) if (!host.commit(a)) return;
     if (putKey !== undefined) host.memo.put(putKey, outcome).catch(noop);
@@ -618,7 +665,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
       orderId: o.id,
       to: "failed",
       reason: `The bot's report could not be recorded: ${clip(why, 300)}`,
-      ...paid(spent),
+      ...ended(o, spent),
     });
   }
 
@@ -634,7 +681,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         orderId: o.id,
         to: "canceled",
         reason: "the run was stopped",
-        ...paid(spent),
+        ...ended(o, spent),
       });
       return;
     }
@@ -691,7 +738,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           orderId: o.id,
           to: "interrupted",
           reason: `paused: ${why}`,
-          ...paid(spent),
+          ...ended(o, spent),
         });
         host.commit({ t: "order.requeue", orderId: o.id });
         host.commit({
@@ -708,7 +755,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           orderId: o.id,
           to: "failed",
           reason: d.reason,
-          ...paid(spent),
+          ...ended(o, spent),
         });
         return;
       case "fail":
@@ -721,7 +768,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           orderId: o.id,
           to: "failed",
           reason: d.reason,
-          ...paid(spent),
+          ...ended(o, spent),
         });
         return;
     }

@@ -3,9 +3,16 @@
  * MCP sessions and `game_*` tools, on the REAL game-kit runtime headless; then the play checks prove what the session
  * recorded (`testerProof`, `replayProof`, `fuzz`), and a panel outcome becomes `critics.result`.
  */
-import type { CriticReport, Finding, ProofResult } from "@ce/contracts";
+import { type CriticReport, type Finding, type ProofResult, ProviderError } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
-import { createChecksRunner, reduce, type TesterReport, type Workbench } from "../../src/burrow";
+import {
+  type BotRunRequest,
+  createChecksRunner,
+  reduce,
+  type TesterReport,
+  type Workbench,
+} from "../../src/burrow";
+import { createRunBudget } from "../../src/burrow/budgets";
 import { CriticsOutcome } from "../../src/burrow/checks-runner";
 import { createBotExecutor, type PlayService } from "../../src/executor";
 import { createKitTools } from "../../src/mcp/tools/kit-tools";
@@ -35,6 +42,7 @@ async function setup(o: {
   scripts: Script[];
   wb?: Partial<Workbench>;
   seeds?: number[];
+  canned?: { costUsd?: number };
 }) {
   const port = kitPort();
   const blobs = memoryBlobs();
@@ -43,6 +51,7 @@ async function setup(o: {
   const h = await harness({
     role: o.role,
     scripts: o.scripts,
+    ...(o.canned !== undefined ? { canned: o.canned } : {}),
     tools: (contexts) => [...createKitTools(contexts), ...createPlayTools(contexts)],
     wb: {
       game: KIT_GAME,
@@ -67,7 +76,15 @@ async function setup(o: {
     sessions: log,
     fuzz: { seeds: [1], frames: 120 },
   });
-  return { h, port, blobs, log, play, checks, run: () => executor.run(h.request()) };
+  return {
+    h,
+    port,
+    blobs,
+    log,
+    play,
+    checks,
+    run: (over: Partial<Omit<BotRunRequest, "order">> = {}) => executor.run(h.request(over)),
+  };
 }
 
 describe("tester runner (C28)", () => {
@@ -332,6 +349,33 @@ describe("critic panel (C30)", () => {
       ["f-3", "accessibility", "verified", "nit", 1],
     ]);
     expect(outcome.findings[1]?.droppedReason).toBe("the same problem as f-1 (judge)");
+  });
+
+  it("an aborted critic vote is charged its whole limit before the abort is rethrown (Z-fix4)", async () => {
+    const ctl = new AbortController();
+    const s = await setup({
+      role: "critic",
+      wb: { ...PASSED, config: makeConfig({ critics: "full" }) },
+      canned: { costUsd: 0 },
+      scripts: [
+        async (cli) => {
+          if (cli.req.prompt.startsWith("[[bot:critic:vote]]")) {
+            ctl.abort();
+            throw new ProviderError("cancelled", "Run cancelled");
+          }
+          await walk(cli, 30);
+          return { findings: [finding({ severity: "blocker", claim: "Jump is dead." })] };
+        },
+      ],
+    });
+    const budget = createRunBudget(5);
+    await expect(s.run({ budget, signal: ctl.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    // The personas reported $0; every vote that started was cut off: charged its $0.10 limit.
+    const votes = s.h.provider.requests.filter((r) => r.prompt.startsWith("[[bot:critic:vote]]"));
+    expect(votes.length).toBeGreaterThanOrEqual(1);
+    expect(budget.spentUsd).toBeCloseTo(0.1 * votes.length, 9);
   });
 
   it("a quick panel whose persona never gives a valid report is retried once, then fails: never a clean review", async () => {

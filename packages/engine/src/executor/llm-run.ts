@@ -33,6 +33,7 @@ import {
 } from "@ce/contracts";
 import type { z } from "zod";
 import { approvedBrief } from "../burrow/brief-gate";
+import { runOnShare } from "../burrow/budgets";
 import { MIN_RUN_BUDGET_USD } from "../burrow/constants";
 import { reduce } from "../burrow/state";
 import type { BotRunOutcome, BotRunRequest, BurrowAction, Clock, Workbench } from "../burrow/types";
@@ -254,48 +255,50 @@ export async function runLlmBot(
     };
     cancelMonitor = d.clock.setTimer(MONITOR_MS, tick);
     try {
-      const r: AgentRunResult<unknown> = await d.provider.run({
-        stage: "bot",
-        systemPrompt,
-        prompt: buildStdin(i),
-        workKey: `bot-${o.botType}`,
-        output: schema,
-        model: run.model,
-        maxTurns: run.maxTurns,
-        maxBudgetUsd: budgetUsd,
-        timeoutMs: run.timeoutMs,
-        signal: ctl.signal,
-        ...options,
-        ...(options.mcpConfig !== undefined ? { mcpConfig: withTimeout(options.mcpConfig) } : {}),
-        tools: [],
-        settingSources: "",
-        env: { ...options.env, ...CLI_RUN_SETTINGS.env },
-        onInit: (init: ProviderInit) => {
-          sawInit = true;
-          const c = checkMcpInit(init, session, BOT_ALLOWED_BUILTINS);
-          if (!c.ok && initFailure === undefined) {
-            initFailure = c.reason;
-            ctl.abort(new Error("mcp init"));
-          }
-        },
-        onEvent: (e: ProviderEvent) => {
-          if (e.type !== "rate-limit") return;
-          req.onRateLimit?.({
-            status: e.status,
-            ...(e.utilization !== undefined ? { utilization: e.utilization } : {}),
-            ...(e.resetsAt !== undefined ? { resetsAtMs: e.resetsAt * 1000 } : {}),
-          });
-        },
-        onActivity: () => req.onActivity(),
-        onSpawn: (pid, startedAt) => req.onSpawn(pid, startedAt),
-        onProgress: (fieldPath, textDelta) => req.onProgress(fieldPath, textDelta),
-      });
+      // On a share of the order's budget: held while it runs, settled with its cost by the one rule (Z-fix3).
+      const r: AgentRunResult<unknown> = await runOnShare(req.budget, budgetUsd, (limitUsd) =>
+        d.provider.run({
+          stage: "bot",
+          systemPrompt,
+          prompt: buildStdin(i),
+          workKey: `bot-${o.botType}`,
+          output: schema,
+          model: run.model,
+          maxTurns: run.maxTurns,
+          maxBudgetUsd: limitUsd,
+          timeoutMs: run.timeoutMs,
+          signal: ctl.signal,
+          ...options,
+          ...(options.mcpConfig !== undefined ? { mcpConfig: withTimeout(options.mcpConfig) } : {}),
+          tools: [],
+          settingSources: "",
+          env: { ...options.env, ...CLI_RUN_SETTINGS.env },
+          onInit: (init: ProviderInit) => {
+            sawInit = true;
+            const c = checkMcpInit(init, session, BOT_ALLOWED_BUILTINS);
+            if (!c.ok && initFailure === undefined) {
+              initFailure = c.reason;
+              ctl.abort(new Error("mcp init"));
+            }
+          },
+          onEvent: (e: ProviderEvent) => {
+            if (e.type !== "rate-limit") return;
+            req.onRateLimit?.({
+              status: e.status,
+              ...(e.utilization !== undefined ? { utilization: e.utilization } : {}),
+              ...(e.resetsAt !== undefined ? { resetsAtMs: e.resetsAt * 1000 } : {}),
+            });
+          },
+          onActivity: () => req.onActivity(),
+          onSpawn: (pid, startedAt) => req.onSpawn(pid, startedAt),
+          onProgress: (fieldPath, textDelta) => req.onProgress(fieldPath, textDelta),
+        }),
+      );
       if (initFailure !== undefined) {
         throw new ProviderError("exited", `MCP startup check failed: ${initFailure}`);
       }
       if (!sawInit) throw new ProviderError("exited", "the run reported no system/init");
       const cost = r.costUsd ?? 0;
-      req.budget?.spend(cost);
       req.onUsage({
         ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}),
         ...(r.usage?.cacheReadTokens !== undefined
@@ -307,8 +310,6 @@ export async function runLlmBot(
       });
       return { kind: "ok", output: r.output, costUsd: cost };
     } catch (e) {
-      // A failed run's reported cost is spent from the order's share too (Z-fix).
-      if (e instanceof ProviderError && e.costUsd !== undefined) req.budget?.spend(e.costUsd);
       if (initFailure !== undefined) {
         throw new ProviderError("exited", `MCP startup check failed: ${initFailure}`);
       }
