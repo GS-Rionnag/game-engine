@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./components/Button";
 import { ToastProvider } from "./components/Toast";
+import { UsageMeter } from "./components/Usage/UsagePill";
 import { Settings } from "./screens/Settings/Settings";
 import {
   closeSettings,
@@ -109,20 +110,23 @@ export function App() {
               </button>
             ))}
           </nav>
-          <Button
-            ref={gear}
-            variant="ghost"
-            size="sm"
-            data-testid="settings-button"
-            aria-expanded={settingsOpen}
-            aria-controls={settingsOpen ? settingsId : undefined}
-            aria-keyshortcuts="Control+Comma Meta+Comma"
-            leadingIcon={<GearIcon />}
-            onClick={() => (settingsOpen ? back() : setNav(openSettings))}
-            className={settingsOpen ? "bg-accent-wash text-accent" : ""}
-          >
-            Settings
-          </Button>
+          <div className="flex items-center gap-2">
+            <UsageMeter />
+            <Button
+              ref={gear}
+              variant="ghost"
+              size="sm"
+              data-testid="settings-button"
+              aria-expanded={settingsOpen}
+              aria-controls={settingsOpen ? settingsId : undefined}
+              aria-keyshortcuts="Control+Comma Meta+Comma"
+              leadingIcon={<GearIcon />}
+              onClick={() => (settingsOpen ? back() : setNav(openSettings))}
+              className={settingsOpen ? "bg-accent-wash text-accent" : ""}
+            >
+              Settings
+            </Button>
+          </div>
         </header>
         {/* Studio and a visited World stay mounted (hidden) so a running build and the explorer's place survive. */}
         <div ref={screenRef("studio")} hidden={nav.screen !== "studio"} className="flex-1">
