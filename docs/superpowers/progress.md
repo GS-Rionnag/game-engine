@@ -387,3 +387,8 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   (5f54ec8; owner signed off the screenshots; check 4046 tests, e2e 13/13 hidden; layout check runs as
   `npm run test-layout`). Running: Z integration (full hidden e2e build, real kit re-pin, L scripts, leftovers).
   Next: L1 live build ($12 hard) → GO/NO-GO report to the owner.
+- 2026-12-07 — Z merged (f839ff9), dev StrictMode feed fix + `npm run demo` (62138a6), hard budget cap with per-run
+  reservations, worst-case charging and write-ahead start records (e738080; 3 review rounds). **L1 run 1: NO-GO,
+  $0.17** (Director only): two good rounds, then 4 brief proposals rejected for provenance marks (`playerRole` "user")
+  and you-decide featured ids → the forced turn failed the build. Fix order Z-L1 running (engine stamps provenance,
+  you-decide featured from the world, repair loop); then L1 once more per the H46 ladder.
