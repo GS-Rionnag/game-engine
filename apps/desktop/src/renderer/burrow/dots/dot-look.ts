@@ -40,8 +40,8 @@ export const DOT_LOOKS: Partial<Record<BotType, DotLook>> = {
     light: "#2b3042",
     dark: "#f3eee2",
     grain: "round",
-    icon: "flag",
-    work: "flag",
+    icon: "crown",
+    work: "crown",
     scale: 1.4,
   },
   archivist: {

@@ -209,6 +209,7 @@ const f32 = (a: Float32Array, i: number) => a[i] as number;
 function placementOf(id: GlyphId, projector: boolean): Placement {
   if (!projector) return { share: 1, ox: 0, oy: 0, scale: 1.25 };
   if (id === "window") return { share: 0.55, ox: 0, oy: -2.65, scale: 1.45 };
+  if (id === "crown") return { share: 0.34, ox: 0, oy: -1.62, scale: 0.74 }; // worn, just above the head
   if (id === "z") return { share: 0.1, ox: 0.95, oy: -1.55, scale: 0.42 };
   if (id === "clock") return { share: 0.26, ox: 0, oy: -2.05, scale: 0.72 };
   if (id === "check") return { share: 0.3, ox: 0, oy: -2.15, scale: 0.85 };
@@ -406,13 +407,11 @@ export class Swarm {
     const rng = seeded(seed);
     const density = st.bodyCount / 320;
     const nBody = Math.round(st.bodyCount * look.scale * look.scale);
-    const trait: Trait = input.type === "director" ? "orbit" : variant.trait;
+    const trait: Trait = input.type === "director" ? "none" : variant.trait; // the Director has its crown
     const nTrait =
       trait === "antenna" || trait === "tuft" ? Math.max(5, Math.round(14 * density)) : 0;
     const nOrbit =
-      (trait === "orbit"
-        ? Math.max(5, Math.round((input.type === "director" ? 18 : 18) * density))
-        : 0) + (input.lead ? 3 : 0);
+      (trait === "orbit" ? Math.max(5, Math.round(18 * density)) : 0) + (input.lead ? 3 : 0);
     const nEye = st.eyeCount * 2;
     const nCourier = COURIERS_PER_FLIGHT * MAX_FLIGHTS;
     const n = 1 + nBody + nTrait + nOrbit + nEye + nCourier;
@@ -1038,16 +1037,15 @@ export class Swarm {
           return;
         }
         if (kd === ORBIT) {
-          // The Director's halo above the head, a copy's tilted ring round its middle, a lead's red satellites.
+          // A copy's tilted ring round its middle; a lead's red satellites.
           const lead = d.input.lead ? 3 : 0;
           const isLead = slot >= d.nOrbit - lead;
           const m = isLead ? lead : d.nOrbit - lead;
           const idx = isLead ? slot - (d.nOrbit - lead) : slot;
           const a = (idx / Math.max(1, m)) * Math.PI * 2 + (f.quiet ? 0 : t * (isLead ? 1.6 : 0.7));
-          const halo = !isLead && d.input.type === "director";
-          const rx = isLead ? 1.32 : halo ? 0.7 : 1.55;
-          const ry = isLead ? 0.3 : halo ? 0.16 : 0.34;
-          const oy = isLead ? -0.15 : halo ? -1.3 : 0.1;
+          const rx = isLead ? 1.32 : 1.55;
+          const ry = isLead ? 0.3 : 0.34;
+          const oy = isLead ? -0.15 : 0.1;
           this.place(
             d,
             i,

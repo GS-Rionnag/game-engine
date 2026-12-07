@@ -27,7 +27,7 @@ export const GLYPHS = [
   "book",
   "layout",
   "lines",
-  "flag",
+  "crown",
   "star",
   "question",
   "check",
@@ -426,16 +426,28 @@ const PIECES: Record<GlyphId, Piece[]> = {
       0,
     ),
   ],
-  flag: [
+  // Three jewelled points on a band. Unrolled flat it is the still icon; working, it wraps into a ring (the points
+  // a third of the way round from each other) and turns.
+  crown: [
+    rect(-0.95, 0.18, 1.9, 0.26, 0),
     st(
       [
-        [-0.75, -0.95],
-        [-0.75, 0.95],
+        [-0.95, 0.18],
+        [-0.95, 0],
+        [-0.633, -0.6],
+        [-0.317, 0],
+        [0, -0.76],
+        [0.317, 0],
+        [0.633, -0.6],
+        [0.95, 0],
+        [0.95, 0.18],
       ],
-      0,
-      0.05,
+      1,
+      0.055,
     ),
-    rect(-0.72, -0.9, 1.6, 0.85, 1),
+    disc(0, -0.87, 0.11, 0.11, 2),
+    disc(-0.633, -0.7, 0.085, 0.085, 2),
+    disc(0.633, -0.7, 0.085, 0.085, 2),
   ],
   star: [st(starPts(0, 0.04, 0.95, 0.4), 1)],
   question: [
@@ -590,6 +602,8 @@ export function glyphShape(id: GlyphId, n: number, seed: string): Shape {
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 const fract = (v: number) => v - Math.floor(v);
+/** Half the crown's flat width: x = ±CROWN_HALF meet at the back of the ring. */
+const CROWN_HALF = 0.95;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 function rotateAbout(out: Float32Array, x: number, y: number, px: number, py: number, a: number) {
   const c = Math.cos(a);
@@ -736,11 +750,16 @@ export function moveGlyphPoint(
       }
       return;
     }
-    case "flag": {
-      if (part !== 1) return;
-      const k = (x + 0.72) / 1.6;
-      out[1] = y + 0.12 * k * Math.sin(x * 4 - t * 5);
-      out[0] = x - 0.04 * k * (1 + Math.sin(t * 5 - x * 4));
+    case "crown": {
+      // The flat crown curls into a ring (its width is the whole way round) and turns, seen from a little above:
+      // the front sits lower, the back is dimmed.
+      const e = Math.min(1, t / 0.6);
+      const k = e * e * (3 - 2 * e);
+      const a = (x * Math.PI) / CROWN_HALF + t * 1.25;
+      const z = Math.cos(a);
+      out[0] = x + (0.82 * Math.sin(a) - x) * k;
+      out[1] = y + 0.15 * z * k;
+      out[2] = 1 - 0.78 * k * Math.min(1, Math.max(0, (0.3 - z) / 0.6));
       return;
     }
     case "star": {

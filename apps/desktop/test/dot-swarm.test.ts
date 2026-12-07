@@ -187,6 +187,40 @@ describe("swarm", () => {
     expect(hiddenAt(3.4 + 4.35)).toBe(0); // the next loop, holding again
   });
 
+  it("the Director wears a crown that turns as a ring while working", () => {
+    const look = dotLookOf("director");
+    expect(look.icon).toBe("crown");
+    expect(look.work).toBe("crown");
+    const out = new Float32Array(3);
+    const g = glyphShape("crown", 200, "c");
+    // At t = 0 the crown is its flat still icon.
+    moveGlyphPoint("crown", 0, 0.5, 0.3, 0, out);
+    expect([out[0], out[1], out[2]]).toEqual([0.5, Math.fround(0.3), 1]);
+    // Turning: the ring keeps its width, the back is dimmed, and it moves on over time.
+    const spread = (t: number) => {
+      let lo = 9;
+      let hi = -9;
+      let dim = 0;
+      for (let i = 0; i < g.n; i++) {
+        moveGlyphPoint("crown", g.part[i] ?? 0, g.x[i] as number, g.y[i] as number, t, out);
+        lo = Math.min(lo, out[0] as number);
+        hi = Math.max(hi, out[0] as number);
+        if ((out[2] as number) < 0.6) dim++;
+      }
+      return { lo, hi, dim };
+    };
+    for (const t of [1, 2.3, 4.1]) {
+      const s = spread(t);
+      expect(s.lo).toBeGreaterThan(-0.83);
+      expect(s.hi).toBeLessThan(0.83);
+      expect(s.dim).toBeGreaterThan(g.n * 0.2);
+    }
+    moveGlyphPoint("crown", 1, 0, -0.74, 1, out);
+    const a = out[0];
+    moveGlyphPoint("crown", 1, 0, -0.74, 1.3, out);
+    expect(out[0]).not.toBeCloseTo(a as number, 2);
+  });
+
   it("working peels part of the swarm into a symbol above the head", () => {
     const s = new Swarm();
     s.sync([dot()]);
