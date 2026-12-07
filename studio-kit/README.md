@@ -18,8 +18,10 @@ app-toolset skills (`skills-lock.json` at the repo root) into `studio-kit/`. See
 | `skills/pixijs/` | `pixijs/pixijs-skills@93784384269b1d8677fb2ae166c81d750cba4281`, the `pixijs` skill only (MIT) | pixi.js 8.23.0 |
 | `skills/three/` | `docs/llms-full.txt` of `mrdoob/three.js` at tag `r187` (commit `7e89746a687bb88271253698fa108b1dd59825d0`; MIT), split into a router `SKILL.md` + 23 `references/` files | three 0.187.0 (r187) |
 | `skills/three-core/<12 skills>` | `CloudAI-X/threejs-skills@0e181866f095b5f06d005133876e926515390d95`, the 12 non-React-Three-Fiber topic skills (MIT) | three 0.187.0 (written for r186) |
+| `skills/ours/<23 skills>` | written for the studio (batch 2, see "Our own skills"); `source.type` is `ours` | |
+| `roles.json` | which skills each bot role gets (core in the system prompt, on demand through `kit_read`) | |
 | `licenses/` | upstream licence texts | |
-| `skills-lock.json` | provenance, sha256 of every vendored file, strip notes | |
+| `skills-lock.json` | provenance, sha256 of every vendored and our own file, strip notes | |
 
 `pixijs-3d` is held (not vendored). Upstream `phaser` master targets unreleased 4.3.0; the kit uses the
 skills that shipped inside the 4.2.1 tarball.
@@ -55,6 +57,49 @@ not a studio engine).
 
 `README.md` itself is not covered by the lock (the lock covers only vendored skill and licence files).
 
+## Our own skills (`skills/ours/`)
+
+Batch 2 (bundle RK2) is written from scratch for this studio's real APIs: the game kit's `ce.*` facade and fixed-timestep
+loop, the template layout, the contracts (`DesignMeta`, `ActionMap`, findings, reports) and the engine tools (`fs_read`,
+`fs_list`, `fs_search`, `fs_write`, `fs_edit`, `fs_delete`, `build_check`, `strings_extract`, `kit_list`, `kit_read`,
+`world_search`, `world_get`, and the play tools `game_act`, `game_sequence`, `game_wait`, `game_rewind`, `game_reset`,
+`game_look`, `game_investigate`). **No external skill text was copied or adapted**, so no entry has `adaptedFrom` and no
+new licence file is needed. The ideas (core-loop contract, game-feel tiers, softlock checks, accessibility categories) are
+common practice, restated here. The ZzFX recipes were measured with the kit's own synthesiser (`zzfxSamples`) for length and
+pitch direction.
+
+| Role | Skills |
+|---|---|
+| designer | core `game-design-core`; on demand `genre-platformer`, `genre-arcade`, `genre-top-down`, `genre-puzzle`, `genre-physics`, `genre-3d-explore` |
+| artist | core `art-direction`; on demand, by engine, the vendored render skills (Phaser `graphics-and-shapes`, `render-textures`, `sprites-and-images`; Pixi `pixijs`; Three `three-core/threejs-geometry`, `threejs-materials`) |
+| sound | core `sound-design` (ZzFX) |
+| scribe | core `in-character-lines`; on demand `dialogue-data`, `cognitive-a11y` |
+| inspector | core `canon-adjudication` |
+| tester | core `playtest-bot` |
+| critic | core `playtest-bot`; on demand `game-a11y-audit`; by persona `persona-newcomer`, `persona-speedrunner`, `persona-art-critic`, `persona-accessibility`, `persona-lore-pedant` |
+
+Written but not mapped here (RK1 maps the coder when its own skills exist): `game-feel-web`, `input-camera-loop` and
+`perf-budget` are the coder's shared on-demand skills. RK1 also adds `ours/tester-api` to the designer, tester and critic
+on-demand lists, and every role that needs `sandbox-rules`, `world-sdk`, `build-fix` or `game-template-{engine}`.
+
+`byPersona` keys are the contract's persona ids (`confused-newcomer`, `speedrunner`, `grumpy-art-critic`,
+`accessibility-advocate`, `lore-pedant`) plus the short names the plan uses (`newcomer`, `art-critic`, `accessibility`); a
+persona with no entry (`completionist`, `chaos-gremlin`, which is the engine fuzz) gets the base critic skills.
+
+Rules every skill of ours follows (checked by the lock test): `SKILL.md` at most 400 lines, each reference at most 600,
+frontmatter `name` equal to the folder and a `description` of at most 300 characters, lines of at most 200 characters outside
+code blocks (`fs_read` and `kit_read` cannot show the rest of a single line over about 20 to 23 KiB), LF line endings.
+
+### Adding or changing one of ours
+
+1. Edit the files under `skills/ours/<name>/` (a `SKILL.md`, optional `references/*.md`).
+2. `node tools/studio-kit/lock-ours.mjs` records the new hashes, adds entries for new folders and drops entries whose folder is
+   gone. It keeps `adaptedFrom`; if any external text is adapted, add `adaptedFrom` (`repo`, pinned `commit`, `license` as a
+   `licenses/` file that is also in the lock, `note`) by hand and copy the licence text into `licenses/`.
+3. Map the skill in `roles.json` (format: the frozen plan, `v: 1`; ids are folder paths under `skills/`; only `{engine}` and a
+   trailing `/*` are tokens).
+4. `npx vitest run --project tools` (part of `npm run check`) runs `tools/studio-kit/lock.test.mjs`.
+
 ## Edits to upstream files
 
 Every edit is minimal, marked with a `<!-- studio-kit: removed … (reason) -->` comment, and listed under
@@ -78,7 +123,9 @@ the new pixi.js), read every file, strip per the rules above, replace the folder
 
 ## Re-verify hashes
 
-From the repo root (prints nothing and exits 0 when every file matches the lock):
+`npx vitest run --project tools` (and so `npm run check`) fails if any locked file's hash differs, if a file under `skills/` or
+`licenses/` is not in the lock, if one of our skills breaks the rules above, or if `roles.json` names an id that is not a lock
+entry. The same hash check by hand, from the repo root (prints nothing and exits 0 when every file matches the lock):
 
 ```sh
 node -e '

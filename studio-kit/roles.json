@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "roles": {
+    "designer": {
+      "core": ["ours/game-design-core"],
+      "onDemand": [
+        "ours/genre-platformer",
+        "ours/genre-arcade",
+        "ours/genre-top-down",
+        "ours/genre-puzzle",
+        "ours/genre-physics",
+        "ours/genre-3d-explore"
+      ]
+    },
+    "artist": {
+      "core": ["ours/art-direction"],
+      "byEngine": {
+        "phaser": {
+          "onDemand": ["phaser/graphics-and-shapes", "phaser/render-textures", "phaser/sprites-and-images"]
+        },
+        "pixi": { "onDemand": ["pixijs"] },
+        "three": { "onDemand": ["three-core/threejs-geometry", "three-core/threejs-materials"] },
+        "canvas": {}
+      }
+    },
+    "sound": { "core": ["ours/sound-design"] },
+    "scribe": {
+      "core": ["ours/in-character-lines"],
+      "onDemand": ["ours/dialogue-data", "ours/cognitive-a11y"]
+    },
+    "inspector": { "core": ["ours/canon-adjudication"] },
+    "tester": { "core": ["ours/playtest-bot"] },
+    "critic": {
+      "core": ["ours/playtest-bot"],
+      "onDemand": ["ours/game-a11y-audit"],
+      "byPersona": {
+        "confused-newcomer": { "core": ["ours/persona-newcomer"] },
+        "newcomer": { "core": ["ours/persona-newcomer"] },
+        "speedrunner": { "core": ["ours/persona-speedrunner"] },
+        "grumpy-art-critic": { "core": ["ours/persona-art-critic"] },
+        "art-critic": { "core": ["ours/persona-art-critic"] },
+        "accessibility-advocate": { "core": ["ours/persona-accessibility"] },
+        "accessibility": { "core": ["ours/persona-accessibility"] },
+        "lore-pedant": { "core": ["ours/persona-lore-pedant"] }
+      }
+    }
+  }
+}

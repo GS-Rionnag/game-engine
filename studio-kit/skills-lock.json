@@ -44,6 +44,248 @@
     }
   },
   "skills": {
+    "skills/ours/art-direction": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "2991c289043626029b8a84256ae10eaf719a82e74892c62654031bb97e6d5188"
+        },
+        "references/code-art-recipes.md": {
+          "sha256": "5be1b5019128c3137b22375f38cde4a0666cb4a1cd9e2338c5c2be2a00f89c13"
+        }
+      }
+    },
+    "skills/ours/canon-adjudication": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "9b3c15d0d482d7acf1c40b8528c4b7a58b0ab984ef3a71b3907711f097729235"
+        }
+      }
+    },
+    "skills/ours/cognitive-a11y": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "315bf23591e8be9d1f9312d672f3c1ef8c6c88c26bffd522caa1f06d9cc154b8"
+        }
+      }
+    },
+    "skills/ours/dialogue-data": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "be878e0185c0a734268ee4cb446cc151183e095f6080eff4f172689905aa3f84"
+        }
+      }
+    },
+    "skills/ours/game-a11y-audit": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "a9763776505931d3051e9cd4d53b2cd2b6ceb7ff395162c93ef0d8098cc19c8a"
+        }
+      }
+    },
+    "skills/ours/game-design-core": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "9bb3c818296b84fa91483a8578b212e7f5379074067a932a205cd99dff109b8e"
+        },
+        "references/design-md-template.md": {
+          "sha256": "ca533c5d829e16907b8903154a8b723400622ee264ac02a57f5d48eec17ee170"
+        },
+        "references/difficulty-and-pacing.md": {
+          "sha256": "6e17fc895bac6f421dd8dfb4b35f78b5f4a7e3c3371a4b6574683f7b9604d7ab"
+        }
+      }
+    },
+    "skills/ours/game-feel-web": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "755ceb606635b248752c4b8316d2212a9821090853601ba2437ac26b90be7488"
+        }
+      }
+    },
+    "skills/ours/genre-3d-explore": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "0f33c42a7c6e4dbdc40963c1494406283410330fb9c033e60ff2b5f514ae72e7"
+        }
+      }
+    },
+    "skills/ours/genre-arcade": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "18d4cbf255dc2d9a0f77df3e34294b5833fe38c199cfac1a96ad41457ff63a1a"
+        }
+      }
+    },
+    "skills/ours/genre-physics": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "fc0f7af7a5f8b1b399add894a7146f1b1b96a8caf66b8db2e3edd9b15b9658bc"
+        }
+      }
+    },
+    "skills/ours/genre-platformer": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "047165767707bdd91adfa881d632d274e1275f1cd85af7f1495a1182579ff42b"
+        }
+      }
+    },
+    "skills/ours/genre-puzzle": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "a2a4cb1f4ea0bf1c37c700bdfd20b2ff17bff6fd0e51c81ac2c3580f1b48145e"
+        }
+      }
+    },
+    "skills/ours/genre-top-down": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "6f281c60beeaa08b3afcdcac77a90d3819b8b278850dad20da86b94234925f60"
+        }
+      }
+    },
+    "skills/ours/in-character-lines": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "2564fdfe619c269f34776a1749ac2ffc18ade329b1e0e5b124a87ec804e61000"
+        }
+      }
+    },
+    "skills/ours/input-camera-loop": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "79353ea9d1d170d512540ba24ca0bc58c05b9527501b16fa405496b807640bce"
+        }
+      }
+    },
+    "skills/ours/perf-budget": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "6947e17e37ba0336344fb3241bf2f28898681b552b6f32d0a156a7dde11f20dc"
+        }
+      }
+    },
+    "skills/ours/persona-accessibility": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "771b8a030c2b2ac314097273692d4e91e04e00b64f8b6fbdaf85211b3bbc421b"
+        }
+      }
+    },
+    "skills/ours/persona-art-critic": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "a14a3435c20ef6c4309beb80632f37bc0792369b73a91a11935be1826eb55f66"
+        }
+      }
+    },
+    "skills/ours/persona-lore-pedant": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "36d743f925f210e8a6dcf6b9b1fe721e47d8bfe2f8659f3e39e24ea9e3d01f58"
+        }
+      }
+    },
+    "skills/ours/persona-newcomer": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "6634f37d499d10d915edae8e1925785cd82c50771ffa626c1bd6376e8ca4c1ed"
+        }
+      }
+    },
+    "skills/ours/persona-speedrunner": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "f63707dc389ce712f425d2940cc554a16efbfd1f5ec5ef19522fbf87f34b8c35"
+        }
+      }
+    },
+    "skills/ours/playtest-bot": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "c26cb01f9eb5ec47b6207fba4b99856b274994ab1207cb9300c8babee5c3661d"
+        }
+      }
+    },
+    "skills/ours/sound-design": {
+      "source": {
+        "type": "ours"
+      },
+      "files": {
+        "SKILL.md": {
+          "sha256": "c0f7ee904c35f14443fd4c37884fd2f0acb2d0d7ad10d50e01fc8e7fa690e603"
+        },
+        "references/zzfx-recipes.md": {
+          "sha256": "b2e30c58c6a9d158132d8c4f9addeb5c5e6e76be91fc265bb1cf4343a7965384"
+        }
+      }
+    },
     "skills/phaser/actions-and-utilities": {
       "engine": {
         "name": "phaser",
