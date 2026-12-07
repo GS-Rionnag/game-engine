@@ -23,6 +23,7 @@ export { readCodexUsage } from "./providers/codex/usage";
 export {
   type CrewOp,
   createMakeDriver,
+  listGameFiles,
   type MakeStop,
   ProjectFileError,
   type RunStudioOptions,

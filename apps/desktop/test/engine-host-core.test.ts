@@ -56,10 +56,12 @@ function studioFrom(run: HostRun): StudioHostDeps {
         control: () => true,
         message: () => {},
         readFile: () => Promise.reject(new Error("no file")),
+        listFiles: () => ({ files: [] }),
         done: b.done,
       };
     },
     readFile: () => Promise.reject(new Error("no file")),
+    listFiles: () => Promise.reject(new Error("no game")),
   };
 }
 

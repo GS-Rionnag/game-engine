@@ -391,8 +391,17 @@ export type BurrowAction =
       orderId: OrderId;
       to: Exclude<OrderState, "completed" | "queued" | "admitted" | "running">;
       reason?: string;
+      /** What the ended run spent (Z-fix): a run that never completed still counts toward the caps. */
+      costUsd?: number;
     }
-  | { t: "order.retry"; orderId: OrderId; kind: RetryKind; delayMs: number }
+  | {
+      t: "order.retry";
+      orderId: OrderId;
+      kind: RetryKind;
+      delayMs: number;
+      /** What the failed attempt spent (Z-fix). */
+      costUsd?: number;
+    }
   /** interrupted → queued (resume only). */
   | { t: "order.requeue"; orderId: OrderId }
   /** `key` (§2.4): the input key the result was computed for. */
@@ -507,6 +516,21 @@ export interface BotRunRequest {
    * events never call it.
    */
   onRateLimit?: (e: { utilization?: number; status: string; resetsAtMs?: number }) => void;
+  /**
+   * The order's share of the hard cap (Z-fix), reserved when it started: every provider run of the order (retries,
+   * a second tester, critic personas) is started with at most `left()` as its `--max-budget-usd` and `spend`s its
+   * cost. Absent → only the catalogue's per-run limits apply (executors without `budgetOf`).
+   */
+  budget?: RunBudget;
+}
+
+/** An order's reservation under the hard cap (`createRunBudget`, budgets.ts). @public */
+export interface RunBudget {
+  readonly capUsd: number;
+  readonly spentUsd: number;
+  /** What the order may still spend (never below 0). */
+  left(): number;
+  spend(usd: number): void;
 }
 
 export type BotRunOutcome =
@@ -532,6 +556,12 @@ export interface BotExecutor {
    * the engine's default rule (every role uses tools and the MCP server).
    */
   profile?(type: MakerBotType): { usesTools: boolean; usesMcp: boolean };
+  /**
+   * The most one order of `type` may spend over all its provider runs (Z-fix). With it, the engine reserves
+   * `min(budgetOf(type), what is left under the hard cap)` when the order starts and hands it in as `budget`; an
+   * order whose share would be under `MIN_RUN_BUDGET_USD` waits. Absent → no reservation.
+   */
+  budgetOf?(type: MakerBotType): number;
 }
 
 /** Runs one Director turn from its summary. */

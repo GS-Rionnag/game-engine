@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "tool": "fs_read",
+      "arguments": {
+        "path": "design.md"
+      }
+    },
+    {
+      "tool": "fs_write",
+      "arguments": {
+        "path": "src/lantern/glow.ts",
+        "content": {
+          "$file": "../bots/files/glow.ts.txt"
+        }
+      }
+    },
+    {
+      "tool": "fs_write",
+      "arguments": {
+        "path": "src/lantern/win.ts",
+        "content": {
+          "$file": "files/win.ts.txt"
+        }
+      }
+    }
+  ],
+  "output": {
+    "summary": "Wrote {{staged}}: the lantern's glow and the win check."
+  }
+}

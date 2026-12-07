@@ -38,6 +38,7 @@ import {
   type EngineEvent,
   foldKey,
   type GameId,
+  type ListProjectFilesResponse,
   type ProjectPath,
   type ProjectRef,
   type ReadProjectFileResponse,
@@ -94,7 +95,7 @@ import { createPromptSource, PROMPT_TEXTS } from "../stages/bots/prompts";
 import { createStudioBuildChecks, type StudioBuildChecks } from "./build-checks";
 import { deriveEngineFiles } from "./engine-files";
 import { createPlayChecks } from "./play-checks";
-import { RecordedVersions, readProjectFile } from "./project-files";
+import { listProjectFiles, RecordedVersions, readProjectFile } from "./project-files";
 import { createProjectQueue, type ProjectQueue } from "./queue";
 
 /** The customer's build settings (Settings: crew size, critic panel; the dev CLI sets the cap). */
@@ -160,6 +161,8 @@ export interface StudioRun {
   control(op: CrewOp): boolean;
   message(text: string): void;
   readFile(path: ProjectPath, hash?: Sha256): Promise<ReadProjectFileResponse>;
+  /** Peek's file listing: the live workbench's files (tombstones included). */
+  listFiles(): ListProjectFilesResponse;
   /** The live workbench (the dev CLI reads spend and pauses from it). */
   workbench(): Workbench | undefined;
   cancel(): void;
@@ -613,6 +616,7 @@ export async function runStudio(o: RunStudioOptions): Promise<StudioRun> {
         ...(hash !== undefined ? { hash } : {}),
       });
     },
+    listFiles: () => listProjectFiles(eng.workbench() ?? {}),
     workbench: () => eng.workbench(),
     cancel: () => eng.cancel(),
     done,

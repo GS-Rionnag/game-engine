@@ -35,6 +35,8 @@ const FILE: ReadProjectFileResponse = {
   authors: [{ fromLine: 1, toLine: 2, by: "engine" }],
 };
 
+const LISTED = { path: "design.md", hash: "a".repeat(64), bytes: 6, version: 3, by: "o-1" };
+
 /** A fake studio run that records every customer command. */
 function fakeRun(input: StudioRunInput, log: string[]): StudioHandle & { end(): void } {
   let end = () => {};
@@ -59,6 +61,7 @@ function fakeRun(input: StudioRunInput, log: string[]): StudioHandle & { end(): 
     },
     message: (t) => log.push(`message ${t}`),
     readFile: async () => FILE,
+    listFiles: () => ({ files: [LISTED] }),
     done,
     end,
   };
@@ -90,6 +93,15 @@ function setup(run?: StudioHostDeps["run"]) {
           return handle;
         }),
       readFile: async (_ref, path) => ({ ...FILE, path }),
+      listFiles: async (ref) => {
+        if (ref.gameId === "gone-20261207-abc123") {
+          throw Object.assign(new Error("No such game"), {
+            name: "ProjectFileError",
+            code: "not-found",
+          });
+        }
+        return { files: [{ ...LISTED, path: "brief.md", by: "engine" }] };
+      },
     },
   });
   return { host, posted, log, inputs, handle: () => handle };
@@ -170,6 +182,28 @@ describe("engine host: studio commands (R2)", () => {
     expect(h.posted.filter((m) => m.kind === "projectFile")).toEqual([
       { kind: "projectFile", requestId: "r9", file: FILE },
       { kind: "projectFile", requestId: "r10", file: { ...FILE, path: "brief.md" } },
+    ]);
+    // Peek's listing (Z): the running game's from its run, another's from the store, a missing one refused.
+    h.host.handle({ kind: "projectFiles", requestId: "r9b", ref: REF });
+    h.host.handle({
+      kind: "projectFiles",
+      requestId: "r10b",
+
+    });
+    h.host.handle({
+      kind: "projectFiles",
+      requestId: "r10c",
+
+    });
+    await tick();
+    expect(h.posted.filter((m) => m.kind === "projectFiles")).toEqual([
+      { kind: "projectFiles", requestId: "r9b", files: { files: [LISTED] } },
+      {
+        kind: "projectFiles",
+        requestId: "r10b",
+        files: { files: [{ ...LISTED, path: "brief.md", by: "engine" }] },
+      },
+      { kind: "projectFiles", requestId: "r10c", error: "not-found" },
     ]);
     h.handle()?.end();
     await tick();

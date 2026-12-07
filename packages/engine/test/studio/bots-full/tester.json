@@ -1,0 +1,9 @@
+{
+  "steps": [{ "tool": "game_act", "arguments": { "actions": ["right"], "frames": 150 } }],
+  "output": {
+    "verdict": "won",
+    "reason": "Held Right from the first frame; the box reached the goal while the lantern still glowed.",
+    "evidence": [{ "kind": "frame", "frame": 125 }],
+    "findings": []
+  }
+}

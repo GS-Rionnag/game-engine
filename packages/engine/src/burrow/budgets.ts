@@ -19,6 +19,8 @@
  * (`crew.resume` from a budget pause → `continueStep`) and on a host `budget.raise` (→ `applyRaise`). Every reader
  * (the engine, `validate`, the ledger) goes through `budgetLimits`.
  */
+
+import type { OrderId } from "@ce/contracts";
 import {
   CONTINUE_COST_STEP_SHARE,
   CONTINUE_ORDERS_STEP,
@@ -26,9 +28,10 @@ import {
   MAX_BOUNCES_PER_WORK,
   MAX_DIRECTOR_TURNS,
   MAX_ORDERS,
+  MIN_RUN_BUDGET_USD,
   STALL_FORCE_FINAL_TURNS,
 } from "./constants";
-import type { BudgetLimits, Workbench } from "./types";
+import type { BudgetLimits, RunBudget, Workbench } from "./types";
 
 export type { BudgetLimits } from "./types";
 
@@ -109,13 +112,17 @@ export function decideBudget(
   const cfg = wb.config;
   const orders = Object.keys(wb.orders).length;
   const turns = wb.turns.length;
-  if (wb.costUsd >= limits.hardCapUsd) {
+  // Within MIN_RUN_BUDGET_USD of the cap no run can start any more (Z-fix): that is the cap too.
+  if (wb.costUsd + MIN_RUN_BUDGET_USD > limits.hardCapUsd) {
     return {
       pause: "budget",
       which: "cost",
       used: wb.costUsd,
       limit: limits.hardCapUsd,
-      reason: `spent ${usd(wb.costUsd)}, at or over the hard cap of ${usd(limits.hardCapUsd)}`,
+      reason:
+        wb.costUsd >= limits.hardCapUsd
+          ? `spent ${usd(wb.costUsd)}, at or over the hard cap of ${usd(limits.hardCapUsd)}`
+          : `spent ${usd(wb.costUsd)}, too close to the hard cap of ${usd(limits.hardCapUsd)} to start another run`,
     };
   }
   if (orders >= limits.maxOrders) {
@@ -292,4 +299,31 @@ export function checkBudgets(
 
   const stall = stallOf(wb);
   return { exceeded, warn, stall, forceFinal: stall >= STALL_FORCE_FINAL_TURNS };
+}
+
+// ── The hard cap as a reservation (Z-fix) ────────────────────────────────────────────────────
+
+/** A reservation of `capUsd` that the order's provider runs spend from. @public */
+export function createRunBudget(capUsd: number): RunBudget {
+  let spent = 0;
+  return {
+    capUsd,
+    get spentUsd() {
+      return spent;
+    },
+    left: () => Math.max(0, capUsd - spent),
+    spend(usd) {
+      if (Number.isFinite(usd) && usd > 0) spent += usd;
+    },
+  };
+}
+
+/**
+ * What a new order may still reserve: the hard cap less what the build spent and what the running orders reserved.
+ * A reservation counts only while its order is `running` (once the order ends, its cost is in `wb.costUsd`).
+ */
+export function spendableUsd(wb: Workbench, reserved: ReadonlyMap<OrderId, number>): number {
+  let held = 0;
+  for (const [id, usd] of reserved) if (wb.orders[id]?.state === "running") held += usd;
+  return Math.max(0, budgetLimits(wb).hardCapUsd - wb.costUsd - held);
 }

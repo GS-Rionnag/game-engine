@@ -9,7 +9,7 @@ export {
   scriptConfigDir,
   spendByRole,
 } from "./make-script";
-export { ProjectFileError, readGameFile } from "./project-files";
+export { listGameFiles, ProjectFileError, readGameFile } from "./project-files";
 export { createProjectQueue } from "./queue";
 export {
   type CrewOp,

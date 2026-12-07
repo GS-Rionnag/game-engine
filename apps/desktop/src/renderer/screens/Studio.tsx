@@ -120,6 +120,7 @@ export function Studio({ onManageAccounts = () => {} }: StudioProps) {
           ? { kind: "text", text: f.text }
           : { kind: "binary", bytes: f.bytes, mime: f.mime };
       },
+      listFiles: () => plain(window.ce.studio.listProjectFiles(ref)),
       stop: () => void window.ce.cancelBuild(buildId).catch(() => {}),
       newBuild: () => setRunning(null),
     };

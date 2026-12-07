@@ -304,6 +304,10 @@ function registerIpc(): void {
     guarded((payload: unknown) => engine.readProjectFile(payload)),
   );
   ipcMain.handle(
+    IpcChannels.listProjectFiles,
+    guarded((payload: unknown) => engine.listProjectFiles(payload)),
+  );
+  ipcMain.handle(
     IpcChannels.sendMessage,
     guarded((payload: unknown) => engine.sendMessage(payload)),
   );

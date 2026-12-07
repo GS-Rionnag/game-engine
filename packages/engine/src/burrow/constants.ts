@@ -53,6 +53,11 @@ export const STALL_NOTICE_TURNS = 2;
 /** Director turns in a row with no accepted write before the forced final turn. */
 export const STALL_FORCE_FINAL_TURNS = 3;
 
+/**
+ * The least a provider run is started with (Z-fix: the hard cap is hard). An order whose share of what is left under
+ * the hard cap would be smaller waits; a retry with less left is not made.
+ */
+export const MIN_RUN_BUDGET_USD = 0.05;
 /** The soft $ cap as a share of the hard cap. */
 const SOFT_CAP_RATIO = 0.5;
 /** Default $ hard cap: the crew pauses and the player chooses (continue / raise / stop); the build never fails on it. */

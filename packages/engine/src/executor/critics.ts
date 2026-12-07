@@ -40,6 +40,7 @@ import {
 import type { z } from "zod";
 import { approvedBrief } from "../burrow/brief-gate";
 import type { CriticsOutcome } from "../burrow/checks-runner";
+import { MIN_RUN_BUDGET_USD } from "../burrow/constants";
 import { FUZZ_PERSONA } from "../burrow/gates";
 import type { BotRunOutcome, BotRunRequest, Workbench } from "../burrow/types";
 import { checkNoToolInit } from "../mcp/init-check";
@@ -411,6 +412,9 @@ async function runPlain(
   briefMd: string,
 ): Promise<{ output: unknown; costUsd: number }> {
   const run = resolveRun(entryOf(d.catalogue, "critic"), variant);
+  // Never more than is left of the order's share of the hard cap (Z-fix); with too little left the step is skipped.
+  const budgetUsd = Math.min(run.maxBudgetUsd, req.budget?.left() ?? Number.POSITIVE_INFINITY);
+  if (budgetUsd < MIN_RUN_BUDGET_USD) return { output: undefined, costUsd: 0 };
   const order = [
     persona !== undefined
       ? `You are the ${persona} critic on this panel.`
@@ -446,7 +450,7 @@ async function runPlain(
       settingSources: "",
       strictMcpConfig: true,
       maxTurns: run.maxTurns,
-      maxBudgetUsd: run.maxBudgetUsd,
+      maxBudgetUsd: budgetUsd,
       timeoutMs: run.timeoutMs,
       signal: ctl.signal,
       onActivity: () => req.onActivity(),
@@ -460,6 +464,7 @@ async function runPlain(
       },
     });
     const costUsd = r.costUsd ?? 0;
+    req.budget?.spend(costUsd);
     if (r.costUsd !== undefined) req.onUsage({ costUsd: r.costUsd });
     return initFailure === undefined
       ? { output: r.output, costUsd }
@@ -467,6 +472,7 @@ async function runPlain(
   } catch (e) {
     if (req.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
     const costUsd = e instanceof ProviderError ? (e.costUsd ?? 0) : 0;
+    req.budget?.spend(costUsd);
     if (costUsd > 0) req.onUsage({ costUsd });
     return { output: undefined, costUsd };
   } finally {

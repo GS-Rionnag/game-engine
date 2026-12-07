@@ -195,7 +195,8 @@ describe("loadStudioKit: lock verification", () => {
     for (const s of phaser) expect(s.description.length).toBeLessThanOrEqual(300);
     const three = kit.forRole("coder", { engine: "three" });
     expect(three.read("three").text).toMatch(/^three SKILL\.md \(\d+ lines\), lines 1–/);
-  });
+    // It hashes every vendored file (~1.2 s alone); under a full parallel `check` the default 5 s is not enough.
+  }, 30_000);
 });
 
 describe("KitView.read", () => {

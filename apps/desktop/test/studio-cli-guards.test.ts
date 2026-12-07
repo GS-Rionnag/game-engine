@@ -2,9 +2,11 @@
  * R2 fix: the dev CLI reads worlds only from its synthetic folder (never the app's worlds dir), and host-env keeps the
  * dev CLI's switches out of a packaged host while always handing it the studio kit's folder.
  */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { studioCliWorldsDir } from "../src/main/engine-host-core";
+import { afterEach, describe, expect, it } from "vitest";
+import { openStudioCliOut, studioCliWorldsDir } from "../src/main/engine-host-core";
 import { hostEnv } from "../src/main/host-env";
 
 const APP = path.resolve("/repo/worlds");
@@ -43,5 +45,49 @@ describe("hostEnv: the dev CLI and the studio kit", () => {
     );
     expect(env.CE_STUDIO_KIT_DIR).toBe("/res/studio-kit");
     expect(Object.keys(env).sort()).toEqual(["CE_STUDIO_KIT_DIR", "CE_WORLDS_DIR", "PATH"]);
+  });
+});
+
+describe("openStudioCliOut (Z-fix: an L script's events log never kills the host)", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const temp = () => {
+    const d = mkdtempSync(path.join(tmpdir(), "ce-cli-out-"));
+    dirs.push(d);
+    return d;
+  };
+
+  it("creates the missing out/ folder next to the script and appends to the log", async () => {
+    const dir = temp();
+    const script = path.join(dir, "l1.json");
+    const errors: Error[] = [];
+    const out = await openStudioCliOut(script, "out/l1.events.jsonl", (e) => errors.push(e));
+    out.write("one\n");
+    await new Promise<void>((r) => out.end(r));
+    const again = await openStudioCliOut(script, "out/l1.events.jsonl", (e) => errors.push(e));
+    again.write("two\n");
+    await new Promise<void>((r) => again.end(r));
+    expect(readFileSync(path.join(dir, "out", "l1.events.jsonl"), "utf8")).toBe("one\ntwo\n");
+    expect(errors).toEqual([]);
+  });
+
+  it("rejects (never throws an unhandled stream error) when the log can't be opened", async () => {
+    const dir = temp();
+    // A file where the folder should be: mkdir fails, and so would the open.
+    writeFileSync(path.join(dir, "out"), "");
+    await expect(
+      openStudioCliOut(path.join(dir, "l1.json"), "out/l1.events.jsonl", () => {}),
+    ).rejects.toThrow();
+  });
+
+  it("hands a later stream error to onError instead of crashing", async () => {
+    const dir = temp();
+    const errors: Error[] = [];
+    const out = await openStudioCliOut(path.join(dir, "l1.json"), "e.jsonl", (e) => errors.push(e));
+    out.destroy(new Error("disk gone"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(errors.map((e) => e.message)).toEqual(["disk gone"]);
   });
 });

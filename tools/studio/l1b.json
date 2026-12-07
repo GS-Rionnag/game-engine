@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "worldId": "mystery-dataset",
+  "prompt": "A turn-based sliding-block puzzle on a small grid: each arrow key press slides the player's block one cell until it hits a wall or another block. Push the marked block onto the exit cell to win. Discrete moves only, one screen, no timer, no physics library.",
+  "account": { "configDir": "~/.claude_work" },
+  "hardCapUsd": 12,
+  "criticPanel": "quick",
+  "answers": [
+    { "topic": "engine", "answer": { "kind": "options", "values": ["canvas"] } },
+    {
+      "topic": "game-kind",
+      "answer": { "kind": "text", "value": "A turn-based grid sliding-block puzzle." }
+    },
+    {
+      "topic": "core-loop",
+      "answer": {
+        "kind": "text",
+        "value": "Each arrow key press moves the player's block one step on the grid, pushing blocks in the way."
+      }
+    },
+    {
+      "topic": "goal",
+      "answer": { "kind": "text", "value": "Get the marked block onto the exit cell." }
+    },
+    {
+      "topic": "win-lose",
+      "answer": {
+        "kind": "text",
+        "value": "Win when the marked block reaches the exit; there is no way to lose, only to reset the puzzle."
+      }
+    },
+    { "topic": "tone", "answer": { "kind": "text", "value": "Calm and tidy." } },
+    { "topic": "art-source", "answer": { "kind": "options", "values": ["code"] } },
+    { "topic": "sound-source", "answer": { "kind": "options", "values": ["procedural"] } },
+    { "topic": "controls", "answer": { "kind": "options", "values": ["keyboard"] } },
+    { "topic": "length", "answer": { "kind": "options", "values": ["short"] } },
+    { "topic": "difficulty", "answer": { "kind": "options", "values": ["easy"] } },
+    { "topic": "player-role", "answer": { "kind": "options", "values": ["new"] } }
+  ],
+  "approve": "first",
+  "out": "out/l1b.events.jsonl"
+}

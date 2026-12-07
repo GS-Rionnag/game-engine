@@ -33,6 +33,7 @@ import {
 } from "@ce/contracts";
 import type { z } from "zod";
 import { approvedBrief } from "../burrow/brief-gate";
+import { MIN_RUN_BUDGET_USD } from "../burrow/constants";
 import { reduce } from "../burrow/state";
 import type { BotRunOutcome, BotRunRequest, BurrowAction, Clock, Workbench } from "../burrow/types";
 import type { StudioKit } from "../kit";
@@ -53,7 +54,7 @@ import { staleStopReport, toRecords } from "../stages/bots/to-records";
 import { buildStdin, type StdinInput } from "./stdin";
 
 /** Below this much budget left, a bad report is not retried (the retry could not finish anyway). */
-const MIN_RETRY_BUDGET_USD = 0.05;
+const MIN_RETRY_BUDGET_USD = MIN_RUN_BUDGET_USD;
 
 type McpConfig = NonNullable<AgentRunRequest<unknown>["mcpConfig"]>;
 
@@ -294,6 +295,7 @@ export async function runLlmBot(
       }
       if (!sawInit) throw new ProviderError("exited", "the run reported no system/init");
       const cost = r.costUsd ?? 0;
+      req.budget?.spend(cost);
       req.onUsage({
         ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}),
         ...(r.usage?.cacheReadTokens !== undefined
@@ -305,6 +307,8 @@ export async function runLlmBot(
       });
       return { kind: "ok", output: r.output, costUsd: cost };
     } catch (e) {
+      // A failed run's reported cost is spent from the order's share too (Z-fix).
+      if (e instanceof ProviderError && e.costUsd !== undefined) req.budget?.spend(e.costUsd);
       if (initFailure !== undefined) {
         throw new ProviderError("exited", `MCP startup check failed: ${initFailure}`);
       }
@@ -339,7 +343,18 @@ export async function runLlmBot(
     }
   }
 
-  const remaining = (): number => Math.max(0, run.maxBudgetUsd - costUsd);
+  /**
+   * What the next attempt may spend: the role's limit less what this run spent (and `pending`, an attempt not yet
+   * counted), and never more than the order's share of the hard cap (Z-fix), which every attempt spends from.
+   */
+  const remaining = (pending = 0): number =>
+    Math.max(
+      0,
+      Math.min(
+        run.maxBudgetUsd - costUsd - pending,
+        req.budget?.left() ?? Number.POSITIVE_INFINITY,
+      ),
+    );
 
   const staleDone = (): Done => {
     const out = port.outcome();
@@ -357,15 +372,20 @@ export async function runLlmBot(
     let retried = false;
     let i = input;
     for (;;) {
-      // The retry gets only what the first run left of the role's budget: both together stay ≤ maxBudgetUsd.
-      const a = await attempt(i, retried ? remaining() : run.maxBudgetUsd);
+      // The retry gets only what the first run left of the role's budget: both together stay ≤ maxBudgetUsd; and
+      // no attempt gets more than is left of the order's share of the hard cap.
+      const budgetUsd = remaining();
+      if (budgetUsd < MIN_RETRY_BUDGET_USD) {
+        throw new ProviderError("exited", "no budget left for this run under the hard cap");
+      }
+      const a = await attempt(i, budgetUsd);
       if (a.kind === "stale") {
         costUsd += a.costUsd;
         return staleDone();
       }
       if (a.kind === "schema") {
         // The raw outcome when it can't retry: the loop's bad-output path takes it.
-        if (retried || remaining() - a.costUsd < MIN_RETRY_BUDGET_USD) throw a.error;
+        if (retried || remaining(a.costUsd) < MIN_RETRY_BUDGET_USD) throw a.error;
         costUsd += a.costUsd;
         retried = true;
         i = { ...input, retry: { issues: a.issues, staged: stagedPaths() } };

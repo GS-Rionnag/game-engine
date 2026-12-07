@@ -1,0 +1,4 @@
+{
+  "steps": [{ "tool": "game_act", "arguments": { "actions": ["right"], "frames": 60 } }],
+  "output": { "findings": [] }
+}

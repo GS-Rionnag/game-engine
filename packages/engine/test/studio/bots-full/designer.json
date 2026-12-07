@@ -1,0 +1,60 @@
+{
+  "steps": [
+    {
+      "tool": "fs_write",
+      "arguments": {
+        "path": "design.md",
+        "content": {
+          "$file": "../bots/files/design.md.txt"
+        }
+      }
+    }
+  ],
+  "output": {
+    "summary": "design.md: one coder module (the lantern).",
+    "meta": {
+      "schema": 1,
+      "coreLoop": "Move the box onto the goal before the lantern dims.",
+      "controls": {
+        "actions": [
+          {
+            "id": "left",
+            "label": "Left",
+            "keys": ["ArrowLeft"]
+          },
+          {
+            "id": "right",
+            "label": "Right",
+            "keys": ["ArrowRight"]
+          },
+          {
+            "id": "up",
+            "label": "Up",
+            "keys": ["ArrowUp"]
+          },
+          {
+            "id": "down",
+            "label": "Down",
+            "keys": ["ArrowDown"]
+          }
+        ],
+        "pointer": false
+      },
+      "winCheck": {
+        "module": "src/lantern/win.ts",
+        "export": "lit",
+        "summary": "The box reaches the goal within 140 moves."
+      },
+      "physics": "none",
+      "modules": [
+        {
+          "id": "lantern",
+          "owner": "coder",
+          "paths": ["src/lantern/**"],
+          "purpose": "The lantern: its glow and the win check.",
+          "dependsOn": []
+        }
+      ]
+    }
+  }
+}

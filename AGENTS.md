@@ -55,7 +55,8 @@ Storybook 11.0.2 (React-Vite, `@storybook/addon-vitest`) lives in `apps/desktop/
 (`html[data-reduced-motion="true"]`). Storybook's agent skills are not installed as files: the CLI serves them from the
 pinned package (`npx storybook skills [id]` from `apps/desktop`; local text, no remote fetch). Read them there when writing
 stories (`write-stories`, `test-stories`, `ui-review`, `component-docs`, `setup`).
-Still planned (not installed): react-doctor (pinned, without its remote playbook fetch), the
+Still planned (not installed): `npm run live:notool` (the H45 standing NOTOOL check on a real CLI, haiku, ~$0.05,
+for every CLI pin bump; no script yet), react-doctor (pinned, without its remote playbook fetch), the
 `typescript-lsp` Claude Code plugin, and a project skill for Electron security/IPC rules.
 
 ## Commands
@@ -64,6 +65,10 @@ Still planned (not installed): react-doctor (pinned, without its remote playbook
 - `npm run check` — typecheck, Biome, Vitest, Knip, dependency-cruiser. Must pass before claiming done.
 - `npm run storybook` / `npm run build-storybook` — Storybook dev server (port 6006) / static build to `apps/desktop/storybook-static`.
 - `npm run test-storybook` — story interaction tests in headless Chromium (not part of `check` yet).
+- `npm run test-layout` — the automated layout check (studio, Burrow, crowd stories) in headless Chromium;
+  run it after any UI change (1280×800 and 1100×720, light and dark).
+- `npm run studio:make -- <script.json>` — one hidden scripted studio build on a synthetic world (`StudioMakeScript`;
+  dev builds only; the real CLI on the script's account, e.g. `tools/studio/l1.json`; a budget pause stops it).
 - `npm run e2e` — packages the desktop app and runs Playwright against it with the fake Claude CLI.
 - `CE_CLAUDE_PATH` points the engine at a specific `claude` (or a `.mjs` fake, see `packages/engine/test/fixtures`).
 - Game kit: `npm run kit:install` (the one pinned, networked engine install, into `tools/game-kit/` only),

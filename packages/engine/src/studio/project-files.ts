@@ -7,6 +7,7 @@ import {
   FILE_LIMITS,
   type FileAuthor,
   foldKey,
+  ListProjectFilesResponse,
   type ProjectPath,
   type ProjectRef,
   ReadProjectFileResponse,
@@ -154,4 +155,22 @@ export async function readGameFile(o: {
     path: o.path,
     ...(o.hash !== undefined ? { hash: o.hash } : {}),
   });
+}
+
+/** The project's files for Peek (R5 gap, Z): every path once, deleted ones as tombstones, sorted by path. */
+export function listProjectFiles(wb: Pick<Workbench, "files">): ListProjectFilesResponse {
+  const files = Object.values(wb.files ?? {}).sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+  );
+  return ListProjectFilesResponse.parse({ files });
+}
+
+/** The file listing of a game that is not building now (its journal folded read-only). */
+export async function listGameFiles(o: {
+  gamesRoot: string;
+  ref: ProjectRef;
+}): Promise<ListProjectFilesResponse> {
+  const { records } = await readJournal(projectDirs(o.gamesRoot, o.ref).journal);
+  if (records.length === 0) throw new ProjectFileError("not-found", "No such game");
+  return listProjectFiles(fold(records));
 }

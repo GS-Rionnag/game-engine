@@ -429,7 +429,7 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
       complete(d, a);
       return;
     case "order.end": {
-      const o = orderOf(d, a.orderId, a.t);
+      const o = paidFor(d, orderOf(d, a.orderId, a.t), a.costUsd);
       if (a.to === "input-required") {
         // Decision 10: a bot needs input. Not terminal; the lease stays with the order.
         putOrder(d, {
@@ -442,7 +442,7 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
       return;
     }
     case "order.retry": {
-      const o = orderOf(d, a.orderId, a.t);
+      const o = paidFor(d, orderOf(d, a.orderId, a.t), a.costUsd);
       putOrder(d, { ...transition(o, "admitted"), attempt: o.attempt + 1 });
       if (a.kind === "watchdog") {
         d.events.push({ type: "order.stalled", orderId: o.id, attempt: o.attempt });
@@ -598,6 +598,13 @@ function admit(d: Draft, o: OrderRecord, t: BurrowAction["t"]): void {
 function makesFiles(o: OrderRecord): boolean {
   const roots: Readonly<Partial<Record<string, readonly string[]>>> = ROLE_WRITE_ROOTS;
   return (roots[o.botType]?.length ?? 0) > 0;
+}
+
+/** A run that never completed still spent (Z-fix): its cost counts toward the build's and the order's. */
+function paidFor(d: Draft, o: OrderRecord, costUsd: number | undefined): OrderRecord {
+  if (costUsd === undefined || !(costUsd > 0)) return o;
+  d.wb.costUsd += costUsd;
+  return { ...o, costUsd: o.costUsd + costUsd };
 }
 
 function complete(d: Draft, a: Extract<BurrowAction, { t: "order.complete" }>): void {

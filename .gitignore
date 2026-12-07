@@ -32,3 +32,4 @@ Thumbs.db
 
 # Games saved by the engine CLI (npm run engine -w @ce/engine -- make)
 /games/
+tools/studio/out/

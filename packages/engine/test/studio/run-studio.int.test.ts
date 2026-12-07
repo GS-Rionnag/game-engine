@@ -43,7 +43,7 @@ import { loadStudioKit } from "../../src/kit";
 import { gameJsonBytes } from "../../src/project/engine-files";
 import { projectDirs } from "../../src/project/layout";
 import { ClaudeProvider } from "../../src/providers/claude/adapter";
-import { checkSupported, runStudio, type StudioRun } from "../../src/studio";
+import { checkSupported, listGameFiles, runStudio, type StudioRun } from "../../src/studio";
 import { canvasKit, devEsbuildBinary, fixtureManifest } from "../build/helpers";
 import { STUDIO_CARDS } from "../fixtures/studio-runner";
 import { defaultRoles, defaultSkills, fixtureKit } from "../kit/fixture-kit";
@@ -258,6 +258,14 @@ describe("runStudio (F40: engine integration over the real ClaudeProvider and fa
       );
       // A Peek read through the host: the coder's file, whole.
       expect(await r.readFile("src/lantern/glow.ts")).toMatchObject({ kind: "text", text: GLOW });
+      // Peek's listing (Z): every live file once, sorted, with its last writer.
+      const listed = r.listFiles().files;
+      expect(listed.map((f) => f.path)).toEqual([...listed.map((f) => f.path)].sort());
+      expect(listed.find((f) => f.path === "src/lantern/glow.ts")).toMatchObject({
+        hash: sha(Buffer.from(GLOW)),
+        by: coderOrder,
+      });
+      expect(listed.find((f) => f.path === "game.json")?.by).toBe("engine");
     } finally {
       b.ctl.abort();
       const result = await r.done;
@@ -273,6 +281,11 @@ describe("runStudio (F40: engine integration over the real ClaudeProvider and fa
       expect(head.seq).toBe(r.workbench()?.seq);
       const test = r.workbench()?.build?.test?.dist?.key;
       if (test) expect(existsSync(join(dirs.dist, test))).toBe(true);
+      // The listing of a game that is not building now comes from its journal, the same as the live one.
+      expect(await listGameFiles({ gamesRoot: s.gamesRoot, ref: r.ref })).toEqual(r.listFiles());
+      await expect(
+        listGameFiles({ gamesRoot: s.gamesRoot, ref: { worldId: "mini", gameId: "nope" } }),
+      ).rejects.toThrow(/No such game/);
     }
   }, 180_000);
 

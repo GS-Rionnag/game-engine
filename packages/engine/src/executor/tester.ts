@@ -12,6 +12,7 @@
  *   (the testers disagreed). Both runs' costs count.
  */
 import type { GameJson, ProjectRef, TesterVerdict } from "@ce/contracts";
+import { MIN_RUN_BUDGET_USD } from "../burrow/constants";
 import type { BotRunOutcome, BotRunRequest, Workbench } from "../burrow/types";
 import type { DistRef, PlayPort } from "../play";
 import type { PlaySessionLog } from "../play/log";
@@ -113,7 +114,9 @@ export async function runTester(
   if (first.won || verdictOf(first.out) !== "unwinnable" || first.out.kind !== "done") {
     return first.out;
   }
-  // S3b rec. 5: an unwinnable verdict reaches the Director only when a second, independent tester agrees.
+  // S3b rec. 5: an unwinnable verdict reaches the Director only when a second, independent tester agrees. With too
+  // little left of the order's share of the hard cap for it (Z-fix), the first report stands as when it fails.
+  if ((req.budget?.left() ?? Number.POSITIVE_INFINITY) < MIN_RUN_BUDGET_USD) return first.out;
   const second = await once("second");
   const a = first.out;
   if (second.out.kind !== "done") return a;

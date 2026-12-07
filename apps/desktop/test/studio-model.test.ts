@@ -11,6 +11,7 @@ import {
   gameFrameUrl,
   initialDraft,
   ipcErrorText,
+  newestFileBy,
   raiseSteps,
   roundAnswers,
   startGate,
@@ -303,5 +304,26 @@ describe("needs-you and words", () => {
 
 
     );
+  });
+});
+
+describe("newestFileBy (Peek's listing fallback, Z)", () => {
+  const h = (c: string) => c.repeat(64);
+  const files = [
+    { path: "src/a.ts", hash: h("a"), bytes: 1, version: 4, by: "o-1" },
+    { path: "src/b.ts", hash: h("b"), bytes: 1, version: 9, by: "o-2" },
+    { path: "src/c.ts", hash: h("c"), bytes: 1, version: 12, by: "o-1", deleted: true as const },
+    { path: "game.json", hash: h("d"), bytes: 1, version: 20, by: "engine" },
+  ];
+  it("picks the newest live file the bot's orders wrote", () => {
+    expect(newestFileBy(files, new Set(["o-1", "o-2"]))).toEqual({
+      path: "src/b.ts",
+      hash: h("b"),
+    });
+    expect(newestFileBy(files, new Set(["o-1"]))).toEqual({ path: "src/a.ts", hash: h("a") });
+  });
+  it("finds nothing for a bot that wrote nothing still live", () => {
+    expect(newestFileBy(files, new Set(["o-3"]))).toBeUndefined();
+    expect(newestFileBy([], new Set(["o-1"]))).toBeUndefined();
   });
 });

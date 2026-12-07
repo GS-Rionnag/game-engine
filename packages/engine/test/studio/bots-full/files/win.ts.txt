@@ -1,0 +1,9 @@
+import type { Sim } from "../game/sim";
+
+/** Ticks the box may move before the lantern gives out: a straight run needs 125, random play needs many more. */
+export const LANTERN_STEPS = 140;
+
+/** The lantern is lit once the box reaches the goal while it still glows: a direct run, not a random wander. */
+export function lit(s: Readonly<Sim>): boolean {
+  return s.reached && s.steps <= LANTERN_STEPS;
+}

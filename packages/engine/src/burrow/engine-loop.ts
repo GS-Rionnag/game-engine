@@ -52,8 +52,9 @@ import {
 } from "@ce/contracts";
 import { REPORT_ROLES, type ReportRole } from "../stages/bots/role-schemas";
 import { toRecords } from "../stages/bots/to-records";
+import { createRunBudget, spendableUsd } from "./budgets";
 import type { ChecksRunner } from "./checks-runner";
-import { CREW_CAPS, START_WINDOW_MS, WATCHDOG_IDLE_MS } from "./constants";
+import { CREW_CAPS, MIN_RUN_BUDGET_USD, START_WINDOW_MS, WATCHDOG_IDLE_MS } from "./constants";
 import { staleReads } from "./files";
 import { mailFor } from "./mailbox";
 import { memoKey, type ResultMemo } from "./memo";
@@ -72,6 +73,7 @@ import type {
   Clock,
   EventBody,
   OrderRecord,
+  RunBudget,
   Workbench,
 } from "./types";
 import { createWatchdog, type Watchdog } from "./watchdog";
@@ -115,6 +117,15 @@ export interface OrderLoop {
   stop(): void;
 }
 
+/** The cost field of an ended run's action: only a positive spend is recorded. */
+const paid = (usd: number): { costUsd?: number } => (usd > 0 ? { costUsd: usd } : {});
+
+/** The cost a provider error carries (every attempt's, `ProviderError.withCost`), else 0. */
+function costOf(error: unknown): number {
+  const c = (error as { costUsd?: unknown } | null)?.costUsd;
+  return typeof c === "number" && Number.isFinite(c) && c > 0 ? c : 0;
+}
+
 interface Run {
   ctl: AbortController;
   /** `Workbench.version` when the run started: what it read. */
@@ -122,6 +133,8 @@ interface Run {
   watchdog?: Watchdog;
   pid?: number;
   hung: boolean;
+  /** The order's reservation under the hard cap (Z-fix), when the executor has `budgetOf`. */
+  budget?: RunBudget;
 }
 
 const NO_MCP: ReadonlySet<OrderId> = new Set();
@@ -245,6 +258,8 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
   const runs = new Map<OrderId, Run>();
   /** Retries in their backoff: order → earliest start. */
   const notBefore = new Map<OrderId, number>();
+  /** Running orders' reservations under the hard cap (Z-fix), released when their cost is recorded. */
+  const reserved = new Map<OrderId, number>();
   const retryTimers = new Map<OrderId, () => void>();
   const prefix: Record<string, PrefixLeader> = {};
   /** Heads-ups already delivered, per bot (journal seq). */
@@ -352,6 +367,16 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     const wb = host.wb();
     const o = wb.orders[id];
     if (o?.state !== "admitted") return;
+    // The hard cap is hard (Z-fix): the run gets its share of what is left under the cap, net of the running orders'
+    // reservations; under the minimum it waits (a running order's end kicks the pump; with nothing running the
+    // budget pause takes over).
+    let budget: RunBudget | undefined;
+    const roleBudget = host.executor.budgetOf?.(o.botType);
+    if (roleBudget !== undefined) {
+      const share = Math.min(roleBudget, spendableUsd(wb, reserved));
+      if (!(share >= MIN_RUN_BUDGET_USD)) return;
+      budget = createRunBudget(share);
+    }
     const attempt = Math.max(1, o.attempt);
     if (!host.commit({ t: "order.start", orderId: id, attempt, readVersions: {} })) return;
     const now = clock.now();
@@ -361,8 +386,14 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     if (!p || (p.firstEventAt === undefined && leaderDone)) {
       prefix[o.prefixKey] = { leader: id, startedAt: now };
     }
-    const run: Run = { ctl: new AbortController(), startVersion: host.wb().version, hung: false };
+    const run: Run = {
+      ctl: new AbortController(),
+      startVersion: host.wb().version,
+      hung: false,
+      ...(budget !== undefined ? { budget } : {}),
+    };
     runs.set(id, run);
+    if (budget !== undefined) reserved.set(id, budget.capUsd);
     void execute(id, run);
   }
 
@@ -419,6 +450,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           slice,
           mail,
           signal: run.ctl.signal,
+          ...(run.budget !== undefined ? { budget: run.budget } : {}),
           onActivity: () => {
             run.watchdog?.touch();
             const p = prefix[o.prefixKey];
@@ -499,19 +531,32 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
   ): Promise<void> {
     if (runs.get(id) === run) runs.delete(id);
     const o = host.wb().orders[id];
-    if (!host.live() || !o || o.state !== "running") return; // ended meanwhile (canceled)
+    if (!host.live() || !o || o.state !== "running") {
+      if (reserved.get(id) === run.budget?.capUsd) reserved.delete(id);
+      return; // ended meanwhile (canceled)
+    }
+    // What the run spent when it did not complete: what its provider runs reported, else the error's own cost.
+    const spent = Math.max(run.budget?.spentUsd ?? 0, costOf(error));
     if (outcome?.kind === "done" && records) await onDone(o, outcome, records, putKey);
-    else if (outcome && outcome.kind !== "done") onOutcome(o, outcome);
-    else onError(o, error);
+    else if (outcome && outcome.kind !== "done") onOutcome(o, outcome, spent);
+    else onError(o, error, spent);
+    // Released once the order's cost is recorded (a reservation counts only while its order runs).
+    if (reserved.get(id) === run.budget?.capUsd) reserved.delete(id);
     host.kick();
     const drained = !Object.values(host.wb().orders).some((x) => LIVE_STATES.includes(x.state));
     if (drained && host.live()) host.trigger("drain");
   }
 
   /** A declined run ends rejected; a run that needs input waits for the Director. */
-  function onOutcome(o: OrderRecord, outcome: Exclude<BotRunOutcome, Done>): void {
+  function onOutcome(o: OrderRecord, outcome: Exclude<BotRunOutcome, Done>, spent: number): void {
     if (outcome.kind === "declined") {
-      host.commit({ t: "order.end", orderId: o.id, to: "rejected", reason: outcome.reason });
+      host.commit({
+        t: "order.end",
+        orderId: o.id,
+        to: "rejected",
+        reason: outcome.reason,
+        ...paid(spent),
+      });
       return;
     }
     if (outcome.kind === "needs-input") {
@@ -520,6 +565,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         orderId: o.id,
         to: "input-required",
         reason: outcome.question,
+        ...paid(spent),
       });
       host.trigger("input-required");
     }
@@ -539,7 +585,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
   ): Promise<void> {
     const refusal = followUpRefusal(host.wb(), records);
     if (refusal !== null) {
-      onError(o, new InvalidReport(refusal));
+      onError(o, new InvalidReport(refusal), outcome.costUsd);
       return;
     }
     const [head, ...rest] = records;
@@ -562,9 +608,9 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
   }
 
   /** A report that can't be recorded: one more run (`MAX_REPORT_RETRIES`), then the order fails to the Director. */
-  function onInvalid(o: OrderRecord, why: string): void {
+  function onInvalid(o: OrderRecord, why: string, spent: number): void {
     if (Math.max(1, o.attempt) <= MAX_REPORT_RETRIES) {
-      host.commit({ t: "order.retry", orderId: o.id, kind: "schema", delayMs: 0 });
+      host.commit({ t: "order.retry", orderId: o.id, kind: "schema", delayMs: 0, ...paid(spent) });
       return;
     }
     host.commit({
@@ -572,24 +618,37 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
       orderId: o.id,
       to: "failed",
       reason: `The bot's report could not be recorded: ${clip(why, 300)}`,
+      ...paid(spent),
     });
   }
 
-  function onError(o: OrderRecord, error: unknown): void {
+  function onError(o: OrderRecord, error: unknown, spent: number): void {
     if (error instanceof InvalidReport) {
-      onInvalid(o, error.why);
+      onInvalid(o, error.why, spent);
       return;
     }
     if (isAbort(error)) {
       // Nobody but the engine aborts a run; a run whose order is still live was cut by a stop.
-      host.commit({ t: "order.end", orderId: o.id, to: "canceled", reason: "the run was stopped" });
+      host.commit({
+        t: "order.end",
+        orderId: o.id,
+        to: "canceled",
+        reason: "the run was stopped",
+        ...paid(spent),
+      });
       return;
     }
     const now = clock.now();
     const d = classify(error, Math.max(1, o.attempt));
     switch (d.action) {
       case "retry": {
-        if (!host.commit({ t: "order.retry", orderId: o.id, kind: d.kind, delayMs: d.delayMs })) {
+        const retry = {
+          t: "order.retry",
+          orderId: o.id,
+          kind: d.kind,
+          delayMs: d.delayMs,
+        } as const;
+        if (!host.commit({ ...retry, ...paid(spent) })) {
           return;
         }
         if (d.delayMs > 0) {
@@ -627,7 +686,13 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           resumesAt = r.pauseUntil;
         }
         const why = d.reason === "quota" ? "the usage limit was hit" : "Claude Code is signed out";
-        host.commit({ t: "order.end", orderId: o.id, to: "interrupted", reason: `paused: ${why}` });
+        host.commit({
+          t: "order.end",
+          orderId: o.id,
+          to: "interrupted",
+          reason: `paused: ${why}`,
+          ...paid(spent),
+        });
         host.commit({ t: "order.requeue", orderId: o.id });
         host.commit({
           t: "crew.pause",
@@ -638,14 +703,26 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
         return;
       }
       case "to-director":
-        host.commit({ t: "order.end", orderId: o.id, to: "failed", reason: d.reason });
+        host.commit({
+          t: "order.end",
+          orderId: o.id,
+          to: "failed",
+          reason: d.reason,
+          ...paid(spent),
+        });
         return;
       case "fail":
         if (errorKind(error) === "not-installed") {
           host.fail("not-installed");
           return;
         }
-        host.commit({ t: "order.end", orderId: o.id, to: "failed", reason: d.reason });
+        host.commit({
+          t: "order.end",
+          orderId: o.id,
+          to: "failed",
+          reason: d.reason,
+          ...paid(spent),
+        });
         return;
     }
   }

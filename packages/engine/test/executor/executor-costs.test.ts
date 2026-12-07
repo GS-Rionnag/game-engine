@@ -4,6 +4,7 @@
  */
 import { ProviderError } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
+import { createRunBudget } from "../../src/burrow/budgets";
 import { createDirectorRunner } from "../../src/executor";
 import { neutralize, sectionHeader } from "../../src/executor/stdin";
 import { parseClaudeStream, SCHEMA_FAILURE } from "../../src/providers/claude/stream";
@@ -26,6 +27,48 @@ const errorOf = (o: object) =>
     (e: unknown) => e as ProviderError,
   );
 
+describe("the order's share of the hard cap (Z-fix)", () => {
+  it("caps the first attempt and the retry by what is left of the order's share, and spends from it", async () => {
+    const h = await harness({
+      role: "coder",
+      canned: { costUsd: 0.1 },
+      scripts: [
+        async () => {
+          throw schemaFail(0.6);
+        },
+        async () => head,
+      ],
+    });
+    const budget = createRunBudget(1);
+    expect(await h.run({ budget })).toMatchObject({ kind: "done" });
+    const caps = h.provider.requests.map((r) => r.maxBudgetUsd ?? 0);
+    expect(caps).toHaveLength(2);
+    expect(caps[0]).toBeCloseTo(1, 9); // the share, under the coder's $3
+    expect(caps[1]).toBeCloseTo(0.4, 9); // what the failed attempt left of the share
+    expect(budget.spentUsd).toBeCloseTo(0.7, 9);
+  });
+
+  it("makes no retry with less than the minimum left, and starts nothing with less than it", async () => {
+    const h = await harness({
+      role: "coder",
+      scripts: [
+        async () => {
+          throw schemaFail(0.97);
+        },
+      ],
+    });
+    await expect(h.run({ budget: createRunBudget(1) })).rejects.toMatchObject({
+      kind: "bad-output",
+      costUsd: 0.97,
+    });
+    expect(h.provider.requests).toHaveLength(1);
+
+    const none = await harness({ role: "coder", scripts: [async () => head] });
+    await expect(none.run({ budget: createRunBudget(0.01) })).rejects.toThrow(/no budget left/);
+    expect(none.provider.requests).toHaveLength(0);
+  });
+});
+
 describe("costs and the retry's budget cap (A7)", () => {
   it("counts a failed attempt's cost and gives the retry only what is left of maxBudgetUsd", async () => {
     const h = await harness({
@@ -40,7 +83,7 @@ describe("costs and the retry's budget cap (A7)", () => {
     });
     const out = await h.run();
     expect(out).toMatchObject({ kind: "done", costUsd: 2 });
-    expect(h.provider.requests.map((r) => r.maxBudgetUsd)).toEqual([4, 2.5]);
+    expect(h.provider.requests.map((r) => r.maxBudgetUsd)).toEqual([3, 1.5]);
   });
 
   it("does not retry when too little budget is left, and keeps the cost on the error", async () => {
@@ -48,11 +91,11 @@ describe("costs and the retry's budget cap (A7)", () => {
       role: "coder",
       scripts: [
         async () => {
-          throw schemaFail(3.97);
+          throw schemaFail(2.97);
         },
       ],
     });
-    await expect(h.run()).rejects.toMatchObject({ kind: "bad-output", costUsd: 3.97 });
+    await expect(h.run()).rejects.toMatchObject({ kind: "bad-output", costUsd: 2.97 });
     expect(h.provider.requests).toHaveLength(1);
 
     const spent = await harness({
@@ -88,8 +131,8 @@ describe("costs and the retry's budget cap (A7)", () => {
         errors: ["Reached maximum number of turns (40)"],
         total_cost_usd: 0.9,
       }),
-      await errorOf({ subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 4.01 }),
-      await errorOf({ subtype: "error_max_budget_usd", is_error: false, total_cost_usd: 4.01 }),
+      await errorOf({ subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 3.01 }),
+      await errorOf({ subtype: "error_max_budget_usd", is_error: false, total_cost_usd: 3.01 }),
     ];
     for (const stop of stops) {
       expect(stop.kind).toBe("exited");

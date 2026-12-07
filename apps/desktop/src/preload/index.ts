@@ -20,6 +20,7 @@ const api: CeApi = {
     approveBrief: (request) => ipcRenderer.invoke(IpcChannels.approveBrief, request),
     crewControl: (request) => ipcRenderer.invoke(IpcChannels.crewControl, request),
     readProjectFile: (request) => ipcRenderer.invoke(IpcChannels.readProjectFile, request),
+    listProjectFiles: (request) => ipcRenderer.invoke(IpcChannels.listProjectFiles, request),
     sendMessage: (request) => ipcRenderer.invoke(IpcChannels.sendMessage, request),
   },
   onEvent: (callback) => {

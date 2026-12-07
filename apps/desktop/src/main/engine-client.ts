@@ -8,6 +8,8 @@ import {
   type CrewSize,
   type CriticPanel,
   type EngineEvent,
+  ListProjectFilesRequest,
+  type ListProjectFilesResponse,
   ReadProjectFileRequest,
   type ReadProjectFileResponse,
   SendMessageRequest,
@@ -60,6 +62,7 @@ export interface StudioStartExtras {
 
 type StudioReply = Extract<HostMessage, { kind: "studioReply" }>;
 type ProjectFileReply = Extract<HostMessage, { kind: "projectFile" }>;
+type ProjectFilesReply = Extract<HostMessage, { kind: "projectFiles" }>;
 
 export interface EngineClientOptions {
   fork: () => HostHandle;
@@ -122,6 +125,7 @@ export function createEngineClient(options: EngineClientOptions) {
   const tracker = new BuildTracker();
   const pendingStudio = new Map<string, PendingAccountRequest<StudioReply>>();
   const pendingFiles = new Map<string, PendingAccountRequest<ProjectFileReply>>();
+  const pendingLists = new Map<string, PendingAccountRequest<ProjectFilesReply>>();
   const pendingStatus: PendingStatus[] = [];
   const pendingAccountStatus = new Map<string, PendingAccountRequest<AccountStatus>>();
   const pendingSignOut = new Map<string, PendingAccountRequest<{ ok: boolean; error?: string }>>();
@@ -195,6 +199,9 @@ export function createEngineClient(options: EngineClientOptions) {
     for (const id of [...pendingFiles.keys()]) {
       takeAccountRequest(pendingFiles, id)?.resolve({ kind: "projectFile", requestId: id });
     }
+    for (const id of [...pendingLists.keys()]) {
+      takeAccountRequest(pendingLists, id)?.resolve({ kind: "projectFiles", requestId: id });
+    }
     for (const id of [...pendingSignIn.keys()]) {
       const entry = dropSignIn(id);
       if (!entry) continue;
@@ -257,6 +264,8 @@ export function createEngineClient(options: EngineClientOptions) {
         takeAccountRequest(pendingStudio, message.requestId)?.resolve(message);
       } else if (message.kind === "projectFile") {
         takeAccountRequest(pendingFiles, message.requestId)?.resolve(message);
+      } else if (message.kind === "projectFiles") {
+        takeAccountRequest(pendingLists, message.requestId)?.resolve(message);
       } else if (message.kind === "usageResult") {
         takeAccountRequest(pendingUsage, message.requestId)?.resolve(message.result);
       } else if (message.kind === "signInProgress") {
@@ -402,6 +411,27 @@ export function createEngineClient(options: EngineClientOptions) {
         }
       }).then((reply) => {
         if (reply.file) return reply.file;
+        throw new StudioCommandError(reply.error ?? "stopped");
+      });
+    },
+
+    /** Peek's file listing of a game, through the host (the running build's, else its journal's). */
+    async listProjectFiles(payload: unknown): Promise<ListProjectFilesResponse> {
+      const ref = ListProjectFilesRequest.parse(payload);
+      return new Promise<ProjectFilesReply>((resolve) => {
+        const requestId = newId();
+        const timer = setTimeout(() => {
+          pendingLists.delete(requestId);
+          resolve({ kind: "projectFiles", requestId, error: "failed" });
+        }, studioTimeoutMs);
+        pendingLists.set(requestId, { resolve, timer });
+        try {
+          send(ensureHost(), { kind: "projectFiles", requestId, ref });
+        } catch {
+          takeAccountRequest(pendingLists, requestId)?.resolve({ kind: "projectFiles", requestId });
+        }
+      }).then((reply) => {
+        if (reply.files) return reply.files;
         throw new StudioCommandError(reply.error ?? "stopped");
       });
     },

@@ -312,6 +312,10 @@ describe("osProcessProbe (real processes on this OS)", () => {
     expect(bystander.exitCode).toBeNull();
     expect(bystander.signalCode).toBeNull();
     expect(await probe.startTimeOf(pidB)).toBeDefined();
-    expect(await probe.startTimeOf(pidT)).toBeUndefined();
-  });
+    // Polled: under load a killed process can stay in the OS process table for a moment after its `exit` event.
+    await vi.waitFor(async () => expect(await probe.startTimeOf(pidT)).toBeUndefined(), {
+      timeout: 20_000,
+      interval: 250,
+    });
+  }, 60_000);
 });

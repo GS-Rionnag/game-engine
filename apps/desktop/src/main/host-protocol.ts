@@ -11,6 +11,7 @@ import {
   EngineEvent,
   EnvVarName,
   GameId,
+  ListProjectFilesResponse,
   ProjectRef,
   ReadProjectFileRequest,
   ReadProjectFileResponse,
@@ -115,6 +116,8 @@ const StudioCommands = [
     path: ReadProjectFileRequest.shape.path,
     hash: ReadProjectFileRequest.shape.hash,
   }),
+  /** Peek's file listing of a game (the running build's, else from its journal); one `projectFiles` reply. */
+  z.strictObject({ kind: z.literal("projectFiles"), requestId: RequestId, ref: ProjectRef }),
   /** Continues a game's build from its journal (after an app restart). */
   z.strictObject({
     kind: z.literal("resume"),
@@ -197,6 +200,12 @@ export const HostMessage = z.discriminatedUnion("kind", [
     kind: z.literal("projectFile"),
     requestId: RequestId,
     file: ReadProjectFileResponse.optional(),
+    error: StudioRefusal.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("projectFiles"),
+    requestId: RequestId,
+    files: ListProjectFilesResponse.optional(),
     error: StudioRefusal.optional(),
   }),
   z.strictObject({ kind: z.literal("event"), event: EngineEvent }),

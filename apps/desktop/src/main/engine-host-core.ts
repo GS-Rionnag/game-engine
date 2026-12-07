@@ -1,4 +1,5 @@
-import { stat } from "node:fs/promises";
+import { createWriteStream, type WriteStream } from "node:fs";
+import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type {
   AccountStatus,
@@ -9,6 +10,7 @@ import type {
   CriticPanel,
   DatasetWorld,
   EngineEvent,
+  ListProjectFilesResponse,
   ProjectPath,
   ProjectRef,
   ProviderStatus,
@@ -53,6 +55,8 @@ export interface StudioHandle {
   control(op: Extract<HostCommand, { kind: "crew" }>["op"]): boolean;
   message(text: string): void;
   readFile(path: ProjectPath, hash?: Sha256): Promise<ReadProjectFileResponse>;
+  /** Peek's file listing of this build's game. */
+  listFiles(): ListProjectFilesResponse;
   done: Promise<unknown>;
 }
 
@@ -61,6 +65,8 @@ export interface StudioHostDeps {
   run(input: StudioRunInput): Promise<StudioHandle>;
   /** A Peek read of a game that is not building now. */
   readFile(ref: ProjectRef, path: ProjectPath, hash?: Sha256): Promise<ReadProjectFileResponse>;
+  /** Peek's file listing of a game that is not building now. */
+  listFiles(ref: ProjectRef): Promise<ListProjectFilesResponse>;
 }
 
 /**
@@ -80,6 +86,27 @@ export function studioRefusal(e: unknown): StudioRefusal {
   if (name === "ProjectError" && code === "not-found") return "not-found";
   if (name === "NoKitError" || name === "KitCorruptError") return "no-kit";
   return "failed";
+}
+
+/**
+ * The dev CLI's events log (Z-fix): `out` resolved against the script's folder, its folder created first, opened for
+ * appending. Rejects when it can't be opened; a later write error goes to `onError` (the caller aborts the run) instead
+ * of an unhandled stream error that would kill the host.
+ */
+export async function openStudioCliOut(
+  scriptFile: string,
+  out: string,
+  onError: (e: Error) => void,
+): Promise<WriteStream> {
+  const file = path.resolve(path.dirname(scriptFile), out);
+  await mkdir(path.dirname(file), { recursive: true });
+  const stream = createWriteStream(file, { flags: "a" });
+  await new Promise<void>((resolve, reject) => {
+    stream.once("open", () => resolve());
+    stream.once("error", reject);
+  });
+  stream.on("error", onError);
+  return stream;
 }
 
 /**
@@ -413,15 +440,16 @@ export function createHostController({
     reply(requestId, ok ? { ok, buildId } : { ok, buildId, error: "refused" });
   }
 
+  const runningGame = (ref: ProjectRef): StudioHandle | undefined =>
+    [...studios.values()].find((h) => h.ref.worldId === ref.worldId && h.ref.gameId === ref.gameId);
+
   function projectFile(
     requestId: string,
     ref: ProjectRef,
     path: ProjectPath,
     hash: Sha256 | undefined,
   ): void {
-    const running = [...studios.values()].find(
-      (h) => h.ref.worldId === ref.worldId && h.ref.gameId === ref.gameId,
-    );
+    const running = runningGame(ref);
     const read = running
       ? () => running.readFile(path, hash)
       : studio
@@ -436,6 +464,26 @@ export function createHostController({
       .then((m) => {
         const checked = HostMessage.safeParse(m);
         post(checked.success ? checked.data : { kind: "projectFile", requestId, error: "failed" });
+      })
+      .catch(() => {});
+  }
+
+  function projectFiles(requestId: string, ref: ProjectRef): void {
+    const running = runningGame(ref);
+    const list = running
+      ? () => running.listFiles()
+      : studio
+        ? () => studio.listFiles(ref)
+        : () => Promise.reject(new Error("no studio"));
+    Promise.resolve()
+      .then(list)
+      .then(
+        (files): HostMessage => ({ kind: "projectFiles", requestId, files }),
+        (e: unknown): HostMessage => ({ kind: "projectFiles", requestId, error: studioRefusal(e) }),
+      )
+      .then((m) => {
+        const checked = HostMessage.safeParse(m);
+        post(checked.success ? checked.data : { kind: "projectFiles", requestId, error: "failed" });
       })
       .catch(() => {});
   }
@@ -602,6 +650,9 @@ export function createHostController({
           break;
         case "projectFile":
           projectFile(cmd.requestId, cmd.ref, cmd.path, cmd.hash);
+          break;
+        case "projectFiles":
+          projectFiles(cmd.requestId, cmd.ref);
           break;
         case "cancel":
           builds.get(cmd.buildId)?.controller.abort();

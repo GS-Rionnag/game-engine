@@ -11,6 +11,8 @@ import type {
   GetDatasetResponse,
   GetPassageRequest,
   GetPassageResponse,
+  ListProjectFilesRequest,
+  ListProjectFilesResponse,
   PickDirResponse,
   ReadProjectFileRequest,
   ReadProjectFileResponse,
@@ -67,6 +69,8 @@ interface CeStudioApi {
   crewControl(request: CrewControlRequest): Promise<void>;
   /** A file of a game at its live version, or at an earlier `hash` the journal recorded (Peek's diffs). */
   readProjectFile(request: ReadProjectFileRequest): Promise<ReadProjectFileResponse>;
+  /** Peek's file listing of a game (tombstones included). */
+  listProjectFiles(request: ListProjectFilesRequest): Promise<ListProjectFilesResponse>;
   /** A chat message to the Director (`botId`: an "Ask" from a Dot's peek panel). */
   sendMessage(request: SendMessageRequest): Promise<void>;
 }

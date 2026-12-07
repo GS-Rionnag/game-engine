@@ -8,6 +8,7 @@ import {
   type BriefField,
   type ClaudeAccount,
   type EngineEvent,
+  type ListProjectFilesResponse,
   type Option,
   type ProjectRef,
   type StudioAnswer,
@@ -527,4 +528,20 @@ export function ipcErrorText(e: unknown): string {
 /** The board's game page: a play dist on the `ce-game:` scheme (main serves it read-only, C22). */
 export function gameFrameUrl(ref: ProjectRef, distKey: string): string {
   return `ce-game://game/${ref.worldId}/${ref.gameId}/${distKey}/index.html`;
+}
+
+/**
+ * Peek's fallback file for a bot (Z): the newest live file one of its orders wrote, from the game's listing (the
+ * screen's recent writes no longer hold it). No earlier version is named, so Peek shows the text whole.
+ */
+export function newestFileBy(
+  files: ListProjectFilesResponse["files"],
+  orderIds: ReadonlySet<string>,
+): { path: string; hash: string } | undefined {
+  let best: ListProjectFilesResponse["files"][number] | undefined;
+  for (const f of files) {
+    if (f.deleted === true || !orderIds.has(f.by)) continue;
+    if (!best || f.version > best.version) best = f;
+  }
+  return best ? { path: best.path, hash: best.hash } : undefined;
 }

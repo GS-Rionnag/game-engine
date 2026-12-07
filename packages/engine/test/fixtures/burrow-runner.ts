@@ -214,13 +214,27 @@ export async function createScriptedBuild(opts: {
   return { engine: live, executor, stop: () => clearInterval(poll) };
 }
 
+/** How long the killed process holds every order after the design: past any kill the test makes. */
+const UNTIL_KILLED_MS = 110_000;
+
+/**
+ * The killed process's hold. The designer's order completes after 4 s; every later order keeps its sleeper until the
+ * runner is killed. The test kills once it has seen every running order's sleeper in the ledger; a fixed hold let an
+ * order finish (and kill its own sleeper) between that snapshot and the kill when the machine was slow, so the
+ * "orphan" was already gone and the order was no longer interrupted (the kill9 flake under load).
+ */
+const killedHold =
+  (spawnLog: string): Hold =>
+  (req) =>
+    childHold(req.order.botType === "designer" ? 4000 : UNTIL_KILLED_MS, spawnLog)(req);
+
 async function main(dir: string): Promise<void> {
   const journal = await JournalWriter.open(join(dir, JOURNAL_FILE));
   const b = await createScriptedBuild({
     dir,
     journal,
     pidLedger: new PidLedger(join(dir, LEDGER_FILE)),
-    hold: childHold(4000, join(dir, SPAWN_LOG_FILE)),
+    hold: killedHold(join(dir, SPAWN_LOG_FILE)),
   });
   b.engine.start(STUDIO_PROMPT, STUDIO_CONFIG);
   const result = await b.engine.done;

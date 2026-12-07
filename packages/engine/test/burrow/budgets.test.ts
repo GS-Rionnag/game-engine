@@ -162,9 +162,14 @@ describe("decideBudget", () => {
       expected: { notice: "soft", used: 5, limit: 5 },
     },
     {
-      name: "just below the hard cap: still the notice",
-      wb: () => makeWb({ config: cfg, costUsd: 9.99 }),
+      name: "below the hard cap by more than a minimum run: still the notice",
+      wb: () => makeWb({ config: cfg, costUsd: 9.9 }),
       expected: { notice: "soft" },
+    },
+    {
+      name: "within a minimum run of the hard cap: a cost pause (Z-fix: no run could start)",
+      wb: () => makeWb({ config: cfg, costUsd: 9.99 }),
+      expected: { pause: "budget", which: "cost", used: 9.99, limit: 10 },
     },
     {
       name: "the hard cap: a cost pause",

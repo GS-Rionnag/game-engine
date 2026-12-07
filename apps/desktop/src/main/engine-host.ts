@@ -1,5 +1,5 @@
 // Entry of the Electron utilityProcess that runs the engine (built as its own bundle).
-import { createWriteStream, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { DatasetWorld, EngineEvent, ProjectRef } from "@ce/contracts";
@@ -8,6 +8,7 @@ import {
   createMakeDriver,
   indexDataset,
   type KitSource,
+  listGameFiles,
   loadKit,
   loadStudioKit,
   nodeWorkers,
@@ -28,6 +29,7 @@ import {
   cardContextFor,
   createDatasetLoader,
   createHostController,
+  openStudioCliOut,
   type StudioHostDeps,
   type StudioRunInput,
   studioCliWorldsDir,
@@ -204,6 +206,7 @@ const studio: StudioHostDeps | undefined =
             path: p,
             ...(hash !== undefined ? { hash } : {}),
           }),
+        listFiles: (ref) => listGameFiles({ gamesRoot: gamesDir, ref }),
       }
     : undefined;
 
@@ -246,11 +249,16 @@ async function runStudioCli(file: string): Promise<void> {
   try {
     const script = StudioMakeScript.parse(JSON.parse(readFileSync(file, "utf8")));
     const configDir = scriptConfigDir(script, os.homedir());
-    const out = createWriteStream(path.resolve(path.dirname(file), script.out), { flags: "a" });
     // Worlds come only from the CLI's synthetic folder, never the app's worlds dir (studioCliWorldsDir).
     const cliWorlds = studioCliWorldsDir(process.env, worldsDir);
     const world = await createDatasetLoader(cliWorlds)(script.worldId);
     const controller = new AbortController();
+    let outError: Error | undefined;
+    // A write error stops the run (the events log is its record) and is reported in the summary.
+    const out = await openStudioCliOut(file, script.out, (e) => {
+      outError ??= e;
+      controller.abort();
+    });
     let run: StudioRun | undefined;
     const driver = createMakeDriver(script, {
       answerRound: (n, a) => run?.answerRound(n, a) ?? false,
@@ -286,9 +294,10 @@ async function runStudioCli(file: string): Promise<void> {
       spendByRole: wb ? spendByRole(wb) : {},
       ...(stop ? { stopped: stop } : {}),
     };
-    out.write(`${JSON.stringify({ summary })}\n`);
-    await new Promise<void>((r) => out.end(r));
-    code = result.status === "finished" ? 0 : 1;
+    if (outError) summary = { ...summary, ok: false, error: `events log: ${outError.message}` };
+    else out.write(`${JSON.stringify({ summary })}\n`);
+    if (!out.destroyed) await new Promise<void>((r) => out.end(r));
+    code = result.status === "finished" && !outError ? 0 : 1;
   } catch (e) {
     summary = { ok: false, error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) };
   }

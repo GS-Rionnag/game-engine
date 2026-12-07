@@ -74,5 +74,23 @@ export function createBotExecutor(d: ExecutorDeps): BotExecutor {
       return runLlmBot(d, req, run);
     },
     profile: (_type: MakerBotType) => PROFILE,
+    budgetOf: (type: MakerBotType) => orderBudgetUsd(d, type),
   };
+}
+
+/**
+ * The most one order of `type` may spend over all its provider runs (Z-fix; the engine reserves it under the hard
+ * cap). The role's per-run limit (a schema retry shares it); a tester may run twice (an unwinnable verdict needs a
+ * second, independent run); a critic panel plays each persona at most twice (`quick`: one persona), and the `full`
+ * panel adds a vote per persona, a cross-examination and a judge.
+ */
+function orderBudgetUsd(d: ExecutorDeps, type: MakerBotType): number {
+  const entry = entryOf(d.catalogue, type);
+  const run = resolveRun(entry);
+  if (type === "tester") return 2 * run.maxBudgetUsd;
+  if (type !== "critic") return run.maxBudgetUsd;
+  if (d.store.wb().config.critics !== "full") return 2 * run.maxBudgetUsd;
+  const v = (variant: string) =>
+    entry.variants?.[variant] === undefined ? 0 : resolveRun(entry, variant).maxBudgetUsd;
+  return 3 * run.maxBudgetUsd + 3 * v("vote") + v("cross") + v("judge");
 }

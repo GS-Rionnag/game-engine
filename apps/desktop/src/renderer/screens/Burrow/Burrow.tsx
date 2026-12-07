@@ -30,6 +30,7 @@ import type {
   CrewControlRequest,
   DatasetWorld,
   EvidenceRef,
+  ListProjectFilesResponse,
   ProjectRef,
   StudioAnswer,
 } from "@ce/contracts";
@@ -78,7 +79,7 @@ import type { LoadFileText, PeekFileWrite } from "../../burrow/peek/FileDiff";
 import { PeekPanel } from "../../burrow/peek/PeekPanel";
 import { Button } from "../../components/Button";
 import { BudgetCard, PausedHeader, WaiverCard } from "../../studio/NeedsYouCards";
-import { fuzzWaiver, gameFrameUrl } from "../../studio/studio-model";
+import { fuzzWaiver, gameFrameUrl, newestFileBy } from "../../studio/studio-model";
 import { useMotionReduced } from "../../theme/use-motion-reduced";
 import type { BurrowEventSource } from "./burrow-pump";
 import {
@@ -115,6 +116,11 @@ export interface BurrowStudio {
   crew: (op: CrewControlRequest["op"]) => Promise<void>;
   /** A file at a version (Peek's line diffs, from `readProjectFile`). */
   readFile: LoadFileText;
+  /**
+   * The game's files (`listProjectFiles`): Peek falls back to it for a bot whose last write is older than the recent
+   * writes the screen keeps (a long build, or a build resumed after a restart).
+   */
+  listFiles?: () => Promise<ListProjectFilesResponse>;
   /** Stop the build (the budget card's "Stop build"). */
   stop: () => void;
   /** Leave this build for a new one (the unsupported card). */
@@ -1115,7 +1121,7 @@ export function Burrow({
   const hard = Math.max(soft, budget?.hardCapUsd ?? soft * 2);
 
   /* --- the studio's side: Peek's file, the board's game, the needs-you cards --- */
-  const peekFile = useMemo<PeekFileWrite | undefined>(() => {
+  const recentFile = useMemo<PeekFileWrite | undefined>(() => {
     if (!studio || !shownPeek) return undefined;
     const w = state.studio.recentWrites.findLast((x) => x.botId === shownPeek.bot.id);
     if (!w) return undefined;
@@ -1128,6 +1134,41 @@ export function Burrow({
       ...(w.created ? { created: true } : {}),
     };
   }, [studio, shownPeek, state.studio.recentWrites]);
+  // No recent write for the bot: its orders' newest live file from the game's listing (once per bot shown).
+  const [listedFile, setListedFile] = useState<{ botId: string; file?: PeekFileWrite } | null>(
+    null,
+  );
+  const peekBotId = shownPeek?.bot.id;
+  const listFiles = studio?.listFiles;
+  const listedFor = listedFile?.botId;
+  // Read through a ref: a new order event must not cancel the listing in flight and ask again.
+  const ordersRef = useRef(state.orders);
+  ordersRef.current = state.orders;
+  useEffect(() => {
+    if (!listFiles || peekBotId === undefined || recentFile || listedFor === peekBotId) return;
+    const orders = new Set(
+      Object.values(ordersRef.current)
+        .filter((o) => o.botId === peekBotId)
+        .map((o) => o.id),
+    );
+    if (orders.size === 0) return;
+    let live = true;
+    listFiles().then(
+      ({ files }) => {
+        if (!live) return;
+        const newest = newestFileBy(files, orders);
+        setListedFile({ botId: peekBotId, ...(newest ? { file: newest } : {}) });
+      },
+      () => {
+        if (live) setListedFile({ botId: peekBotId });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [listFiles, peekBotId, recentFile, listedFor]);
+  const peekFile =
+    recentFile ?? (listedFile && listedFor === peekBotId ? listedFile.file : undefined);
   const gameSrc =
     studio && play.dist
       ? (studio.gameUrl?.(play.dist.key) ?? gameFrameUrl(studio.ref, play.dist.key))

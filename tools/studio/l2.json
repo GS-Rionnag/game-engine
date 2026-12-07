@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "worldId": "mystery-dataset",
+  "prompt": "A one-screen Phaser platformer: run and jump across three platforms to reach a lantern on the right, avoiding one spike pit. Reach the lantern to win; falling into the pit loses a life, and losing 3 lives loses. Arcade physics only, no scrolling.",
+  "account": { "configDir": "~/.claude_work" },
+  "hardCapUsd": 12,
+  "criticPanel": "quick",
+  "answers": [
+    { "topic": "engine", "answer": { "kind": "options", "values": ["phaser"] } },
+    {
+      "topic": "game-kind",
+      "answer": { "kind": "text", "value": "A single-screen platformer." }
+    },
+    {
+      "topic": "core-loop",
+      "answer": {
+        "kind": "text",
+        "value": "Run with the arrow keys and jump with Up across three platforms, timing jumps over a spike pit."
+      }
+    },
+    { "topic": "goal", "answer": { "kind": "text", "value": "Reach the lantern on the right." } },
+    {
+      "topic": "win-lose",
+      "answer": {
+        "kind": "text",
+        "value": "Win by touching the lantern; falling into the pit costs a life, and losing 3 lives loses."
+      }
+    },
+    { "topic": "tone", "answer": { "kind": "text", "value": "Cosy night-time, warm light." } },
+    { "topic": "art-source", "answer": { "kind": "options", "values": ["code"] } },
+    { "topic": "sound-source", "answer": { "kind": "options", "values": ["procedural"] } },
+    { "topic": "controls", "answer": { "kind": "options", "values": ["keyboard"] } },
+    { "topic": "length", "answer": { "kind": "options", "values": ["short"] } },
+    { "topic": "difficulty", "answer": { "kind": "options", "values": ["easy"] } },
+    { "topic": "player-role", "answer": { "kind": "options", "values": ["new"] } }
+  ],
+  "approve": "first",
+  "out": "out/l2.events.jsonl"
+}

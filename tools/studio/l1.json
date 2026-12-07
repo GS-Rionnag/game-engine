@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "worldId": "mystery-dataset",
+  "prompt": "A single-screen game: move a square with the arrow keys to collect 5 stars on one screen while a single enemy patrols back and forth along a fixed line. Collect all 5 stars to win; touching the enemy 3 times loses. No physics library, no scrolling.",
+  "account": { "configDir": "~/.claude_work" },
+  "hardCapUsd": 12,
+  "criticPanel": "quick",
+  "answers": [
+    { "topic": "engine", "answer": { "kind": "options", "values": ["canvas"] } },
+    {
+      "topic": "game-kind",
+      "answer": { "kind": "text", "value": "A single-screen collect-the-stars arcade game." }
+    },
+    {
+      "topic": "core-loop",
+      "answer": {
+        "kind": "text",
+        "value": "Move a square with the arrow keys to pick up stars while dodging one enemy that patrols a fixed line."
+      }
+    },
+    {
+      "topic": "goal",
+      "answer": { "kind": "text", "value": "Collect all 5 stars on the screen." }
+    },
+    {
+      "topic": "win-lose",
+      "answer": {
+        "kind": "text",
+        "value": "Win when all 5 stars are collected; lose after touching the enemy 3 times."
+      }
+    },
+    { "topic": "tone", "answer": { "kind": "text", "value": "Bright, simple and friendly." } },
+    { "topic": "art-source", "answer": { "kind": "options", "values": ["code"] } },
+    { "topic": "sound-source", "answer": { "kind": "options", "values": ["procedural"] } },
+    { "topic": "controls", "answer": { "kind": "options", "values": ["keyboard"] } },
+    { "topic": "length", "answer": { "kind": "options", "values": ["short"] } },
+    { "topic": "difficulty", "answer": { "kind": "options", "values": ["easy"] } },
+    { "topic": "player-role", "answer": { "kind": "options", "values": ["new"] } }
+  ],
+  "approve": "first",
+  "out": "out/l1.events.jsonl"
+}

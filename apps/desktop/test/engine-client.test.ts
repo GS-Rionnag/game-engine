@@ -292,6 +292,27 @@ describe("engine client", () => {
       await expect(client.readProjectFile({ ...ref, path: "../x" })).rejects.toThrow();
     });
 
+    it("listProjectFiles asks the host and answers its listing, or rejects with the refusal (Z)", async () => {
+      const { client, hosts } = setup();
+
+      const p = client.listProjectFiles(ref);
+      const cmd = lastOf(hosts[0], "projectFiles");
+      expect(cmd).toMatchObject({ kind: "projectFiles", ref });
+      const files = {
+        files: [{ path: "src/main.ts", hash: "a".repeat(64), bytes: 1, version: 2, by: "engine" }],
+      };
+      hosts[0]?.emit({ kind: "projectFiles", requestId: cmd.requestId, files });
+      await expect(p).resolves.toEqual(files);
+      const q = client.listProjectFiles(ref);
+      hosts[0]?.emit({
+        kind: "projectFiles",
+        requestId: lastOf(hosts[0], "projectFiles").requestId,
+        error: "not-found",
+      });
+      await expect(q).rejects.toMatchObject({ code: "not-found" });
+      await expect(client.listProjectFiles({ ...ref, gameId: "../x" })).rejects.toThrow();
+    });
+
     it("sendMessage reaches the host only for a running build main started", async () => {
       const { client, hosts } = setup();
       const buildId = await start(client, hosts);
