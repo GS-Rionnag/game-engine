@@ -373,3 +373,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   W10, T13/T14/T17–T24 + WT, U6b, Phase U Dots wiring, then R. U6a usage widget: reviewed, awaiting owner sign-off.
   Known flaky: `kill9.test.ts` under heavy load (passes alone) — harden in a small order.
 - Phase N complete (D1 0bffb5b, D2 f65ecb8, D3+A4 e744eb3); usage meter complete (U6a 855999b, U6b b123a6e; owner signed off).
+- 2026-12-07 — Phases W and T complete: MCP core + sessions + fs tools + storage (351ae15), build pipeline (4127a6c,
+  55ddf7f), real game kit + desktop wiring (1b25411; kit:smoke 9/9 hidden; e2e 11/11). Dots crown merged (7897c66).
+  Release checklist in AGENTS.md (kit:install → kit:build → kit:smoke → make). Phase U Dots/Burrow fix round running
+  (owner asked for strict UI alignment; automated layout test being added). Next: Phase R design + split, Phase K skills.
