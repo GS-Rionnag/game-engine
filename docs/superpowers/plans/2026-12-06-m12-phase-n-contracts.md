@@ -543,3 +543,7 @@ finding the user may waive after one fix attempt.
   the stall counter forever). A chat message during an open round gets no reply until it's answered (by design; say so
   in the UI). `RoleRun.role` still typed `BotType` (trivial). Remix re-ask of unavailable parent art/sound sources /
   missing slugs: owned by Phase R's Director prompt. Until Phase Q supplies `testerProof`, studio builds can't finish.
+- **D2 (merged; review: accept) → Phase U / D3:** nothing emits the Director plan lines' new `plan` field yet —
+  Phase U builds the rail's Questions/Brief lines from `questions.asked` / `brief.proposed`. The chat hold during an
+  open round should also cover a brief awaiting approval (the engine blocks there too) — Phase U. D3 deletes the two
+  "retired event changes nothing" tests in `burrow-state.test.ts` with the events.
