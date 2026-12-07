@@ -18,7 +18,10 @@
     "e2e": "npm run e2e -w @ce/desktop",
     "storybook": "npm run storybook -w @ce/desktop",
     "build-storybook": "npm run build-storybook -w @ce/desktop",
-    "test-storybook": "npm run test-storybook -w @ce/desktop"
+    "test-storybook": "npm run test-storybook -w @ce/desktop",
+    "kit:install": "npm ci --prefix tools/game-kit --ignore-scripts --no-audit --no-fund",
+    "kit:build": "node tools/game-kit/build.mjs",
+    "kit:smoke": "node tools/game-kit/smoke.cjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

@@ -59,4 +59,37 @@ describe("hostEnv", () => {
     expect(env.PATH).toBe("/bin");
     expect(env.FAKE_CLAUDEISH).toBe("keep");
   });
+
+  const kit = { gamesDir: "/games", kitDir: "/kit", esbuildBinary: "/bin/esbuild" };
+
+  it.each([true, false])(
+    "sets the kit paths main resolved over any inherited copy (packaged=%s)",
+    (packaged) => {
+      const env = hostEnv(
+        {
+          ce_game_kit_dir: "/evil",
+          ESBUILD_BINARY_PATH: "/evil.exe",
+          Ce_Games_Dir: "/x",
+          PATH: "/bin",
+        },
+        { packaged, worldsDir: "/w", kit },
+      );
+      expect(env).toEqual({
+        PATH: "/bin",
+        CE_WORLDS_DIR: "/w",
+        CE_GAMES_DIR: "/games",
+        CE_GAME_KIT_DIR: "/kit",
+        ESBUILD_BINARY_PATH: "/bin/esbuild",
+      });
+    },
+  );
+
+  it("strips the kit flavour and self-test switches when packaged, keeps them otherwise", () => {
+    const source = { CE_KIT_FLAVOR: "fixture", ce_kit_selftest: "1", PATH: "/bin" };
+    expect(Object.keys(hostEnv(source, { packaged: true, worldsDir: "/w" })).sort()).toEqual([
+      "CE_WORLDS_DIR",
+      "PATH",
+    ]);
+    expect(hostEnv(source, { packaged: false, worldsDir: "/w" })).toMatchObject(source);
+  });
 });

@@ -108,6 +108,28 @@ export function takeDefinedGame(): GameDef<JsonObject> | undefined {
   return d;
 }
 
+/**
+ * Adapters, after boot: replaces each named engine loop method on `target` (own or inherited) with a locked no-op
+ * that reports the call, so game code holding the raw engine object cannot drive it outside the kit's fixed step
+ * (Phaser `loop.wake`, Pixi `ticker.start`, Three `setAnimationLoop`, …). A name `target` lacks is skipped. @public
+ */
+export function trapEngineLoop(
+  target: object | undefined,
+  names: readonly string[],
+  onCall: (name: string) => void,
+): void {
+  if (target === undefined) return;
+  for (const name of names) {
+    if (typeof (target as Record<string, unknown>)[name] !== "function") continue;
+    Object.defineProperty(target, name, {
+      value: () => onCall(name),
+      writable: false,
+      configurable: false,
+      enumerable: false,
+    });
+  }
+}
+
 const MOUSE_BUTTONS = ["left", "middle", "right"] as const;
 
 /** Boots the one game on this page. A second call throws. Kit code only: the template's adapter calls it. */

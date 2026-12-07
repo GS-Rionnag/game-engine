@@ -1,5 +1,11 @@
 import { type BuildMode, type Diagnostic, FILE_LIMITS, type GameJson } from "@ce/contracts";
-import { KIT_BRIDGE_FILE, type KitManifest, kitFilesFor } from "@ce/game-kit";
+import {
+  CE_DIR,
+  KIT_BRIDGE_FILE,
+  KIT_TEST_ONLY_RUNTIME,
+  type KitManifest,
+  kitFilesFor,
+} from "@ce/game-kit";
 import type { BuildFailure, Message } from "esbuild";
 import { diagnostic } from "./diagnostics";
 import type { EsbuildService } from "./esbuild-service";
@@ -21,10 +27,12 @@ import { BROWSER_TARGET, GAME_BASE_URL } from "./toolchain";
 
 const BRIDGE_IDS = /__CE_(?!KIT__)[A-Z0-9_]*__/g;
 /**
- * Kit runtime modules only the tester bridge (`ce-bridge.js`) uses. A play or export bundle that loads any of them
- * fails, whatever names survive minification. (T22: move this set into kit-spec next to the file list.)
+ * Kit runtime modules only the tester bridge (`ce-bridge.js`) uses (kit-spec). The kit never ships them in `ce/`; a play
+ * or export bundle that still loads one fails, whatever names survive minification.
  */
-const TEST_ONLY_CE: ReadonlySet<string> = new Set(["src/ce/bridge.ts", "src/ce/tester.ts"]);
+const TEST_ONLY_CE: ReadonlySet<string> = new Set(
+  KIT_TEST_ONLY_RUNTIME.map((f) => `${CE_DIR}/${f}`),
+);
 /** A metafile input key (`ce-proj:src/ce/x.ts`) as a project path. */
 const inputPath = (k: string): string => k.replace(/^ce-proj:/, "");
 const GAME_FILE = "game.js";

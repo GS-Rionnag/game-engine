@@ -1,7 +1,20 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { VitePlugin } from "@electron-forge/plugin-vite";
 import type { ForgeConfig } from "@electron-forge/shared-types";
+
+/**
+ * The game kit this package ships (Phase W+T §1.24): `CE_KIT_FLAVOR=fixture` (npm run e2e) ships the synthetic
+ * fixture kit, anything else the real one (`npm run kit:build`). vite.main.config.ts bakes the same flavour's pins.
+ * Forge runs from apps/desktop, so paths are relative to it.
+ */
+const kitFlavor = process.env.CE_KIT_FLAVOR === "fixture" ? "fixture" : "real";
+const KIT_DIRS = {
+  real: "build-assets/game-kit",
+  fixture: "../../packages/engine/test/fixtures/game-kit",
+} as const;
 
 const config: ForgeConfig = {
   packagerConfig: {
@@ -9,14 +22,63 @@ const config: ForgeConfig = {
     executableName: "character-engine",
     asar: true,
     // World packs ship next to the app (resources/worlds); the engine host reads them from disk.
-    extraResource: ["../../worlds"],
+    // The game kit (resources/game-kit) and the pinned esbuild binary (resources/esbuild-bin/) ship outside the
+    // asar: the binary must be spawnable, and both are verified against the pins baked into main at run time.
+    extraResource: ["../../worlds", KIT_DIRS[kitFlavor], "build-assets/esbuild-bin"],
   },
   rebuildConfig: {},
+  hooks: {
+    // Packaging fails when the kit is missing or differs from its pins; this also stages the target's pinned
+    // esbuild binary into build-assets/esbuild-bin/.
+    prePackage: async (_config, platform, arch) => {
+      execFileSync(
+        process.execPath,
+        [
+          path.resolve("../../tools/game-kit/verify.mjs"),
+          "--flavor",
+          kitFlavor,
+          "--target",
+          `${platform}-${arch}`,
+          "--stage",
+        ],
+        { stdio: "inherit" },
+      );
+    },
+    // What ships must be the REAL pinned kit, checked on the package itself: `make --skip-package` (or
+    // `--from-package`) never ran prePackage, and a package made with CE_KIT_FLAVOR=fixture would carry the fixture.
+    preMake: async (config) => {
+      if (kitFlavor === "fixture") {
+        throw new Error(
+          "make never ships the fixture kit: unset CE_KIT_FLAVOR and run npm run kit:build",
+        );
+      }
+      const name = config.packagerConfig.name ?? "Character Engine";
+      const out = path.resolve(
+        config.outDir ?? "out",
+        `${name}-${process.platform}-${process.arch}`,
+      );
+      const resources =
+        process.platform === "darwin"
+          ? path.join(out, `${name}.app`, "Contents", "Resources")
+          : path.join(out, "resources");
+      execFileSync(
+        process.execPath,
+        [path.resolve("../../tools/game-kit/verify.mjs"), "--packaged", resources],
+        { stdio: "inherit" },
+      );
+    },
+  },
   makers: [],
   plugins: [
     new VitePlugin({
       build: [
         { entry: { main: "src/main/index.ts" }, config: "vite.main.config.ts", target: "main" },
+        // The build worker (worker_threads inside the engine host): .vite/build/build-worker.cjs.
+        {
+          entry: { "build-worker": "../../packages/engine/src/build/worker.ts" },
+          config: "vite.main.config.ts",
+          target: "main",
+        },
         {
           entry: { "engine-host": "src/main/engine-host.ts" },
           config: "vite.main.config.ts",

@@ -45,6 +45,8 @@ export interface ToyOptions {
   /** The 2D context class the renderer draws with (a fresh subclass per locked canvas hook). */
   ctxClass?: new () => FakeCtx;
   seed?: number;
+  /** What the adapter reports as an engine loop bypass. */
+  bypassed?: () => boolean;
 }
 
 export function toyGame(o: ToyOptions = {}) {
@@ -105,6 +107,7 @@ export function toyGame(o: ToyOptions = {}) {
       if (o.renderMutates && renderTick % 2 === 0) (s as { jumps: number }).jumps += 1; // …until it writes
     },
     bodies: () => [] as JsonValue,
+    bypassed: () => o.bypassed?.() === true,
   };
   const game = createGame<ToyStore>({
     def,

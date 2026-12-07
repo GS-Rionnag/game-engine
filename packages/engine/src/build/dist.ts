@@ -19,17 +19,28 @@ import type { KitSource } from "./kit";
 
 export const PAGE_FILE = "index.html";
 
-export const EXPORT_CSP = [
-  "default-src 'none'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "worker-src blob:",
-  "img-src blob: data:",
-  "media-src blob: data:",
-  "font-src blob: data:",
-  "connect-src blob: data:",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join("; ");
+/**
+ * The game frame's policy (S1 §1, the one the kit smoke runs every engine under): no network, `wasm-unsafe-eval` for
+ * Rapier/Draco, `blob:` workers, and `blob:`/`data:` for images, media, fonts and fetches. `scriptSource` is the game
+ * origin; `frameAncestors` the only embedder (omitted on the export page: a `<meta>` CSP cannot set it). The player
+ * scheme (desktop main) and the export page both use it.
+ */
+export function gameFrameCsp(scriptSource: string, frameAncestors?: string): string {
+  return [
+    "default-src 'none'",
+    `script-src ${scriptSource} 'wasm-unsafe-eval'`,
+    "worker-src blob:",
+    "img-src blob: data:",
+    "media-src blob: data:",
+    "font-src blob: data:",
+    "connect-src blob: data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+    ...(frameAncestors !== undefined ? [`frame-ancestors ${frameAncestors}`] : []),
+  ].join("; ");
+}
+
+export const EXPORT_CSP = gameFrameCsp("'self'");
 
 export interface DistOutput {
   key: Sha256;

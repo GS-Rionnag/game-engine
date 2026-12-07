@@ -88,6 +88,27 @@ const NAMES: ReadonlyMap<string, Banned> = new Map([
   ) as [string, Banned][]),
 ]);
 
+/**
+ * Engine loops game code could restart through the raw engine objects `view.scene.create` receives. The adapters
+ * trap them at run time (a no-op that makes the page proof-ineligible); the lint says why and what to do instead.
+ */
+const KIT_LOOP =
+  "the kit owns the game loop: per-frame drawing goes in view.scene.draw (the kit calls it every rendered frame) and game changes go in update";
+const ENGINE_LOOPS: readonly { re: RegExp; message: string }[] = [
+  {
+    re: /(^|\.)setAnimationLoop$/,
+    message: `renderer.setAnimationLoop is the usual three.js loop, but here it never runs and breaks replays; ${KIT_LOOP}`,
+  },
+  {
+    re: /(^|\.)loop\.(wake|start|step|stepLimitFPS)$/,
+    message: `Restarting Phaser's loop runs the game outside the fixed 60 Hz step and breaks replays; ${KIT_LOOP}`,
+  },
+  {
+    re: /(^|\.)(game\.step|game\.headlessStep|ticker\.start|Ticker\.(shared|system)\.start|app\.start)$/,
+    message: `Starting an engine ticker or step runs the game outside the fixed 60 Hz step and breaks replays; ${KIT_LOOP}`,
+  },
+];
+
 const WORKLETS = new Set(["audioWorklet", "paintWorklet", "animationWorklet", "layoutWorklet"]);
 const URL_RE = /\b(?:https?|wss?|ftp):\/\/|^\/\/[a-z0-9]/i;
 
@@ -116,6 +137,10 @@ function checkCall(node: ts.CallExpression | ts.NewExpression, ctx: LintContext)
     : ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)
       ? callee.argumentExpression.text
       : null;
+  if (ts.isCallExpression(node) && stripped !== null) {
+    const loop = ENGINE_LOOPS.find((l) => l.re.test(stripped));
+    if (loop) ctx.report(node, "no-nondeterminism", loop.message);
+  }
   if (ts.isCallExpression(node) && member === "constructor") {
     ctx.report(node, "no-eval", ".constructor(...) can build a Function from text; games may not");
   }

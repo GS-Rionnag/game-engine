@@ -10,6 +10,8 @@ out/
 /build/
 coverage/
 storybook-static/
+# The game kit and the esbuild binary (npm run kit:build; tools/game-kit/verify.mjs stages the binary)
+build-assets/
 
 # Playwright / test artifacts
 test-results/

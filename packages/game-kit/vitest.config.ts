@@ -50,4 +50,12 @@ function projectLayout(): Plugin {
   };
 }
 
-export default defineConfig({ plugins: [projectLayout()] });
+/** The Phaser/Pixi/Three adapters run against small stand-ins (test/fakes): the engines are not repo dependencies. */
+const ENGINE_FAKES = [
+  { find: /^phaser$/, replacement: at("test", "fakes", "phaser.ts") },
+  { find: /^pixi\.js\/unsafe-eval$/, replacement: at("test", "fakes", "empty.ts") },
+  { find: /^pixi\.js$/, replacement: at("test", "fakes", "pixi.ts") },
+  { find: /^three$/, replacement: at("test", "fakes", "three.ts") },
+];
+
+export default defineConfig({ plugins: [projectLayout()], resolve: { alias: ENGINE_FAKES } });

@@ -22,6 +22,7 @@ import { findForbiddenDebugSwitch } from "./debug-switches";
 import { createEngineClient, type HostHandle } from "./engine-client";
 import { hiddenWindowOptions, isHidden } from "./hidden-mode";
 import { hostEnv } from "./host-env";
+import { resolveKitPaths } from "./kit-paths";
 import { createPassageService } from "./passage-service";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
 import { createSecretsStore, safeStorageCipher } from "./secrets";
@@ -110,8 +111,31 @@ const settings = createSettingsStore(path.join(userDataDir, "settings.json"));
 const cipher = safeStorageCipher();
 const secrets = createSecretsStore(path.join(userDataDir, "secrets"), cipher);
 
+// The game kit, the esbuild binary and the games folder: fixed resources when packaged, overridable in dev/tests.
+const kitPaths = resolveKitPaths({
+  packaged: app.isPackaged,
+  appPath: app.getAppPath(),
+  resourcesPath: process.resourcesPath,
+  userDataDir,
+  flavor: __CE_KIT_FLAVOR__,
+  env: process.env,
+});
+if (kitPaths === null) {
+  console.error("Game builds are disabled: this package was built with the test fixture game kit.");
+} else if (!app.isPackaged && __CE_KIT_FLAVOR__ === "fixture") {
+  console.warn(
+    "Using the synthetic FIXTURE game kit (stub engines): games build only as test fixtures. " +
+      "For the real kit run `npm run kit:install && npm run kit:build`, then restart.",
+  );
+}
+
 // One gated env for the host and the accounts store, so a packaged build never sees dev CLI overrides in either.
-const engineEnv = hostEnv(process.env, { packaged: app.isPackaged, worldsDir });
+// With no kit paths the host gets no kit and no esbuild binary, so it never starts a build worker.
+const engineEnv = hostEnv(process.env, {
+  packaged: app.isPackaged,
+  worldsDir,
+  ...(kitPaths !== null ? { kit: kitPaths } : {}),
+});
 
 function forkEngineHost(): HostHandle {
   const child = utilityProcess.fork(path.join(__dirname, "engine-host.cjs"), [], {
@@ -480,5 +504,7 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
     // Not awaited: the window must not wait on discovery (it can spawn the CLI a few times).
     void accounts.ensureFirstRun();
     void createWindow();
+    // Dev/test only: start the engine host now so its kit self-test runs (kit-host.ts; e2e kit.spec.ts).
+    if (!app.isPackaged && process.env.CE_KIT_SELFTEST) void engine.getStatus().catch(() => {});
   });
 }

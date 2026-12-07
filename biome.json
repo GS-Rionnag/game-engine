@@ -16,6 +16,9 @@
       "!!**/dist",
       "!!**/out",
       "!!**/storybook-static",
+      "!!**/build-assets",
+      "!!tools/game-kit/package-lock.json",
+      "!!tools/game-kit/kit-pins.json",
       "!!**/fixtures",
       "!!skills-lock.json",
       "!**/*.md"

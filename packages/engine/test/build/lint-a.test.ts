@@ -141,6 +141,29 @@ describe("lint A: network, cdn-url, eval, worker, nondeterminism", () => {
     ]);
   });
 
+  it("no-nondeterminism: engine loops (setAnimationLoop, Phaser loop, Pixi tickers) point to the kit's loop", async () => {
+    const src = [
+      "declare const r: any, scene: any, app: any, Ticker: any, timer: any;",
+      "r.setAnimationLoop(() => {});",
+      "scene.game.loop.wake();",
+      "scene.game.loop.start(() => {});",
+      "scene.game.step(0, 16);",
+      "app.start();",
+      "app.ticker.start();",
+      "Ticker.shared.start();",
+      "Ticker.system.start();",
+      "timer.start();",
+      "scene.start();",
+      "r.render(scene, r);",
+      "export {};",
+    ].join("\n");
+    expect(await hits(src)).toEqual(
+      [2, 3, 4, 5, 6, 7, 8, 9].map((l) => `no-nondeterminism@${l}:1`),
+    );
+    const [three] = await lintOf(src.split("\n").slice(0, 2).join("\n"));
+    expect(three?.message).toMatch(/usual three\.js loop.*view\.scene\.draw.*update/);
+  });
+
   it("is evadable by design (plan risk 5): the CSP, not the lint, is the boundary", async () => {
     const src = [
       'const k = "ran" + "dom";',

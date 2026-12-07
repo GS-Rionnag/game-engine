@@ -370,7 +370,7 @@ export function createTester(game: GameHost, opts: TesterOptions): Tester {
         game.investigate.setFlag(name, v);
       },
     },
-    proofEligible: () => !tainted,
+    proofEligible: () => !tainted && !game.bypassed(),
     canvasText: (d) => log.observe(game.frame(), [d]),
     capturing: () => captureUntil >= 0,
   };

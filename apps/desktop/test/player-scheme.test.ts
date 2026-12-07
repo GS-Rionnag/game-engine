@@ -67,7 +67,9 @@ describe("resolvePlayerAsset", () => {
 describe("playerCsp", () => {
   it("is exactly the specified policy for the app origin", () => {
     expect(playerCsp("ce-app://main")).toBe(
-      "default-src 'none'; script-src ce-player://player; img-src blob: data:; connect-src 'none'; frame-ancestors ce-app://main",
+      "default-src 'none'; script-src ce-player://player 'wasm-unsafe-eval'; worker-src blob:; " +
+        "img-src blob: data:; media-src blob: data:; font-src blob: data:; connect-src blob: data:; " +
+        "base-uri 'none'; form-action 'none'; frame-ancestors ce-app://main",
     );
   });
 

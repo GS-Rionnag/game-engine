@@ -105,6 +105,17 @@ describe("CeTestV1 over the game host", () => {
     unhook();
   });
 
+  it("an engine loop bypass the adapter saw makes the page proof-ineligible for good", () => {
+    let bypassed = false;
+    const { t, unhook } = setup({ bypassed: () => bypassed });
+    expect(t.proofEligible()).toBe(true);
+    bypassed = true;
+    expect(t.proofEligible()).toBe(false);
+    t.reset(7);
+    expect(t.proofEligible()).toBe(false);
+    unhook();
+  });
+
   it("frozen clones: checks and views cannot write the store; outputs are copies", () => {
     const { t, game, unhook } = setup();
     const view = frozenClone(game.store());

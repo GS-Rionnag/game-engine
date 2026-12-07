@@ -87,6 +87,22 @@ export interface CanvasDraw {
 export interface GameView<S extends JsonObject = JsonObject> {
   /** Canvas template: draws one frame (the adapter clears the canvas first). */
   canvas?(s: Readonly<S>, d: CanvasDraw): void;
+  /** Phaser, Pixi and Three templates: the engine scene the template's adapter drives. */
+  scene?: SceneView<S>;
+}
+
+/**
+ * The engine scene of a Phaser, Pixi or Three template. `engine` is the adapter's handle, typed by the template's own
+ * `render/scene.ts`: Phaser → the `Phaser.Scene`; Pixi → the `Application`; Three → `{ scene, camera, renderer }`.
+ * The adapter renders after `draw`; draw code reads the store and never writes it.
+ */
+export interface SceneView<S extends JsonObject = JsonObject> {
+  /** Once, after the engine is up and before frame 0: build the display objects. */
+  create(engine: unknown, game: CeGame): void;
+  /** Before every rendered frame: move the display objects to match the store. */
+  draw(s: Readonly<S>, frame: number): void;
+  /** After a reset: rebuild engine-side state (physics bodies, engine timers) from the fresh store. */
+  reset?(s: Readonly<S>): void;
 }
 
 export interface GameDef<S extends JsonObject = JsonObject> {
@@ -136,6 +152,11 @@ export interface GameAdapter {
   rngs?(): Record<string, number>;
   /** Rebuilds engine state from the fresh store after `reset` (re-seed engine RNGs here). */
   reset?(): void;
+  /**
+   * True once game code drove the engine outside the kit's fixed step (an engine loop the adapter trapped, e.g.
+   * Phaser `loop.wake`, Pixi `ticker.start`, Three `setAnimationLoop`): the page is proof-ineligible for good.
+   */
+  bypassed?(): boolean;
 }
 
 /** What register.ts receives from the bridge (test builds only). */
@@ -189,6 +210,8 @@ export interface GameHost {
   readonly input: InputQueue;
   readonly cosmetic: Rng;
   isReady(): boolean;
+  /** The adapter saw game code drive the engine outside the fixed step (permanent; see `GameAdapter.bypassed`). */
+  bypassed(): boolean;
   setReady(ready: boolean): void;
   seed(): number;
   frame(): number;
@@ -531,6 +554,7 @@ export function createGame<S extends JsonObject>(opts: GameOptions<S>): GameHost
     input,
     cosmetic,
     isReady: () => ready,
+    bypassed: () => adapter?.bypassed?.() === true,
     setReady: (r) => {
       ready = r;
     },

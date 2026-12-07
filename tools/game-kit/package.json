@@ -1,0 +1,17 @@
+{
+  "name": "ce-game-kit-builder",
+  "private": true,
+  "description": "Builds the game kit (engine IIFEs, bridge, types) into apps/desktop/build-assets/game-kit. Not a workspace: its engines never enter the app's install.",
+  "type": "module",
+  "dependencies": {
+    "@dimforge/rapier2d-compat": "0.21.0",
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@types/three": "0.187.0",
+    "esbuild": "0.28.2",
+    "phaser": "4.2.1",
+    "pixi.js": "8.23.0",
+    "planck": "1.5.1",
+    "three": "0.187.0",
+    "typescript": "6.0.3"
+  }
+}

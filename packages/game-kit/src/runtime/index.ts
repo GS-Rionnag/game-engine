@@ -21,6 +21,7 @@ export type {
   HudValue,
   InputView,
   JsonObject,
+  SceneView,
   TextDraft,
   TextSource,
   TickCtx,

@@ -117,7 +117,7 @@ describe("play and export never carry the tester", () => {
     const play = await build({ "src/main.ts": main }, "export", leaky);
     expect(play.ok).toBe(false);
     expect(play.diagnostics.map((d) => d.message)).toContain(
-      "The export build includes src/ce/bridge.ts, src/ce/tester.ts; the tester belongs to test builds only",
+      "The export build includes src/ce/bridge.ts, src/ce/tester.ts, src/ce/text-log.ts; the tester belongs to test builds only",
     );
     expect((await build({ "src/main.ts": main }, "test", leaky)).ok).toBe(true);
   });

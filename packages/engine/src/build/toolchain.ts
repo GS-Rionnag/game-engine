@@ -7,7 +7,7 @@ import { KIT_TARGETS, type Target } from "@ce/game-kit";
 export const ESBUILD_VERSION = "0.28.2";
 export const TYPESCRIPT_VERSION = "6.0.3";
 /** Bumped whenever a lint rule changes what it reports, so the project key (and the build gate) moves with it. */
-export const LINT_VERSION = "ce-lint-1";
+export const LINT_VERSION = "ce-lint-2";
 
 /** Electron 45.6.1 ships Chromium 156 (b0 render spike); game bundles target exactly that. */
 export const BROWSER_TARGET = "chrome156";

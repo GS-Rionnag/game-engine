@@ -66,6 +66,13 @@ Still planned (not installed): react-doctor (pinned, without its remote playbook
 - `npm run test-storybook` — story interaction tests in headless Chromium (not part of `check` yet).
 - `npm run e2e` — packages the desktop app and runs Playwright against it with the fake Claude CLI.
 - `CE_CLAUDE_PATH` points the engine at a specific `claude` (or a `.mjs` fake, see `packages/engine/test/fixtures`).
+- Game kit: `npm run kit:install` (the one pinned, networked engine install, into `tools/game-kit/` only),
+  `npm run kit:build` (builds `apps/desktop/build-assets/game-kit/`; must equal `tools/game-kit/kit-pins.json`),
+  `npm run kit:smoke` (every template in a hidden window under the game-frame CSP). Without a built kit,
+  `npm run dev` uses the fixture kit and says so; `npm run e2e` always packages the fixture kit.
+- **Release checklist:** `npm run kit:install` → `npm run kit:build` → `npm run kit:smoke` → `npm run make -w @ce/desktop`
+  (Forge's `prePackage` verifies the kit and stages the pinned esbuild binary; `preMake` refuses any package whose
+  `resources/game-kit` is not the real pinned kit).
 
 ## Packages and dependency rules
 

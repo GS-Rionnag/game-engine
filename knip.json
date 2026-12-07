@@ -15,7 +15,7 @@
     "packages/game-kit": {
       "entry": ["test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"],
-      "ignore": ["templates/**", "adapters/**"]
+      "ignore": ["templates/**", "adapters/**", "test/fakes/**"]
     },
     "apps/desktop": {
       "entry": ["vite.{main,preload,renderer}.config.ts", "src/**/*.stories.tsx"],
@@ -28,6 +28,7 @@
     }
   },
   "ignoreIssues": {
-    "apps/desktop/src/renderer/components/**/*.{ts,tsx}": ["exports", "types"]
+    "apps/desktop/src/renderer/components/**/*.{ts,tsx}": ["exports", "types"],
+    "tools/game-kit/smoke.cjs": ["unlisted"]
   }
 }

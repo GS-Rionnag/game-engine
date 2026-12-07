@@ -18,6 +18,9 @@ import { ESBUILD_VERSION, TYPESCRIPT_VERSION } from "./toolchain";
  * `node_modules/<pkg>/…` by the type-check) and `ts-lib/lib.*.d.ts`.
  */
 
+/** The baked manifest type, for the host side (only build/ imports @ce/game-kit). */
+export type { KitManifest };
+
 export const KIT_CORRUPT_MESSAGE =
   "The game kit is damaged or incomplete, so games can't be built. Reinstall the app; finished games still play.";
 

@@ -12,6 +12,12 @@ export type Target = (typeof KIT_TARGETS)[number];
 /** `ce-bridge.js` is prebuilt, pinned in the manifest and loaded before `game.js`. */
 export const KIT_BRIDGE_FILE = "ce-bridge.js";
 
+/**
+ * Runtime files only the prebuilt `ce-bridge.js` uses. `kit:build` keeps them out of the kit's `ce/` (so out of every
+ * game's bot-visible `src/ce/`), and a play or export bundle that still reaches one fails (`bundle.ts`).
+ */
+export const KIT_TEST_ONLY_RUNTIME = ["bridge.ts", "tester.ts", "text-log.ts"] as const;
+
 /** Kit folders (under the kit dir) holding LF-normalised sources and verified type data. */
 export const KIT_DIRS = {
   ce: "ce",

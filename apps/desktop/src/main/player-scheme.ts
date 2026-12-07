@@ -1,3 +1,4 @@
+import { gameFrameCsp } from "@ce/engine";
 import { originOf } from "./url-policy";
 
 /**
@@ -43,16 +44,13 @@ export function resolvePlayerAsset(rawUrl: string, method: string): PlayerAsset 
   return { ok: true, file: name, contentType };
 }
 
-/** The frame's own policy. `appOrigin` (the only allowed embedder) must be a bare origin. */
+/**
+ * The frame's own policy: the engine's S1 game-frame CSP (`gameFrameCsp`, the policy the kit smoke runs every engine
+ * under), with this scheme as the script origin. `appOrigin` (the only allowed embedder) must be a bare origin.
+ */
 export function playerCsp(appOrigin: string): string {
   if (originOf(appOrigin) !== appOrigin) {
     throw new Error(`playerCsp: not a bare origin ${JSON.stringify(appOrigin)}`);
   }
-  return [
-    "default-src 'none'",
-    `script-src ${PLAYER_SCHEME}://${PLAYER_HOST}`,
-    "img-src blob: data:",
-    "connect-src 'none'",
-    `frame-ancestors ${appOrigin}`,
-  ].join("; ");
+  return gameFrameCsp(`${PLAYER_SCHEME}://${PLAYER_HOST}`, appOrigin);
 }
