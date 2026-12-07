@@ -121,7 +121,9 @@ export interface CornerBubble {
 
 /** At most this many quips are open at once (round 1 runs ≤ 3 critics in parallel). */
 export const MAX_QUIPS = 3;
-/** Vote and position bubbles per critic: the newest two overlap. */
+/** Ballots per critic: only the newest shows (a stack of overlapping ballots reads as clutter); it counts the
+ *  critic's others. Cross-examination stances: the newest two overlap. */
+const MAX_BALLOTS = 1;
 const MAX_STACK = 2;
 
 export interface BubbleInput {
@@ -174,10 +176,10 @@ export function bubblesFor({
   }
 
   if (phase === "voting") {
-    return critics.flatMap((c) =>
-      votes
-        .filter((v) => v.persona === c.persona && byId.has(v.findingId))
-        .slice(-MAX_STACK)
+    return critics.flatMap((c) => {
+      const mine = votes.filter((v) => v.persona === c.persona && byId.has(v.findingId));
+      return mine
+        .slice(-MAX_BALLOTS)
         .reverse()
         .flatMap((v, stack) => {
           const f = byId.get(v.findingId);
@@ -188,13 +190,16 @@ export function bubblesFor({
               botId: c.botId,
               kind: "vote" as const,
               findingId: v.findingId,
-              text: `Voted on ${v.findingId}`,
+              text:
+                mine.length > 1
+                  ? `Voted on ${v.findingId} · ${mine.length} ballots`
+                  : `Voted on ${v.findingId}`,
               reaction: reactionForVote(f.severity, v.severity),
               stack,
             },
           ];
-        }),
-    );
+        });
+    });
   }
 
   if (phase === "cross-exam") {

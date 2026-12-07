@@ -392,6 +392,50 @@ export class Swarm {
     return true;
   }
 
+  /**
+   * Moves a Dot's input point (the crowd simulation calls this every frame; `sync` keeps whatever was placed last
+   * unless the caller passes new coordinates). The centre follows on its spring. False for an unknown id.
+   */
+  moveTo(id: string, x: number, y: number): boolean {
+    const d = this.dots.get(id);
+    if (!d) return false;
+    if (d.input.x !== x || d.input.y !== y) d.input = { ...d.input, x, y };
+    return true;
+  }
+
+  /**
+   * The box a Dot's drawing covers as last written (body, trait, eyes and icon; not its floor shadow or its flying
+   * couriers), in px, or undefined. For layout checks: O(particles of that Dot).
+   */
+  extent(id: string): { x: number; y: number; w: number; h: number } | undefined {
+    let o = 0;
+    for (const other of this.order) {
+      const d = this.dots.get(other);
+      if (!d) continue;
+      if (other !== id) {
+        o += d.n;
+        continue;
+      }
+      let x0 = Number.POSITIVE_INFINITY;
+      let y0 = Number.POSITIVE_INFINITY;
+      let x1 = Number.NEGATIVE_INFINITY;
+      let y1 = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i < d.n && o + i < this.count; i++) {
+        const kd = d.kind[i];
+        if (kd === SHADOW || kd === COURIER || (this.alpha[o + i] ?? 0) < 0.05) continue;
+        const r = (this.size[o + i] ?? 0) / 2;
+        const x = this.pos[(o + i) * 3] ?? 0;
+        const y = this.pos[(o + i) * 3 + 1] ?? 0;
+        x0 = Math.min(x0, x - r);
+        y0 = Math.min(y0, y - r);
+        x1 = Math.max(x1, x + r);
+        y1 = Math.max(y1, y + r);
+      }
+      return x1 >= x0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : undefined;
+    }
+    return undefined;
+  }
+
   /** Centre of a Dot as drawn now (it lags its input while travelling), or undefined. */
   centre(id: string): { x: number; y: number; r: number } | undefined {
     const d = this.dots.get(id);

@@ -83,6 +83,8 @@ export interface PeekPanelProps {
   onRedo: (note: string) => void;
   onAsk: (text: string) => void;
   onClose: () => void;
+  /** The bot's picture in the header (the Burrow passes its Dot). Default: the ink-and-wash bot. */
+  avatar?: ReactNode;
 }
 
 const ACTIVE: readonly OrderState[] = ["queued", "admitted", "running", "input-required"];
@@ -120,11 +122,13 @@ const BOT_CHIP: Record<BotState, Chip> = {
   sleeping: { label: "Asleep", dot: "bg-cue-off" },
   hatching: { label: "Hatching", dot: "bg-cue-go" },
   retiring: { label: "Retiring", dot: "bg-cue-clear" },
+  done: { label: "Done", dot: "bg-success" },
+  failed: { label: "Failed", dot: "bg-danger" },
 };
 
 const WAIT_PHRASE: Record<string, string> = {
   dependency: "an earlier order has to finish first",
-  scope: "another bot is writing the same files",
+  scope: "another Dot is writing the same files",
   quota: "the model quota is full",
   memory: "memory is tight",
   renderer: "the renderer is busy",
@@ -245,7 +249,7 @@ function Notices({ order }: { order: PeekOrder }) {
       )}
       {state === "failed" && (
         <Notice tone="fail" icon="fail" title="Failed" testId="peek-failed">
-          {reason ?? "The bot could not finish this order."}
+          {reason ?? "The Dot could not finish this order."}
         </Notice>
       )}
       {state === "rejected" && (
@@ -305,7 +309,7 @@ function PeekBody({
   const waiting = order?.state === "queued" || order?.state === "admitted";
   const empty =
     order === undefined
-      ? "Nothing on this bot's desk right now."
+      ? "Nothing on this Dot's desk right now."
       : waiting
         ? `Waiting: ${waitPhrase(order.waitReason)}. Its output starts when it is admitted.`
         : order.state === "running" || order.state === "input-required"
@@ -750,14 +754,16 @@ function PeekSheet(props: Omit<PeekPanelProps, "open">) {
         {/* The bot itself, small: a picture here, never a second button (the board's bot is the control). Queued and
             needs-you draw a label or a "?" above the bot that would hit the sheet's edge: the chip says those. */}
         <div inert aria-hidden className="pointer-events-none -mb-1 mt-1.5 shrink-0">
-          <Bot
-            type={bot.type}
-            variant={bot.variant}
-            state={bot.state === "queued" || bot.state === "needs-you" ? "idle" : bot.state}
-            name={bot.name}
-            roleLabel={bot.roleLabel}
-            size={44}
-          />
+          {props.avatar ?? (
+            <Bot
+              type={bot.type}
+              variant={bot.variant}
+              state={bot.state === "queued" || bot.state === "needs-you" ? "idle" : bot.state}
+              name={bot.name}
+              roleLabel={bot.roleLabel}
+              size={44}
+            />
+          )}
         </div>
         <div className="min-w-0 flex-1 pt-0.5">
           <h2

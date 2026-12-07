@@ -49,6 +49,11 @@ export interface DirectorChatProps {
   /** A question card is open: sending still works, but the parent should add the message as `queued`. */
   questionOpen?: boolean;
   /**
+   * What holds a sent message (the engine answers neither until the customer does): an open question round, or a brief
+   * waiting for approval. Overrides `questionOpen` for the hint; either one marks the hold.
+   */
+  hold?: "question" | "brief" | null;
+  /**
    * The point under the Director, in the stage's coordinates (the chat is absolutely positioned in its nearest
    * positioned ancestor, which is the stage). Omitted: top centre of the stage.
    */
@@ -116,6 +121,7 @@ export function DirectorChat({
   onSend,
   busy = false,
   questionOpen = false,
+  hold = null,
   anchor,
   onRectChange,
   expanded: expandedProp,
@@ -307,7 +313,7 @@ export function DirectorChat({
                 key="thread"
                 messages={messages}
                 busy={busy}
-                questionOpen={questionOpen}
+                hold={hold ?? (questionOpen ? "question" : null)}
                 onSend={onSend}
                 onClose={close}
                 onSize={(size) => setPanelSize(keepSize(size))}
@@ -332,7 +338,7 @@ export function DirectorChat({
 interface ThreadProps {
   messages: readonly ChatMessage[];
   busy: boolean;
-  questionOpen: boolean;
+  hold: "question" | "brief" | null;
   onSend: (text: string) => void;
   onClose: (reason: CloseReason) => void;
   onSize: (size: Size) => void;
@@ -348,7 +354,7 @@ interface ThreadProps {
 function Thread({
   messages,
   busy,
-  questionOpen,
+  hold,
   onSend,
   onClose,
   onSize,
@@ -609,9 +615,11 @@ function Thread({
             className="m-0 flex items-baseline justify-between gap-3 text-micro text-muted"
           >
             <span data-testid="director-chat-hint">
-              {questionOpen
+              {hold === "question"
                 ? "A question card is open. Messages you send now wait until you answer it."
-                : "Enter sends, Shift+Enter adds a line."}
+                : hold === "brief"
+                  ? "The brief is waiting for your OK. Messages you send now wait until you approve it."
+                  : "Enter sends, Shift+Enter adds a line."}
             </span>
             {status.level !== "ok" ? (
               <span

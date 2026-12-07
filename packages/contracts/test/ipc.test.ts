@@ -152,6 +152,9 @@ describe("ipc dataset channel", () => {
     const s = Settings.parse({ theme: "dark", motion: "full" });
     expect(s.crewSize).toBe("medium");
     expect(s.criticPanel).toBe("full");
+    expect(s.dots).toBe("dust");
+    expect(Settings.parse({ theme: "dark", dots: "beads" }).dots).toBe("beads");
+    expect(Settings.safeParse({ theme: "dark", dots: "pebbles" }).success).toBe(false);
     expect(Settings.safeParse({ theme: "dark", crewSize: "huge" }).success).toBe(false);
     expect(Settings.safeParse({ theme: "dark", criticPanel: "some" }).success).toBe(false);
     expect(

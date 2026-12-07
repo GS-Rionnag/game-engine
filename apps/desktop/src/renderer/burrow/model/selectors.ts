@@ -2,7 +2,8 @@
    `useMemo` keyed on the state (or the slice they read) and the screen re-renders only what changed.
 
    Derived bot state, in priority order:
-     retiring    the Director retired it; it plays its exit until the screen sends `ui.bot-left`
+     done        the Director retired it after its last order completed: a happy moment, then home (until `ui.bot-left`)
+     retiring    the Director retired it otherwise; it plays its exit until the screen sends `ui.bot-left`
      needs-you   Director only: a question round or a brief waits for you, or the crew is paused for quota, sign-in or budget. Those
                  are what the spec reserves the amber for, and the Director is who holds the card and the banner.
                  A customer-started pause is the customer's own doing, so it never asks for them.
@@ -10,6 +11,7 @@
      working     it has a running order
      queued      it has a queued, admitted or interrupted order (interrupted ones are re-queued), with the wait reason
                  from `order.queued`; while the crew is paused, the pause is the reason it shows
+     failed      nothing is lined up and its newest order failed or was rejected
      idle        otherwise
    The Director's own state never reads "working": it has no order, and the strip only lists it when it needs you. */
 import type {
@@ -61,15 +63,19 @@ const WAIT_TEXT: Record<WaitReason, string> = {
   crew: "crew full",
 };
 
-const BUBBLE_CHARS = 160;
+/** A work bubble holds three lines of 12.5 px italic serif at 172 px wide: about 72 characters. */
+export const BUBBLE_CHARS = 72;
 
-/** The newest typed text, short enough for a three-line bubble (the start is cut, never the end). */
-function tail(text: string): string {
+/**
+ * The newest typed text, short enough for a three-line bubble: the start is cut (never the end, the newest words), at a
+ * word boundary, and marked with "…". A single word longer than the bubble keeps its tail.
+ */
+export function tail(text: string, max = BUBBLE_CHARS): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= BUBBLE_CHARS) return flat;
-  const cut = flat.slice(flat.length - BUBBLE_CHARS);
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(flat.length - (max - 1));
   const space = cut.indexOf(" ");
-  return `…${space > 0 && space < 24 ? cut.slice(space + 1) : cut}`;
+  return `…${space >= 0 && space < cut.length - 1 ? cut.slice(space + 1) : cut}`;
 }
 
 const RUNNING = new Set(["running", "input-required"]);
@@ -78,18 +84,23 @@ const WAITING = new Set(["queued", "admitted", "interrupted"]);
 interface Agg {
   running?: OrderRec;
   queued?: OrderRec;
+  /** Its newest order of any state. */
+  last?: OrderRec;
 }
 
-/** One pass over the orders: each bot's newest running order and first waiting order. */
+const FAILED = new Set(["failed", "rejected"]);
+
+/** One pass over the orders: each bot's newest running order, first waiting order and newest order. */
 function aggregate(s: BurrowState): Map<string, Agg> {
   const by = new Map<string, Agg>();
   for (const id of s.orderIds) {
     const o = s.orders[id];
     if (!o) continue;
-    const running = RUNNING.has(o.state);
-    if (!running && !WAITING.has(o.state)) continue;
     const a: Agg = by.get(o.botId) ?? {};
     by.set(o.botId, a);
+    a.last = o;
+    const running = RUNNING.has(o.state);
+    if (!running && !WAITING.has(o.state)) continue;
     if (running) a.running = o;
     else a.queued ??= o;
   }
@@ -98,16 +109,10 @@ function aggregate(s: BurrowState): Map<string, Agg> {
 
 const finished = (s: BurrowState): boolean => s.phase === "completed" || s.phase === "failed";
 
-/** Studio: a question round waits for answers, or a brief (or revision) waits for approval. */
-function studioNeedsYou(s: BurrowState): boolean {
-  if (finished(s)) return false;
-  const round = s.studio.rounds.at(-1);
-  return (round !== undefined && round.answers === undefined) || s.studio.brief.proposed !== null;
-}
-
 function directorNeedsYou(s: BurrowState): boolean {
   const r = s.paused?.reason;
-  return r === "quota" || r === "auth" || r === "budget" || studioNeedsYou(s);
+  // Studio: a question round waits for answers, or a brief (or revision) waits for approval.
+  return r === "quota" || r === "auth" || r === "budget" || chatHold(s) !== null;
 }
 
 /** What a pause says about a queued bot's wait. Quota and customer pauses map onto the strip's reasons. */
@@ -137,7 +142,7 @@ export interface CrowdBot {
   waitReason?: string;
   /** Queued only: the same reason as the contract's enum (the strip counts by it). */
   waitKind?: WaitReason;
-  /** Working only: the newest typed words (≤ 160 chars), else the task note. */
+  /** Working only: the newest typed words (≤ BUBBLE_CHARS, cut at a word with "…"), else the task note. */
   bubble?: string;
   retiring: boolean;
   /** The screen hatches a bot whose spawnSeq is new to it. */
@@ -158,7 +163,8 @@ function view(s: BurrowState, id: string, agg: Map<string, Agg>): CrowdBot | nul
     spawnSeq: b.spawnSeq,
   };
   const sleepy: BotState = s.phase === "completed" ? "sleeping" : "idle";
-  if (b.retiring) return { ...base, state: "retiring" };
+  if (b.retiring)
+    return { ...base, state: a?.last?.state === "completed" && !a.running ? "done" : "retiring" };
   if (b.type === "director") {
     return { ...base, state: directorNeedsYou(s) ? "needs-you" : finished(s) ? sleepy : "idle" };
   }
@@ -184,6 +190,7 @@ function view(s: BurrowState, id: string, agg: Map<string, Agg>): CrowdBot | nul
       ...(kind ? { waitKind: kind } : {}),
     };
   }
+  if (a?.last && FAILED.has(a.last.state)) return { ...base, state: "failed" };
   return { ...base, state: "idle" };
 }
 
@@ -239,6 +246,17 @@ export function crowdStrip(s: BurrowState) {
 export const needsYouCount = (s: BurrowState): number => crowdStrip(s).needsYou;
 
 /* ---------- Director chat, drawer ---------- */
+
+/**
+ * What holds the customer's chat messages: an open question round, or a brief (or revision) waiting for approval. The
+ * engine answers neither until the customer does, so the chat says so. A finished build holds nothing.
+ */
+export function chatHold(s: BurrowState): "question" | "brief" | null {
+  if (finished(s)) return null;
+  const round = s.studio.rounds.at(-1);
+  if (round !== undefined && round.answers === undefined) return "question";
+  return s.studio.brief.proposed !== null ? "brief" : null;
+}
 
 export const chatMessages = (s: BurrowState): readonly ChatMessage[] => s.chat;
 
@@ -333,9 +351,22 @@ export function peekFor(s: BurrowState, botId: string): PeekView | null {
 
 /* ---------- phase rail, cost, pause ---------- */
 
-/** Every order but the Director's own, for `buildPhases`. */
+/**
+ * Every order but the Director's own, for `buildPhases`, plus the Director's two customer turns built from the studio
+ * events (nothing emits a plan line yet): one Questions line per round (`questions.asked`: running until
+ * `questions.answered`) and one Brief line (running while a proposal waits, done once approved).
+ */
 export function phaseOrders(s: BurrowState): PhaseOrder[] {
   const out: PhaseOrder[] = [];
+  for (const r of s.studio.rounds)
+    out.push({
+      botType: "director",
+      plan: "questions",
+      state: r.answers === undefined && !finished(s) ? "running" : "completed",
+    });
+  const { proposed, approved } = s.studio.brief;
+  if (proposed && !finished(s)) out.push({ botType: "director", plan: "brief", state: "running" });
+  else if (approved) out.push({ botType: "director", plan: "brief", state: "completed" });
   for (const id of s.orderIds) {
     const o = s.orders[id];
     if (!o) continue;

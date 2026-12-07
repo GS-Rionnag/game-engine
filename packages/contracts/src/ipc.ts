@@ -103,6 +103,10 @@ export const MediaSettings = z.strictObject({
 });
 export type MediaSettings = z.infer<typeof MediaSettings>;
 
+/** How fine the particles that make up each Dot are (Settings > General > Dots). */
+export const DotDetail = z.enum(["dust", "grain", "beads"]);
+export type DotDetail = z.infer<typeof DotDetail>;
+
 export const Settings = z.object({
   theme: z.enum(["system", "light", "dark"]),
   /** Additive: files written before this setting existed read as "system". */
@@ -116,6 +120,8 @@ export const Settings = z.object({
   criticPanel: CriticPanel.default("full"),
   /** Additive: older files have no AI audio. */
   media: MediaSettings.default({}),
+  /** Additive: older files read as the finest Dots ("dust", the owner's default). */
+  dots: DotDetail.default("dust"),
 });
 export type Settings = z.infer<typeof Settings>;
 

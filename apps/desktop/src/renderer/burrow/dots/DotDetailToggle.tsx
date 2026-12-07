@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { DOT_DETAILS, type DotDetail, setDotDetail, useDotDetail } from "./dot-detail";
 
 const LABELS: Record<DotDetail, string> = { dust: "Dust", grain: "Grain", beads: "Beads" };
@@ -5,7 +6,7 @@ const LABELS: Record<DotDetail, string> = { dust: "Dust", grain: "Grain", beads:
 /** Dots: Dust / Grain / Beads, the same segmented radios as the theme and motion controls. */
 export function DotDetailToggle() {
   const detail = useDotDetail();
-  const hintId = "dot-detail-hint";
+  const hintId = useId();
   return (
     <>
       <fieldset

@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ClaudeAccount, CrewSize, CriticPanel, MotionPreference, Settings } from "@ce/contracts";
+import {
+  ClaudeAccount,
+  CrewSize,
+  CriticPanel,
+  DotDetail,
+  MotionPreference,
+  Settings,
+} from "@ce/contracts";
 import { z } from "zod";
 
 const DEFAULTS: Settings = {
@@ -11,6 +18,7 @@ const DEFAULTS: Settings = {
   crewSize: "medium",
   criticPanel: "full",
   media: {},
+  dots: "dust",
 };
 
 /**
@@ -22,6 +30,7 @@ const Update = z.object({
   motion: MotionPreference.optional(),
   crewSize: CrewSize.optional(),
   criticPanel: CriticPanel.optional(),
+  dots: DotDetail.optional(),
 });
 
 function stripUndefined<T extends object>(value: T): Partial<T> {
@@ -87,6 +96,7 @@ function parseLeniently(raw: unknown): Settings {
     crewSize: field("crewSize", CrewSize, DEFAULTS.crewSize),
     criticPanel: field("criticPanel", CriticPanel, DEFAULTS.criticPanel),
     media: field("media", Settings.shape.media, DEFAULTS.media),
+    dots: field("dots", DotDetail, DEFAULTS.dots),
   };
 }
 

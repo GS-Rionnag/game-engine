@@ -20,11 +20,14 @@
    Props are all data: the host owns the protocol (phase, votes, positions, grumbles); this renders them. */
 import type { FindingRecord, Severity } from "@ce/contracts";
 import { AnimatePresence, motion } from "motion/react";
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TypeOn } from "../../components/motion/TypeOn";
 import { useMotionReduced } from "../../theme/use-motion-reduced";
 import { Bot } from "../bots/Bot";
-import { personaOf } from "../bots/bot-look";
+import { type BotState, personaOf } from "../bots/bot-look";
+import { DotStage, type StageDot } from "../dots/DotStage";
+import { useDotDetail } from "../dots/dot-detail";
+import { SWARM_STYLES } from "../dots/swarm";
 import {
   bubblesFor,
   type CornerBubble,
@@ -57,6 +60,81 @@ export interface CriticsCornerProps {
   /** 0–1: how much of the original grievance is still open. */
   grumbles: number;
   onOpenFinding?: (findingId: string) => void;
+  /** How the critics are drawn: ink-and-wash bots (default) or Dots on one particle stage. */
+  figures?: "bots" | "dots";
+}
+
+/** With Dot critics the Polaroids land higher and pile on the left (the flank critics stand under them). */
+const DOT_POLAROID_SLOTS: readonly { x: number; y: number }[] = [
+  { x: 16, y: 26 },
+  { x: 84, y: 26 },
+  { x: 19, y: 29 },
+];
+
+/** Critic Dots are three quarters of a crowd Dot (the corner is a small stage). Each stands on a spacer at its seat
+ *  (feet at the slot), its centre `DOT_FEET` above the feet; the spacer reaches over the Dot's icon so bubbles open
+ *  above it, about where the ink-and-wash bot's head was. */
+const DOT_SCALE = 0.75;
+const DOT_SPACER = { w: 44, h: 78 };
+const DOT_FEET = 21;
+
+interface CriticFigure {
+  spec: CriticSpec;
+  slot: { x: number; y: number };
+  state: BotState;
+  label: string;
+  gaze: { x: number; y: number };
+}
+
+/** The critics as Dots: one stage over the corner's stage, each Dot at its seat. */
+function CriticDots({ figures }: { figures: readonly CriticFigure[] }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const detail = useDotDetail();
+  const look = useMemo(() => {
+    const base = SWARM_STYLES[detail];
+    return { ...base, radius: base.radius * DOT_SCALE, size: base.size * 0.9 };
+  }, [detail]);
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => {
+      if (!e) return;
+      const w = Math.round(e.contentRect.width);
+      const h = Math.round(e.contentRect.height);
+      setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const dots = useMemo<StageDot[]>(
+    () =>
+      figures.map((f) => ({
+        id: f.spec.botId,
+        type: "critic",
+        variant: f.spec.variant,
+        state: f.state,
+        name: f.spec.name,
+        roleLabel: f.label,
+        x: (f.slot.x / 100) * size.w,
+        y: (f.slot.y / 100) * size.h - DOT_FEET,
+        gaze: f.gaze,
+      })),
+    [figures, size.w, size.h],
+  );
+  return (
+    <div ref={host} className="ce-corner__dots" data-testid="critic-dots">
+      {size.w > 0 ? (
+        <DotStage
+          dots={dots}
+          look={look}
+          decorative
+          passThrough
+          style={{ width: size.w, height: size.h }}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 const CSS = `
@@ -71,6 +149,13 @@ const CSS = `
 .ce-corner__live::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ce-cue-go)}
 .ce-corner__critic{position:absolute;display:block;translate:-50% -100%}
 .ce-corner__critic .ce-bot{display:block}
+.ce-corner__dots{position:absolute;inset:0;z-index:35;pointer-events:none}
+.ce-corner[data-figures=dots] .ce-corner__stage{aspect-ratio:16/11}
+.ce-corner[data-figures=dots] .ce-corner__screen{top:34px}
+.ce-corner[data-figures=dots] .ce-polaroid{scale:.8}
+.ce-cb[data-below]{bottom:auto;top:calc(100% + 10px)}
+.ce-cb[data-below]::after{bottom:auto;top:-6.5px;border-width:1.3px 0 0 1.3px}
+.ce-corner__spacer{display:block;width:${DOT_SPACER.w}px;height:${DOT_SPACER.h}px}
 .ce-cb{position:absolute;bottom:calc(100% + 6px);left:50%;box-sizing:border-box;padding:8px 12px;border:1.3px solid var(--cb-bubble-line);border-radius:14px 11px 15px 10px/11px 14px 10px 13px;background:var(--cb-bubble);box-shadow:2px 2px 0 color-mix(in srgb,var(--cb-tint) 34%,transparent);color:var(--ce-text);font:italic 400 12.5px/1.32 var(--font-text);text-wrap:pretty}
 .ce-cb[data-kind=quip]{width:196px}
 .ce-cb:not([data-kind=quip]){width:max-content;max-width:150px;padding:6px 12px 6px 10px;font-size:12px}
@@ -199,9 +284,11 @@ interface BubbleViewProps {
   /** Stagger index for votes and stances. */
   index: number;
   reduced: boolean;
+  /** Under the critic's feet instead of over its head (a flank critic's ballot, clear of the Polaroids above). */
+  below?: boolean;
 }
 
-function BubbleView({ bubble, tail, tint, index, reduced }: BubbleViewProps) {
+function BubbleView({ bubble, tail, tint, index, reduced, below = false }: BubbleViewProps) {
   const quip = bubble.kind === "quip";
   const behind = bubble.stack > 0;
   const [typing, setTyping] = useState(false);
@@ -220,6 +307,7 @@ function BubbleView({ bubble, tail, tint, index, reduced }: BubbleViewProps) {
       data-stack={bubble.stack}
       data-finding={bubble.findingId}
       data-reaction={bubble.reaction ?? undefined}
+      data-below={below || undefined}
       style={
         {
           "--tail": `${tail * 100}%`,
@@ -325,9 +413,17 @@ export function CriticsCorner({
   positions,
   grumbles,
   onOpenFinding,
+  figures = "bots",
 }: CriticsCornerProps) {
   const reduced = useMotionReduced();
-  const slots = useMemo(() => layoutCritics(critics.length), [critics.length]);
+  // Dot critics stand a little lower than the ink-and-wash bots (their bubbles then clear the Polaroids).
+  const slots = useMemo(
+    () =>
+      layoutCritics(critics.length).map((s) =>
+        figures === "dots" ? { x: s.x, y: Math.min(s.y + 8, 92) } : s,
+      ),
+    [critics.length, figures],
+  );
   const bubbles = useMemo(
     () => bubblesFor({ phase, critics, findings, votes, positions }),
     [phase, critics, findings, votes, positions],
@@ -336,12 +432,30 @@ export function CriticsCorner({
   const polaroids = useMemo(() => visiblePolaroids(findings, shots), [findings, shots]);
   const verdicts = useMemo(() => tallies(phase, findings, votes), [phase, findings, votes]);
   const byId = useMemo(() => new Map(findings.map((f) => [f.id, f] as const)), [findings]);
+  const dotFigures = useMemo<CriticFigure[]>(
+    () =>
+      critics.flatMap((c, i) => {
+        const slot = slots[i];
+        if (!slot) return [];
+        return [
+          {
+            spec: c,
+            slot,
+            state: moods[c.botId] ?? "idle",
+            label: personaLabel(c.persona),
+            gaze: { x: Math.max(-1, Math.min(1, (50 - slot.x) / 30)), y: -0.7 },
+          },
+        ];
+      }),
+    [critics, slots, moods],
+  );
 
   return (
     <section
       className="ce-corner"
       aria-label="Critics' corner"
       data-phase={phase}
+      data-figures={figures}
       data-still={reduced || undefined}
     >
       <style href="ce-corner" precedence="default">
@@ -376,7 +490,11 @@ export function CriticsCorner({
                 region={p.region}
                 claim={f.claim}
                 caption={polaroidCaption(f)}
-                slot={p.slot}
+                slot={
+                  figures === "dots"
+                    ? (DOT_POLAROID_SLOTS[p.order % DOT_POLAROID_SLOTS.length] ?? p.slot)
+                    : p.slot
+                }
                 age={p.age}
                 tilt={p.tilt}
                 order={p.order}
@@ -403,6 +521,7 @@ export function CriticsCorner({
               key={c.botId}
               className="ce-corner__critic"
               data-testid="critic"
+              data-bot={c.botId}
               data-persona={c.persona}
               style={{ left: `${slot.x}%`, top: `${slot.y}%`, zIndex: mine.length > 0 ? 40 : 30 }}
               initial={reduced ? false : { opacity: 0, y: 14 }}
@@ -413,15 +532,19 @@ export function CriticsCorner({
                   : { type: "spring", visualDuration: 0.35, bounce: 0, delay: i * 0.07 }
               }
             >
-              <Bot
-                type="critic"
-                variant={c.variant}
-                state={moods[c.botId] ?? "idle"}
-                name={c.name}
-                roleLabel={label}
-                gaze={gaze}
-                size={66}
-              />
+              {figures === "dots" ? (
+                <span className="ce-corner__spacer" aria-hidden />
+              ) : (
+                <Bot
+                  type="critic"
+                  variant={c.variant}
+                  state={moods[c.botId] ?? "idle"}
+                  name={c.name}
+                  roleLabel={label}
+                  gaze={gaze}
+                  size={66}
+                />
+              )}
               <AnimatePresence>
                 {mine.map((b) => (
                   <BubbleView
@@ -431,12 +554,14 @@ export function CriticsCorner({
                     tint={tint}
                     index={i}
                     reduced={reduced}
+                    below={figures === "dots" && b.kind !== "quip" && slot.x !== 50}
                   />
                 ))}
               </AnimatePresence>
             </motion.div>
           );
         })}
+        {figures === "dots" ? <CriticDots figures={dotFigures} /> : null}
       </div>
 
       <div

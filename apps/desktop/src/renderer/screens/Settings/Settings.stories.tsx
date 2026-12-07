@@ -80,17 +80,17 @@ export const AccountsLight: Story = {
 };
 export const AccountsDark: Story = { globals: dark, args: { defaultSection: "accounts" } };
 
-export const BotsLight: Story = {
+export const RolesLight: Story = {
   globals: light,
-  args: { defaultSection: "bots" },
+  args: { defaultSection: "roles" },
   play: async ({ canvas }) => {
-    await expect(canvas.getByTestId("settings-bots")).toHaveTextContent(
+    await expect(canvas.getByTestId("settings-roles")).toHaveTextContent(
       "Coming with the new Studio",
     );
-    await expect(canvas.getByTestId("settings-bots")).toHaveTextContent("Claude or Codex");
+    await expect(canvas.getByTestId("settings-roles")).toHaveTextContent("Claude or Codex");
   },
 };
-export const BotsDark: Story = { globals: dark, args: { defaultSection: "bots" } };
+export const RolesDark: Story = { globals: dark, args: { defaultSection: "roles" } };
 
 export const MediaLight: Story = {
   globals: light,
@@ -148,7 +148,7 @@ export const KeyboardSections: Story = {
     const button = (name: string) => canvas.getByRole("button", { name });
     const general = button("General");
     general.focus();
-    for (const name of ["Accounts", "Bots", "Media", "About"]) {
+    for (const name of ["Accounts", "Roles", "Media", "About"]) {
       await userEvent.tab();
       await expect(button(name)).toHaveFocus();
     }

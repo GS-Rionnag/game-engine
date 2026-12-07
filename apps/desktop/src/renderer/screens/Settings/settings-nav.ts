@@ -50,12 +50,12 @@ export function toggleSettings(state: NavState): NavState {
   return state.screen === "settings" ? closeSettings(state) : openSettings(state);
 }
 
-export type SettingsSection = "general" | "accounts" | "bots" | "media" | "about";
+export type SettingsSection = "general" | "accounts" | "roles" | "media" | "about";
 
 export const SETTINGS_SECTIONS: readonly { id: SettingsSection; label: string }[] = [
   { id: "general", label: "General" },
   { id: "accounts", label: "Accounts" },
-  { id: "bots", label: "Bots" },
+  { id: "roles", label: "Roles" },
   { id: "media", label: "Media" },
   { id: "about", label: "About" },
 ];

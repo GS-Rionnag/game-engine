@@ -149,6 +149,12 @@ export class SwarmRenderer {
   render(swarm: Swarm): void {
     if (swarm.version !== this.version) {
       this.version = swarm.version;
+      // New arrays (the swarm grew or shrank): the old attributes' GPU buffers go with the old geometry.
+      if (this.geometry.getAttribute("position")) {
+        this.geometry.dispose();
+        this.geometry = new BufferGeometry();
+        this.points.geometry = this.geometry;
+      }
       for (const a of ATTRS) {
         const attr = new BufferAttribute(a.get(swarm), a.size);
         attr.setUsage(DynamicDrawUsage);
@@ -169,9 +175,14 @@ export class SwarmRenderer {
     this.renderer.render(this.scene, this.camera);
   }
 
-  dispose(): void {
+  /**
+   * Frees the GPU resources. `loseContext` also gives the WebGL context back to the browser (it caps live contexts):
+   * only on a true unmount, never when the same canvas gets a new renderer (a look change, StrictMode's re-run).
+   */
+  dispose(loseContext = false): void {
     this.geometry.dispose();
     this.material.dispose();
+    if (loseContext) this.renderer.forceContextLoss();
     this.renderer.dispose();
   }
 }

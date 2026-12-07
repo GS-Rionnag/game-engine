@@ -11,7 +11,11 @@ export type BotState =
   | "needs-you"
   | "sleeping"
   | "hatching"
-  | "retiring";
+  | "retiring"
+  /** Its work is done: a happy moment, then it heads home (Dots fly into the Director). */
+  | "done"
+  /** Its last order failed and nothing new is lined up. */
+  | "failed";
 export const BOT_STATES: readonly BotState[] = [
   "idle",
   "working",
@@ -20,6 +24,8 @@ export const BOT_STATES: readonly BotState[] = [
   "sleeping",
   "hatching",
   "retiring",
+  "done",
+  "failed",
 ];
 
 /* ---------- bot space ----------
@@ -601,6 +607,8 @@ export const MOOD: Record<BotState, Mood> = {
   sleeping: { eyes: "closed", mouth: "snore" },
   hatching: { eyes: "happy", mouth: "grin" },
   retiring: { eyes: "happy", mouth: "smile" },
+  done: { eyes: "happy", mouth: "grin" },
+  failed: { eyes: "open", mouth: "wavy", brows: "up" },
 };
 /** Mouth paths around (0, 0); filled ones are closed shapes. */
 export const MOUTH: Record<Mood["mouth"], { d: string; filled: boolean }> = {
@@ -620,6 +628,8 @@ export const REST_GAZE: Record<BotState, { x: number; y: number }> = {
   sleeping: { x: 0, y: 0 },
   hatching: { x: 0, y: 0 },
   retiring: { x: 0, y: 0 },
+  done: { x: 0, y: -0.3 },
+  failed: { x: 0, y: 0.6 },
 };
 /** The reserved "needs you" signal (amber, DESIGN.md cue standby). Only that state may use it. */
 export const SIGNAL: Record<BotState, "needs-you" | undefined> = {
@@ -630,6 +640,8 @@ export const SIGNAL: Record<BotState, "needs-you" | undefined> = {
   sleeping: undefined,
   hatching: undefined,
   retiring: undefined,
+  done: undefined,
+  failed: undefined,
 };
 
 /* ---------- labels ---------- */
@@ -641,6 +653,8 @@ const STATE_LABEL: Record<BotState, string> = {
   sleeping: "sleeping",
   hatching: "hatching",
   retiring: "retiring",
+  done: "done",
+  failed: "failed",
 };
 
 export function botLabel(o: {

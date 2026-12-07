@@ -65,11 +65,11 @@ describe("settings navigation", () => {
 });
 
 describe("settings sections", () => {
-  it("lists General, Accounts, Bots, Media, About in that order", () => {
+  it("lists General, Accounts, Roles, Media, About in that order", () => {
     expect(SETTINGS_SECTIONS.map((s) => s.label)).toEqual([
       "General",
       "Accounts",
-      "Bots",
+      "Roles",
       "Media",
       "About",
     ]);
@@ -83,16 +83,16 @@ describe("settings sections", () => {
   });
 
   it("left and right arrows move too (the list is a row when the layout stacks)", () => {
-    expect(moveSection("bots", "ArrowRight")).toBe("media");
-    expect(moveSection("bots", "ArrowLeft")).toBe("accounts");
+    expect(moveSection("roles", "ArrowRight")).toBe("media");
+    expect(moveSection("roles", "ArrowLeft")).toBe("accounts");
   });
 
   it("Home and End jump to the first and last section", () => {
     expect(moveSection("media", "Home")).toBe("general");
-    expect(moveSection("bots", "End")).toBe("about");
+    expect(moveSection("roles", "End")).toBe("about");
   });
 
   it("other keys leave the section alone", () => {
-    expect(moveSection("bots", "Enter")).toBe(null);
+    expect(moveSection("roles", "Enter")).toBe(null);
   });
 });

@@ -173,11 +173,11 @@ export function Settings({
             </h2>
             {section === "general" && <General />}
             {section === "accounts" && <Accounts headingId={headingId} />}
-            {section === "bots" && (
+            {section === "roles" && (
               <Later
-                testId="settings-bots"
-                lede="Which provider runs each bot role: Claude or Codex."
-                detail="Each bot role will run on the provider you pick here. Claude stays the default."
+                testId="settings-roles"
+                lede="Which provider runs each Dot role: Claude or Codex."
+                detail="Each Dot role will run on the provider you pick here. Claude stays the default."
               />
             )}
             {section === "media" && (
@@ -256,7 +256,7 @@ function General() {
 function Accounts({ headingId }: { headingId: string }) {
   return (
     <>
-      <Lede>The Claude accounts your bots run on.</Lede>
+      <Lede>The Claude accounts your Dots run on.</Lede>
       <section data-testid="settings-accounts" aria-label="Accounts" className="mt-5">
         <AccountsSection headingId={headingId} />
       </section>

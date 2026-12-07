@@ -135,7 +135,7 @@ describe("bubblesFor", () => {
     expect(after).toHaveLength(1);
     expect(after[0]?.id).not.toBe(before[0]?.id);
   });
-  it("voting: sealed ballots with reactions and no severities; the newest two overlap", () => {
+  it("voting: one sealed ballot per critic (the newest, counting the rest), a reaction, no severities", () => {
     const votes = [
       { findingId: art.id, persona: "speedrunner", severity: "blocker" as Severity },
       { findingId: art2.id, persona: "speedrunner", severity: "minor" as Severity },
@@ -143,10 +143,8 @@ describe("bubblesFor", () => {
       { findingId: "f-999", persona: "speedrunner", severity: "nit" as Severity },
     ];
     const b = bubblesFor({ phase: "voting", critics, findings: all, votes });
-    expect(b.map((x) => [x.findingId, x.stack, x.reaction])).toEqual([
-      [newb.id, 0, "frown"],
-      [art2.id, 1, "thumbs-up"],
-    ]);
+    expect(b.map((x) => [x.findingId, x.stack, x.reaction])).toEqual([[newb.id, 0, "frown"]]);
+    expect(b[0]?.text).toBe(`Voted on ${newb.id} · 3 ballots`);
     for (const x of b) {
       for (const sev of ["blocker", "major", "minor", "nit"]) {
         expect(x.text.toLowerCase()).not.toContain(sev);

@@ -30,6 +30,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
   });
   it("persists, validates, and leaves no temp files", async () => {
@@ -43,6 +44,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
       theme: "dark",
@@ -51,6 +53,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
     expect(await createSettingsStore(file).get()).toEqual({
       theme: "dark",
@@ -59,6 +62,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
     expect(await readdir(dir)).toEqual(["settings.json"]);
   });
@@ -74,6 +78,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
   });
   it("updates one field and keeps the other; an old file without motion reads as system", async () => {
@@ -87,6 +92,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
     expect(await store.set({ motion: "full" })).toEqual({
       theme: "dark",
@@ -95,6 +101,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
     expect(await store.set({ theme: "light" })).toEqual({
       theme: "light",
@@ -103,6 +110,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
     await expect(store.set({ motion: "slow" })).rejects.toThrow();
   });
@@ -133,6 +141,7 @@ describe("settings store", () => {
       crewSize: "large",
       criticPanel: "full",
       media: {},
+      dots: "dust",
       defaultAccountId: "work",
     });
     expect(afterSize.accounts).toEqual([account]);
@@ -156,7 +165,21 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
+  });
+  it("persists the Dots setting; an old file reads dust and a bad value falls back alone", async () => {
+    const file = path.join(await tmp(), "settings.json");
+    const old = { theme: "dark", motion: "full", crewSize: "large" };
+    await writeFile(file, JSON.stringify(old));
+    const store = createSettingsStore(file);
+    expect(await store.get()).toMatchObject({ ...old, dots: "dust" });
+    expect(await store.set({ dots: "beads" })).toMatchObject({ ...old, dots: "beads" });
+    expect(await createSettingsStore(file).get()).toMatchObject({ dots: "beads" });
+    await expect(store.set({ dots: "pebbles" })).rejects.toThrow();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await writeFile(file, JSON.stringify({ ...old, dots: "pebbles" }));
+    expect(await createSettingsStore(file).get()).toMatchObject({ ...old, dots: "dust" });
   });
   it("falls back to defaults for a corrupt file", async () => {
     const file = path.join(await tmp(), "settings.json");
@@ -168,6 +191,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
   });
   it("notifies subscribers on change", async () => {
@@ -187,6 +211,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
   });
 
@@ -220,6 +245,7 @@ describe("settings store", () => {
       crewSize: "large",
       criticPanel: "full",
       media: {},
+      dots: "dust",
       accounts: [good, other],
       defaultAccountId: "home",
     });
@@ -248,6 +274,7 @@ describe("settings store", () => {
       crewSize: "medium",
       criticPanel: "full",
       media: {},
+      dots: "dust",
     });
   });
   it("update() applies a mutation in the write queue, validates it and persists atomically", async () => {
@@ -276,7 +303,7 @@ describe("settings store", () => {
       criticPanel: "quick",
     };
     await writeFile(file, JSON.stringify(old));
-    expect(await createSettingsStore(file).get()).toEqual({ ...old, media: {} });
+    expect(await createSettingsStore(file).get()).toEqual({ ...old, media: {}, dots: "dust" });
   });
   it("keeps stored media and round-trips it; a stray bots key is dropped", async () => {
     const file = path.join(await tmp(), "settings.json");
@@ -310,6 +337,7 @@ describe("settings store", () => {
       theme: "dark",
       crewSize: "small",
       media: {},
+      dots: "dust",
     });
     const logged = JSON.stringify(warn.mock.calls);
     expect(logged).toContain("media");

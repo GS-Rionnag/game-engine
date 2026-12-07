@@ -60,7 +60,13 @@ function Bar({
 
 function Check() {
   return (
-    <svg aria-hidden viewBox="0 0 12 12" className="size-3 shrink-0" fill="none">
+    // The viewBox hugs the stroke, so the tick starts exactly at the count line's left edge (under the label's).
+    <svg
+      aria-hidden
+      viewBox="1.7 2.7 8.6 6.9"
+      className="h-[8.5px] w-[10.5px] shrink-0"
+      fill="none"
+    >
       <path
         d="M2.5 6.3 5 8.8l4.5-5.3"
         stroke="currentColor"
@@ -101,6 +107,7 @@ function Item({
       >
         <Bar phase={phase} current={current} reduced={reduced} />
         <span
+          data-testid={`phase-${phase.id}-label`}
           className={`truncate font-ui text-ui-sm font-medium ${current || settled ? "text-text" : "text-muted"}`}
         >
           {phase.label}
@@ -111,7 +118,7 @@ function Item({
           className="flex h-3.5 items-center gap-1.5 font-ui text-micro tabular-nums"
         >
           <span
-            className={`inline-flex min-w-[2.25ch] items-center gap-0.5 ${settled ? "text-text" : "text-muted"}`}
+            className={`inline-flex min-w-[2.25ch] items-center gap-1 ${settled ? "text-text" : "text-muted"}`}
             data-testid={`phase-${phase.id}-count`}
           >
             {settled ? <Check /> : null}

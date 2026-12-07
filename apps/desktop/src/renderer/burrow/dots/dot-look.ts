@@ -7,8 +7,8 @@ import type { BotType } from "@ce/contracts";
 import type { BotState } from "../bots/bot-look";
 import type { GlyphId } from "./dot-shapes";
 
-/** Bot states plus the two Dot-only endings. */
-export type DotState = BotState | "done" | "failed";
+/** A Dot's state is its bot's state (the endings `done` and `failed` included). */
+export type DotState = BotState;
 
 export type Grain = "round" | "square" | "spark" | "diamond" | "ring";
 /** Shader ids. 5 is the floor shadow, which no role uses. */
