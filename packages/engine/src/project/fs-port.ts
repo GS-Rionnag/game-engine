@@ -33,7 +33,7 @@ import {
   staleReads,
   viewFile,
 } from "../burrow/files";
-import type { FileWrite, ReadEntry } from "../burrow/types";
+import type { FileRecord, FileWrite, ReadEntry } from "../burrow/types";
 import type { BlobStore } from "./blob-store";
 import {
   binaryRefusal,
@@ -127,6 +127,17 @@ export interface FsPort {
   stalePaths(): string[];
   /** The `order.complete` payload. */
   outcome(): { writes: FileWrite[]; reads: ReadEntry[] };
+  /**
+   * The project as this order sees it — committed files with its own staged changes on top, live files only — for an
+   * advisory build or a strings extract (WO12.T17). Records no read; answers `stale` like every call.
+   */
+  view(): FsResult<ProjectViewValue>;
+}
+
+/** A whole-project view: records plus a verified blob read. @public */
+export interface ProjectViewValue {
+  files: FileRecord[];
+  read(h: Sha256): Promise<Uint8Array>;
 }
 
 // ── the port ────────────────────────────────────────────────────────────────────────────────────
@@ -305,6 +316,23 @@ export function createFsPort(d: FsPortDeps): FsPort {
     stalePaths: () => staleReads(d.files(), overlay.reads).slice(0, MAX_STALE_PATHS),
 
     outcome: () => ({ writes: overlayWrites(overlay), reads: [...overlay.reads] }),
+
+    view() {
+      const pre = stale();
+      if (pre) return pre;
+      const files = d.files();
+      const keys = new Set([...Object.keys(files), ...Object.keys(overlay.staged)]);
+      const out: FileRecord[] = [];
+      for (const k of [...keys].sort()) {
+        const path = overlay.staged[k]?.path ?? files[k]?.path;
+        const v = path === undefined ? null : viewFile(files, overlay, path);
+        if (v) out.push({ path: v.path, ...v.entry });
+      }
+      return {
+        ok: true,
+        value: { files: out, read: (h) => d.blobs.get(h, FILE_LIMITS.binaryBytes) },
+      };
+    },
   };
 }
 

@@ -6,7 +6,6 @@ import type { DrawerCard } from "../drawer/drawer-model";
 import type { LoadFileText, PeekFileWrite } from "./FileDiff";
 import type { FileContent } from "./file-diff";
 import { PeekPanel, type PeekPanelProps } from "./PeekPanel";
-import { diffPatch } from "./patch-diff";
 
 /* The Peek panel on a stand-in Burrow stage: a board placeholder, the bot that opens the sheet, and the sheet docked
    to the right edge (30 % of 1100 px). Synthetic data only. Streaming is scripted here (the real feed is D6). */
@@ -181,37 +180,8 @@ const SCRIBE_ORDER = {
   id: "dlg-wren",
   task: "Write Wren Ostle's four lines for the ferry office. Keep her dry and exact, and let her contradict the log once. Cite only what the lore cards say.",
   state: "running",
-  slot: "dialogue/wren-ostle",
+  writes: ["src/text/**"],
 } as const;
-
-const TINKER_DIFF = diffPatch(
-  {
-    slot: "blueprint",
-    ops: [
-      {
-        op: "set",
-        field: "meta",
-        value: { title: "The Missing Tidekey", rooms: 5, difficulty: "normal", hintBudget: 3 },
-      },
-      {
-        op: "set",
-        field: "places",
-        value: ["ferry-office", "quay", "market", "lock-house", "vault"],
-      },
-      { op: "set", field: "logic", value: { win: "accuse-culprit" } },
-      { op: "remove", field: "cast", ids: ["spare-clerk"] },
-    ],
-  },
-  {
-    meta: { title: "The Missing Tidekey", rooms: 4, difficulty: "normal", draft: true },
-    places: ["ferry-office", "quay", "market", "lock-house"],
-    logic: { win: "accuse-culprit" },
-    cast: [
-      { id: "wren", name: "Wren Ostle" },
-      { id: "spare-clerk", name: "A spare clerk" },
-    ],
-  },
-);
 
 /* ---------- stories ---------- */
 
@@ -239,52 +209,6 @@ export const ScribeWriting: Story = {
   },
 };
 
-/** The Tinker's finished patch as a structured diff, with the report it typed. */
-export const TinkerWithDiff: Story = {
-  args: {
-    bot: {
-      id: "tinker-1",
-      type: "tinker",
-      name: "Bolt McFiddle",
-      roleLabel: "Tinker",
-      variant: 1,
-      state: "idle",
-    },
-    order: {
-      id: "assemble-1",
-      task: "Assemble the blueprint from the case file, the board and the four dialogue graphs. Run the tester.",
-      state: "completed",
-      slot: "blueprint",
-    },
-    output: [
-      {
-        fieldPath: "report.summary",
-        text: "Added the vault as room five, dropped the spare clerk (nobody speaks to her), kept the win rule. Tester: 14 of 14 passed.",
-        provisional: false,
-      },
-    ],
-    loreCards: LORE.slice(0, 2),
-    diff: TINKER_DIFF,
-  },
-  play: async ({ canvas }) => {
-    await canvas.findByRole("dialog");
-    const rows = await canvas.findAllByTestId("diff-row");
-    await expect(rows.map((r) => r.getAttribute("data-kind"))).toEqual([
-      "changed",
-      "added",
-      "removed",
-      "changed",
-      "removed",
-    ]);
-    await expect(canvas.getByTestId("patch-diff")).toHaveTextContent(
-      "1 added · 2 changed · 2 removed",
-    );
-    await expect(canvas.getByTestId("peek-result")).toHaveTextContent("blueprint");
-    // A finished order opens at the top (task first) and stays there while its text types in.
-    await expectStaysAtTop(canvas.getByTestId("peek-scroll"));
-  },
-};
-
 /** Queued: no output yet, and it says why it waits. The Stop button is there; Redo is too (the order exists). */
 export const QueuedWithWaitReason: Story = {
   args: {
@@ -300,7 +224,7 @@ export const QueuedWithWaitReason: Story = {
       id: "art-lock-house",
       task: "Paint the lock-house exterior: wet slate, one lit window, the Tidekey glinting on the sill.",
       state: "queued",
-      slot: "art/lock-house",
+      writes: ["assets/**"],
       waitReason: "quota",
     },
     output: [],
@@ -333,20 +257,6 @@ export const FailedOrder: Story = {
     await expect(canvas.getByTestId("peek-field-status")).toHaveTextContent("unfinished");
     await expect(canvas.queryByTestId("peek-stop")).toBeNull();
     await expect(canvas.getByTestId("peek-redo")).toBeVisible();
-  },
-};
-
-/** Finished, but a slot it read has since changed; and a no-op completion for comparison. */
-export const DoneButStale: Story = {
-  args: {
-    order: { ...SCRIBE_ORDER, state: "completed", stale: true },
-    bot: { ...PIP, state: "idle" },
-    loreCards: LORE,
-    output: [{ fieldPath: "nodes[0].line", text: FINAL_LINE, provisional: false }],
-  },
-  play: async ({ canvas }) => {
-    await canvas.findByRole("dialog");
-    await expect(canvas.getByTestId("peek-stale")).toHaveTextContent("Out of date");
   },
 };
 

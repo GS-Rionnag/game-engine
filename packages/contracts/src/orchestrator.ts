@@ -2,8 +2,7 @@ import { z } from "zod";
 import { Brief, ENUM_TOPICS, EnumTopic, ROUND_SIZE, StudioQuestion } from "./brief";
 import { DatasetSlug } from "./dataset";
 import { PathGlob } from "./paths";
-import { ModuleId, type StudioRole } from "./project";
-import { Question } from "./stages";
+import { ModuleId, STUDIO_ROLES } from "./project";
 
 /**
  * Cross-field refines run only on data that is otherwise valid: zod 4 still runs an object's refines after a field's
@@ -13,33 +12,9 @@ const ONLY_IF_VALID = {
   when: (payload: { issues: readonly unknown[] }) => payload.issues.length === 0,
 };
 
-/**
- * The mystery roles (planner, tinker and tuner go at D3, when BotType narrows to STUDIO_ROLES) followed by the studio
- * roles they don't already share. Old values keep their order.
- */
-export const BotType = z
-  .enum([
-    "director",
-    "archivist",
-    "planner",
-    "scribe",
-    "artist",
-    "tinker",
-    "tuner",
-    "inspector",
-    "critic",
-    "designer",
-    "coder",
-    "sound",
-    "builder",
-    "tester",
-  ])
-  .describe("The bot's role.");
+/** The bot's role: one of the studio roles (Phase N §2.1). */
+export const BotType = z.enum(STUDIO_ROLES).describe("The bot's role.");
 export type BotType = z.infer<typeof BotType>;
-
-/** Compile-time check: every studio role is a BotType. */
-const _studioRolesAreBotTypes: readonly BotType[] = [] as StudioRole[];
-void _studioRolesAreBotTypes;
 
 export const MakerBotType = BotType.exclude(["director"]).describe(
   "A bot type you may spawn (never the director).",
@@ -71,14 +46,6 @@ export const ThreadId = z
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
   .describe("Thread id.");
 export type ThreadId = z.infer<typeof ThreadId>;
-
-export const Slot = z
-  .string()
-  .regex(/^((lore|case|board|blueprint|report|tuning)|((dialogue|art)\/[a-z0-9][a-z0-9-]{0,63}))$/)
-  .describe(
-    "Work slot an order writes: lore, case, board, blueprint, report, tuning, or dialogue/<id> or art/<id>.",
-  );
-export type Slot = z.infer<typeof Slot>;
 
 export const OrderState = z.enum([
   "queued",
@@ -115,16 +82,10 @@ export const MessageKind = z.enum([
 ]);
 export type MessageKind = z.infer<typeof MessageKind>;
 
-// The Question shape, plus a check that the default is one of the options.
-export const DirectorQuestion = Question.refine((q) => q.options.includes(q.default), {
-  message: "default must be one of the options",
-});
-
 export const OrderSpec = z.strictObject({
   id: OrderId,
   to: BotId.describe("The bot that does the work."),
   task: z.string().min(1).max(1200).describe("What the bot should do, self-contained."),
-  slot: Slot.optional().describe("Hint of the slot the work writes; the engine checks it."),
   writes: z
     .array(PathGlob)
     .min(1)
@@ -207,19 +168,8 @@ export const AskStudio = z
   .describe("A studio question round.");
 export type AskStudio = z.infer<typeof AskStudio>;
 
-/**
- * Until D3: the legacy mystery questions or a studio round, exactly one (the engine accepts `studio` only in a studio
- * build). The legacy list keeps its own 1..5 bound; ROUND_SIZE bounds studio rounds.
- */
-const DirectorAsk = z
-  .strictObject({
-    questions: z.array(DirectorQuestion).min(1).max(5).optional(),
-    studio: AskStudio.optional(),
-  })
-  .refine((a) => (a.questions === undefined) !== (a.studio === undefined), {
-    ...ONLY_IF_VALID,
-    message: "exactly one of questions, studio",
-  });
+/** A question round: a studio round under the `studio` key (Phase N §2.3). */
+const DirectorAsk = z.strictObject({ studio: AskStudio });
 
 export const DirectorTurn = z
   .strictObject({
@@ -289,20 +239,14 @@ export const CREW_CAPS = {
 export const CriticPanel = z.enum(["full", "quick", "off"]);
 export type CriticPanel = z.infer<typeof CriticPanel>;
 
-/**
- * Max simultaneously running orders per bot type (types not named in the spec default to 2). The studio roles follow
- * §2.1; the mystery entries keep their values (scribe 3) until D3 narrows BotType.
- */
+/** Max simultaneously running orders per bot type (Phase N §2.1). */
 export const PER_TYPE_RUNNING_CAPS: Record<BotType, number> = {
   director: 1,
   inspector: 1,
-  scribe: 3,
+  scribe: 2,
   critic: 3,
   archivist: 2,
-  planner: 2,
   artist: 2,
-  tinker: 2,
-  tuner: 2,
   designer: 1,
   coder: 4,
   sound: 2,

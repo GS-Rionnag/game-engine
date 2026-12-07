@@ -1,0 +1,8 @@
+export interface Sim {
+  player: { x: number };
+  lanternX: number;
+}
+
+export function reachedLantern(sim: Readonly<Sim>): boolean {
+  return sim.player.x >= sim.lanternX;
+}

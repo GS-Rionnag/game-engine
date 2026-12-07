@@ -3,7 +3,7 @@
 
    Derived bot state, in priority order:
      retiring    the Director retired it; it plays its exit until the screen sends `ui.bot-left`
-     needs-you   Director only: a question card is open, or the crew is paused for quota, sign-in or budget. Those
+     needs-you   Director only: a question round or a brief waits for you, or the crew is paused for quota, sign-in or budget. Those
                  are what the spec reserves the amber for, and the Director is who holds the card and the banner.
                  A customer-started pause is the customer's own doing, so it never asks for them.
      sleeping    the build finished (`build.completed`); after `build.failed` bots are simply idle
@@ -24,7 +24,6 @@ import type {
   GameJson,
   Persona,
   ProofResult,
-  Question,
   Severity,
   StudioAnswer,
   StudioQuestion,
@@ -35,7 +34,6 @@ import type { BotState } from "../bots/bot-look";
 import type { PhaseOrder } from "../controls/phase-model";
 import type { ChatMessage } from "../director/chat-model";
 import { buildStrip, type CrowdMember, type CrowdStatus } from "../director/crowd-strip-model";
-import type { PatchLike } from "../peek/patch-diff";
 import type {
   AssetRec,
   BuildRec,
@@ -109,9 +107,7 @@ function studioNeedsYou(s: BurrowState): boolean {
 
 function directorNeedsYou(s: BurrowState): boolean {
   const r = s.paused?.reason;
-  return (
-    s.question !== null || r === "quota" || r === "auth" || r === "budget" || studioNeedsYou(s)
-  );
+  return r === "quota" || r === "auth" || r === "budget" || studioNeedsYou(s);
 }
 
 /** What a pause says about a queued bot's wait. Quota and customer pauses map onto the strip's reasons. */
@@ -242,22 +238,9 @@ export function crowdStrip(s: BurrowState) {
 
 export const needsYouCount = (s: BurrowState): number => crowdStrip(s).needsYou;
 
-/* ---------- Director chat, question card, drawer ---------- */
+/* ---------- Director chat, drawer ---------- */
 
 export const chatMessages = (s: BurrowState): readonly ChatMessage[] => s.chat;
-
-export interface OpenQuestion {
-  questions: readonly Question[];
-  /** The Director holds the card up. */
-  fromBotId: string;
-  seq: number;
-}
-
-export function openQuestion(s: BurrowState): OpenQuestion | null {
-  return s.question
-    ? { questions: s.question.questions, fromBotId: s.director.id, seq: s.question.seq }
-    : null;
-}
 
 /** The latest `dataset.opened`, for `<DatasetDrawer opened>`: each new `seq` plays once. */
 export const drawerOpened = (s: BurrowState): DatasetOpened | undefined => s.opened;
@@ -288,10 +271,10 @@ export interface PeekView {
     id: string;
     task?: string;
     state: OrderRec["state"];
-    slot?: OrderRec["slot"];
+    /** Studio: the path globs it may write. */
+    writes?: readonly string[];
     waitReason?: string;
     noop?: string;
-    stale: boolean;
     reason?: string;
     attempt: number;
     version?: number;
@@ -302,8 +285,6 @@ export interface PeekView {
   output: readonly OutputField[];
   /** Dataset slugs it read: look them up in the drawer model for the cards. */
   loreSlugs: readonly string[];
-  /** The Tinker's blueprint patch as the diff view takes it. */
-  patch?: PatchLike;
 }
 
 const EMPTY_OUTPUT: readonly OutputField[] = [];
@@ -319,31 +300,12 @@ function peekOrder(s: BurrowState, botId: string, agg: Map<string, Agg>): OrderR
   return undefined;
 }
 
-function patchOf(s: BurrowState): PatchLike | undefined {
-  if (s.patches.length === 0) return undefined;
-  const ops: PatchLike["ops"][number][] = [];
-  for (const p of s.patches) {
-    if (p.op === "remove") {
-      const dot = p.path.lastIndexOf(".");
-      ops.push(
-        dot < 0
-          ? { op: "remove", field: p.path, ids: [] }
-          : { op: "remove", field: p.path.slice(0, dot), ids: [p.path.slice(dot + 1)] },
-      );
-    } else {
-      ops.push({ op: "set", field: p.path, value: p.value });
-    }
-  }
-  return { slot: "blueprint", ops };
-}
-
 export function peekFor(s: BurrowState, botId: string): PeekView | null {
   const agg = aggregate(s);
   const b = view(s, botId, agg);
   const rec = botId === s.director.id ? s.director : s.bots[botId];
   if (!b || !rec) return null;
   const o = peekOrder(s, botId, agg);
-  const patch = rec.type === "tinker" ? patchOf(s) : undefined;
   return {
     bot: { id: b.id, type: b.type, name: b.name, variant: b.variant, lead: b.lead, state: b.state },
     ...(o
@@ -352,10 +314,9 @@ export function peekFor(s: BurrowState, botId: string): PeekView | null {
             id: o.id,
             state: o.state,
             attempt: o.attempt,
-            stale: o.stale,
             stalled: o.stalled,
             ...(o.task !== undefined ? { task: o.task } : {}),
-            ...(o.slot ? { slot: o.slot } : {}),
+            ...(o.writes?.length ? { writes: o.writes } : {}),
             ...(o.waitReason ? { waitReason: o.waitReason } : {}),
             ...(o.noop !== undefined ? { noop: o.noop } : {}),
             ...(o.reason !== undefined ? { reason: o.reason } : {}),
@@ -367,7 +328,6 @@ export function peekFor(s: BurrowState, botId: string): PeekView | null {
       : {}),
     output: o?.output ?? EMPTY_OUTPUT,
     loreSlugs: rec.lore,
-    ...(patch ? { patch } : {}),
   };
 }
 
@@ -381,7 +341,7 @@ export function phaseOrders(s: BurrowState): PhaseOrder[] {
     if (!o) continue;
     const botType = o.botType ?? s.bots[o.botId]?.type;
     if (!botType || botType === "director") continue;
-    out.push({ botType, state: o.state, ...(o.slot ? { slot: o.slot } : {}) });
+    out.push({ botType, state: o.state });
   }
   return out;
 }
@@ -438,7 +398,6 @@ export interface CriticsView {
   /** The grumbles meter: open findings drain as fixes land or the engine drops them. */
   grumbles: { open: number; resolved: number; total: number };
   lore: BurrowState["lore"];
-  playtest: BurrowState["playtest"];
   workbenchVersion: number;
 }
 
@@ -483,7 +442,6 @@ export function criticsView(s: BurrowState): CriticsView {
     critique: s.critique,
     grumbles: { open: findings.length - resolved, resolved, total: findings.length },
     lore: s.lore,
-    playtest: s.playtest,
     workbenchVersion: s.workbenchVersion,
   };
 }

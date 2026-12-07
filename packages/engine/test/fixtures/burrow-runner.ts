@@ -1,27 +1,24 @@
 /**
- * A scripted Burrow build on the real clock with a real journal, PID ledger and file memo in `dir`
+ * A synthetic studio build on the real clock with a real journal, PID ledger, blob store and file memo in `dir`
  * (tests only; never a real CLI). Run as a script it starts a build there and runs it to the end:
  *
  *   node --import tsx test/fixtures/burrow-runner.ts <dir>
  *
  * `kill9.test.ts` kills that process mid-build and resumes from the same `dir` in-process with
- * `createScriptedBuild`, so both sides share the Director, the content and the pins.
+ * `createScriptedBuild`, so both sides share the Director, the content, the blobs and the pins.
  *
- * The Director is state-driven (it reads the engine's workbench, so a resumed build picks up where the
- * journal left off): archivist → planner → scribes → tinker → inspector → finish, issuing each stage's
- * missing orders and waiting while they are live. `childExecutor` spawns one harmless sleeping node
- * process per run, logs it to `spawns.jsonl` and hands it to `onSpawn` at once (the engine records it in the
- * PID ledger), so a killed runner leaves real orphans behind.
+ * Everything but the edges is the studio runner's (`studio-runner.ts`): the studio fallback Director at the current
+ * keys, the fake build checks, the executor that stages files through a real `FsPort` and the customer who answers
+ * every round and approves every brief (polled here, on the real clock). `childExecutor` additionally spawns one
+ * harmless sleeping node process per run, logs it to `spawns.jsonl` and hands it to `onSpawn` at once (the engine
+ * records it in the PID ledger), so a killed runner leaves real orphans behind.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { DirectorTurn, PlaytestResult } from "@ce/contracts";
 import { loadDataset } from "@ce/world";
 import {
-  type BotExecutor,
-  type BotRunOutcome,
   type BotRunRequest,
   type BurrowConfig,
   type BurrowEngine,
@@ -30,157 +27,36 @@ import {
   createBurrowEngine,
   createChecksRunner,
   createFileMemo,
+  fallbackTurn,
   JournalWriter,
   PidLedger,
-  type Patch,
   type Workbench,
 } from "../../src/burrow";
-import { killPidTree } from "../../src/providers/claude/adapter";
 import { indexDataset } from "../../src/checks";
-import type { CanonV2Report } from "../../src/checks/canon-v2";
+import { openBlobStore } from "../../src/project/blob-store";
+import { killPidTree } from "../../src/providers/claude/adapter";
+import {
+  customerStep,
+  fakeBuildChecks,
+  STUDIO_CARDS,
+  STUDIO_CONFIG,
+  STUDIO_PROMPT,
+  type StudioExecutor,
+  studioExecutor,
+  studioKeys,
+} from "./studio-runner";
 
-const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
-const MINI_DATASET = here("../../../world/test/fixtures/mini-dataset");
-const BLUEPRINT_FIXTURE = here("two-room-mystery.json");
+const MINI_DATASET = fileURLToPath(
+  new URL("../../../world/test/fixtures/mini-dataset", import.meta.url),
+);
 
 export const JOURNAL_FILE = "journal.jsonl";
 export const LEDGER_FILE = "runs.jsonl";
 export const SPAWN_LOG_FILE = "spawns.jsonl";
-export const PROMPT = "a mystery at the old bridge";
-export const PINS: BurrowConfig["pins"] = {
-  promptHashes: { archivist: "a1", planner: "p1", scribe: "s1", tinker: "t1", inspector: "i1" },
-  cliVersion: "fake-cli 1.0.0",
-};
-export const CONFIG: BurrowConfig = {
-  crew: "medium",
-  critics: "off",
-  softCapUsd: 5,
-  hardCapUsd: 10,
-  wallClockMs: 30 * 60_000,
-  pins: PINS,
-};
+const BLOBS_DIR = "blobs";
+export const PINS: BurrowConfig["pins"] = STUDIO_CONFIG.pins;
 
-// ── Content ─────────────────────────────────────────────────────────────────────────────────────
-
-const done = (patch: Patch): BotRunOutcome => ({ kind: "done", patch, costUsd: 0.05 });
-const lines = (slot: string): BotRunOutcome =>
-  done({ slot, ops: [{ op: "append", field: "nodes", items: [{ id: `${slot}-n1` }] }] });
-
-function content(): Record<string, BotRunOutcome> {
-  const raw = JSON.parse(readFileSync(BLUEPRINT_FIXTURE, "utf8")) as Record<string, unknown>;
-  return {
-    "o-lore": done({
-      slot: "lore",
-      ops: [{ op: "append", field: "cards", items: [{ id: "card-bridge" }] }],
-    }),
-    "o-case": done({
-      slot: "case",
-      ops: [
-        {
-          op: "append",
-          field: "cast",
-          items: [
-            { id: "pip-character", role: "player" },
-            { id: "moth-warden-character" },
-            { id: "old-fern-character" },
-          ] as unknown as { id: string }[],
-        },
-        {
-          op: "append",
-          field: "clues",
-          items: [
-            {
-              id: "c1",
-              text: "Moth dust on the lantern.",
-              implies: "moth-warden-character",
-              foundAt: { objectId: "brass-lantern-object" },
-            },
-            { id: "c2", text: "A key by the bridge.", implies: "old-bridge-landmark" },
-            {
-              id: "c3",
-              text: "Old Fern saw a shadow.",
-              implies: "moth-warden-character",
-              foundAt: { characterId: "old-fern-character" },
-            },
-          ] as unknown as { id: string }[],
-        },
-        { op: "set", field: "culprit", value: "moth-warden-character" },
-        { op: "set", field: "motive", value: "guards the bridge jealously" },
-      ],
-    }),
-    "o-board": done({
-      slot: "board",
-      ops: [
-        { op: "append", field: "rooms", items: [{ id: "bridge" }, { id: "hollow" }] },
-        { op: "set", field: "layout", value: "bridge-hollow" },
-      ],
-    }),
-    "o-mw": lines("dialogue/moth-warden-character"),
-    "o-fern": lines("dialogue/old-fern-character"),
-    "o-bp": done({
-      slot: "blueprint",
-      ops: Object.entries(raw).map(([field, value]) => ({ op: "set" as const, field, value })),
-    }),
-    "o-inspect": done({
-      slot: "report",
-      ops: [
-        { op: "set", field: "verdict", value: "pass" },
-        { op: "set", field: "summary", value: "All lore holds." },
-      ],
-    }),
-  };
-}
-
-/** The slot each scripted order writes (one accepted patch each in a finished build). */
-export const SLOTS: Record<string, string> = {
-  "o-lore": "lore",
-  "o-case": "case",
-  "o-board": "board",
-  "o-mw": "dialogue/moth-warden-character",
-  "o-fern": "dialogue/old-fern-character",
-  "o-bp": "blueprint",
-  "o-inspect": "report",
-};
-
-// ── The Director ────────────────────────────────────────────────────────────────────────────────
-
-const STAGES = [
-  { type: "archivist", name: "Ash", orders: ["o-lore"] },
-  { type: "planner", name: "Pia", orders: ["o-case", "o-board"] },
-  { type: "scribe", name: "Sol", orders: ["o-mw", "o-fern"] },
-  { type: "tinker", name: "Tik", orders: ["o-bp"] },
-  { type: "inspector", name: "Ida", orders: ["o-inspect"] },
-] as const;
-
-const ASSESS = { satisfied: false, progressing: true, looping: false, note: "on track" };
-
-/** The next turn for `wb`: the first unfinished stage's missing orders, a wait, or the finish. */
-export function nextTurn(wb: Workbench): DirectorTurn {
-  for (const stage of STAGES) {
-    const missing = stage.orders.filter((id) => wb.orders[id] === undefined);
-    if (missing.length === 0 && stage.orders.every((id) => wb.orders[id]?.state === "completed")) {
-      continue;
-    }
-    if (missing.length === 0) return { assessment: { ...ASSESS, note: "waiting on the crew" } };
-    const botId = `${stage.type}-1`;
-    return {
-      assessment: ASSESS,
-      ...(wb.bots[botId] ? {} : { spawn: [{ type: stage.type, name: stage.name }] }),
-      orders: missing.map((id) => ({
-        id,
-        to: botId,
-        task: `Write ${SLOTS[id]}.`,
-        slot: SLOTS[id] as string,
-      })),
-    };
-  }
-  return {
-    assessment: { ...ASSESS, satisfied: true },
-    finish: { title: "The Moth Warden", pitch: "Who dimmed the lantern on the old bridge?" },
-  };
-}
-
-// ── Executors ───────────────────────────────────────────────────────────────────────────────────
+// ── Runs ────────────────────────────────────────────────────────────────────────────────────────
 
 const abortError = (): Error =>
   Object.assign(new Error("the run was aborted"), { name: "AbortError" });
@@ -199,12 +75,6 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
     };
     signal.addEventListener("abort", onAbort, { once: true });
   });
-}
-
-function outcomeFor(req: BotRunRequest, outcomes: Record<string, BotRunOutcome>): BotRunOutcome {
-  const o = outcomes[req.order.id];
-  if (!o) throw new Error(`burrow-runner: no scripted outcome for ${req.order.id}`);
-  return o;
 }
 
 /** One line per sleeper `childExecutor` spawned (`{pid, spawnedAt, orderId}`), written synchronously at spawn. */
@@ -248,55 +118,41 @@ const spawned = (c: ChildProcess): Promise<void> =>
     c.once("error", reject);
   });
 
-/**
- * Each run spawns a sleeping child, holds it for `holdMs`, kills it and returns the scripted outcome. An
- * abort kills the child too. In the same tick as the spawn (before any await), the child is appended to
- * `spawnLog` (when given) and handed to `onSpawn` with the wall-clock spawn time, as the Claude adapter
- * does, so the engine records it in the PID ledger at once.
- */
-export function childExecutor(holdMs: number, spawnLog?: string): BotExecutor {
-  const outcomes = content();
-  return {
-    async run(req) {
-      req.onActivity();
-      const child = sleeper();
-      if (child.pid === undefined) {
-        await spawned(child); // rejects with the spawn error
-        throw new Error("burrow-runner: the sleeper has no pid");
-      }
-      const pid = child.pid;
-      const spawnedAt = Date.now();
-      if (spawnLog) {
-        const line: SpawnRecord = { pid, spawnedAt, orderId: req.order.id };
-        appendFileSync(spawnLog, `${JSON.stringify(line)}\n`);
-      }
-      req.onSpawn(pid, spawnedAt);
-      try {
-        await spawned(child);
-        req.onActivity();
-        await wait(holdMs, req.signal);
-        return outcomeFor(req, outcomes);
-      } finally {
-        await killPidTree(pid);
-      }
-    },
-  };
-}
+/** How a run is held after it staged its files: `quick` waits; `child` also spawns and logs a sleeper. */
+type Hold = (req: BotRunRequest) => Promise<void>;
 
-/** No processes: waits `holdMs` and returns the scripted outcome. `calls` lists order ids run. */
-export function quickExecutor(holdMs: number): BotExecutor & { calls: string[] } {
-  const outcomes = content();
-  const calls: string[] = [];
-  return {
-    calls,
-    async run(req) {
-      calls.push(req.order.id);
+/** Waits `holdMs` (an abort rejects). */
+export const quickHold =
+  (holdMs: number): Hold =>
+  (req) =>
+    wait(holdMs, req.signal);
+
+/**
+ * Spawns a sleeping child, holds it for `holdMs`, then kills it. In the same tick as the spawn (before any await), the
+ * child is appended to `spawnLog` and handed to `onSpawn` with the wall-clock spawn time, as the Claude adapter does,
+ * so the engine records it in the PID ledger at once. An abort kills the child too.
+ */
+export const childHold =
+  (holdMs: number, spawnLog: string): Hold =>
+  async (req) => {
+    const child = sleeper();
+    if (child.pid === undefined) {
+      await spawned(child); // rejects with the spawn error
+      throw new Error("burrow-runner: the sleeper has no pid");
+    }
+    const pid = child.pid;
+    const spawnedAt = Date.now();
+    const line: SpawnRecord = { pid, spawnedAt, orderId: req.order.id };
+    appendFileSync(spawnLog, `${JSON.stringify(line)}\n`);
+    req.onSpawn(pid, spawnedAt);
+    try {
+      await spawned(child);
       req.onActivity();
       await wait(holdMs, req.signal);
-      return outcomeFor(req, outcomes);
-    },
+    } finally {
+      await killPidTree(pid);
+    }
   };
-}
 
 // ── The build ───────────────────────────────────────────────────────────────────────────────────
 
@@ -308,55 +164,67 @@ const realClock: Clock = {
   },
 };
 
-const EMPTY: CanonV2Report = { errors: [], warnings: [] };
-const PLAYTEST_OK: PlaytestResult = { passed: true, failures: [] };
+export interface ScriptedBuild {
+  engine: BurrowEngine;
+  executor: StudioExecutor;
+  /** Stops the customer's poll (call once the build ended). */
+  stop(): void;
+}
 
-/** An engine over `dir`'s memo and the given journal and ledger, with the scripted Director. */
+/**
+ * A studio engine over `dir`'s blobs and memo and the given journal and ledger, with the fallback Director, and a
+ * customer who answers and approves every 50 ms.
+ */
 export async function createScriptedBuild(opts: {
   dir: string;
   journal: BurrowJournal;
   pidLedger: PidLedger;
-  executor: BotExecutor;
-}): Promise<BurrowEngine> {
+  hold: Hold;
+}): Promise<ScriptedBuild> {
   const mini = (await loadDataset(MINI_DATASET)).world;
   const clock = realClock;
   let engine: BurrowEngine | undefined;
-  engine = createBurrowEngine({
-    executor: opts.executor,
+  const wbOf = (): Workbench | undefined => engine?.workbench();
+  const executor = studioExecutor({
+    blobs: openBlobStore(join(opts.dir, BLOBS_DIR)),
+    wbOf,
+    afterStaging: opts.hold,
+  });
+  const build = fakeBuildChecks(wbOf, []);
+  const live: BurrowEngine = createBurrowEngine({
+    executor,
     director: async () => {
-      const wb = engine?.workbench();
+      const wb = wbOf();
       if (!wb) throw new Error("burrow-runner: the Director ran before the build");
-      return nextTurn(wb);
+      return fallbackTurn(wb, studioKeys(wb));
     },
     journal: opts.journal,
     clock,
     resources: { snapshot: () => ({ at: clock.now(), freeMemMb: 16_000, cpus: 8 }) },
     memo: createFileMemo(join(opts.dir, "memo")),
     pidLedger: opts.pidLedger,
-    checks: createChecksRunner({
-      dataset: mini,
-      clock,
-      canon: () => EMPTY,
-      tester: () => ({ ok: true, reasons: [] }),
-      playtest: async () => PLAYTEST_OK,
-    }),
+    checks: createChecksRunner({ clock, build }),
     dataset: { index: indexDataset(mini), worldSummary: "The mini world: a bridge, a lantern." },
+    studio: { keys: build.keys, cards: () => STUDIO_CARDS },
     onEvent: () => {},
     config: { newBuildId: () => "b-kill9", debounceMs: 20 },
   });
-  return engine;
+  engine = live;
+  const poll = setInterval(() => customerStep(live), 50);
+  return { engine: live, executor, stop: () => clearInterval(poll) };
 }
 
 async function main(dir: string): Promise<void> {
   const journal = await JournalWriter.open(join(dir, JOURNAL_FILE));
-  const engine = await createScriptedBuild({
+  const b = await createScriptedBuild({
     dir,
     journal,
     pidLedger: new PidLedger(join(dir, LEDGER_FILE)),
-    executor: childExecutor(4000, join(dir, SPAWN_LOG_FILE)),
+    hold: childHold(4000, join(dir, SPAWN_LOG_FILE)),
   });
-  engine.start(PROMPT, CONFIG);
-  const result = await engine.done;
+  b.engine.start(STUDIO_PROMPT, STUDIO_CONFIG);
+  const result = await b.engine.done;
+  b.stop();
   await journal.close();
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }

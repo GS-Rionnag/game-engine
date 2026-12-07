@@ -30,7 +30,6 @@ function wbWithLore(): Workbench {
     id: "o-lore",
     botId: "archivist-1",
     botType: "archivist",
-    slot: "lore",
     reads: [],
     createdSeq: 3,
     spec: { id: "o-lore", to: "archivist-1", task: "write lore", refs: ["old-bridge-landmark"] },
@@ -42,14 +41,6 @@ function wbWithLore(): Workbench {
       "scribe-1": makeBot({ id: "scribe-1", type: "scribe" }),
     },
     orders: { "o-lore": order },
-    slots: {
-      lore: {
-        value: { summary: "The Old Bridge is guarded by the Moth Warden at dusk." },
-        version: 4,
-        fieldVersions: { summary: 4 },
-        by: "o-lore",
-      },
-    },
   });
 }
 
@@ -184,7 +175,7 @@ describe("answerConsult: model path", () => {
     });
   });
 
-  it("puts the question and the callee's slice in the prompt as quoted data", async () => {
+  it("puts the question and the asker's refs in the prompt as quoted data", async () => {
     const provider = answering("ok");
     await answerConsult(
       { wb: wbWithLore(), ...ask, refs: ["pip-character"] },
@@ -192,45 +183,7 @@ describe("answerConsult: model path", () => {
     );
     const prompt = provider.requests[0]?.prompt ?? "";
     expect(prompt).toContain("Who guards the old bridge?");
-    expect(prompt).toContain("The Old Bridge is guarded by the Moth Warden at dusk.");
     expect(prompt).toContain("pip-character");
-  });
-
-  it("uses the callee's latest order, not an older or another bot's", async () => {
-    const wb = wbWithLore();
-    wb.orders.old = makeOrder({
-      id: "old",
-      botId: "archivist-1",
-      slot: "case",
-      createdSeq: 1,
-      spec: { id: "old", to: "archivist-1", task: "t" },
-    });
-    wb.orders.other = makeOrder({
-      id: "other",
-      botId: "scribe-1",
-      botType: "scribe",
-      slot: "dialogue/pip",
-      createdSeq: 9,
-      spec: { id: "other", to: "scribe-1", task: "t" },
-    });
-    wb.slots.case = {
-      value: { secret: "OLD-ORDER-DATA" },
-      version: 1,
-      fieldVersions: {},
-      by: "old",
-    };
-    wb.slots["dialogue/pip"] = {
-      value: { line: "ASKERS-OWN-DATA" },
-      version: 2,
-      fieldVersions: {},
-      by: "other",
-    };
-    const provider = answering("ok");
-    await answerConsult({ wb, ...ask }, { dataset: mini, provider });
-    const prompt = provider.requests[0]?.prompt ?? "";
-    expect(prompt).toContain("Moth Warden");
-    expect(prompt).not.toContain("OLD-ORDER-DATA");
-    expect(prompt).not.toContain("ASKERS-OWN-DATA");
   });
 
   it("still asks when the callee has no order yet, with an empty slice", async () => {
@@ -343,13 +296,12 @@ describe("answerConsult: studio slice", () => {
         id,
         botId,
         botType,
-        slot: null,
         createdSeq,
         spec: { id, to: botId, task: "t" },
       });
     return makeWb({
       version: 7,
-      config: makeConfig({ studio: true }),
+      config: makeConfig(),
       bots: {
         "coder-1": makeBot({ id: "coder-1", type: "coder" }),
         "coder-2": makeBot({ id: "coder-2", type: "coder" }),
@@ -406,7 +358,7 @@ describe("answerConsult: studio slice", () => {
 
   it("says so when the callee has written nothing, and still asks", async () => {
     const provider = answering("Not in my notes.");
-    const wb = makeWb({ config: makeConfig({ studio: true }) });
+    const wb = makeWb({ config: makeConfig() });
     const r = await answerConsult({ wb, ...ask }, { dataset: mini, provider });
     expect(provider.requests[0]?.prompt).toContain("(no files written yet)");
     expect(r.answer).toBe("Not in my notes.");

@@ -10,7 +10,10 @@
   },
   "dependencies": {
     "@ce/contracts": "*",
+    "@ce/game-kit": "*",
     "@ce/world": "*",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3",
     "zod": "4.6.7"
   },
   "devDependencies": {

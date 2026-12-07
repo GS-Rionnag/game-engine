@@ -13,10 +13,10 @@ import {
   MuteSpec,
   OrderSpec,
   PER_TYPE_RUNNING_CAPS,
-  Slot,
   TERMINAL_ORDER_STATES,
   WaitReason,
 } from "../src/orchestrator";
+import { STUDIO_ROLES } from "../src/project";
 
 describe("WaitReason", () => {
   it("accepts crew alongside the existing reasons and rejects others", () => {
@@ -30,9 +30,7 @@ describe("WaitReason", () => {
 const fullTurn = {
   assessment: { satisfied: false, progressing: true, looping: false, note: "Lore is thin." },
   say: "Starting the lore pass.",
-  ask: {
-    questions: [{ id: "tone", text: "Which tone?", options: ["dark", "light"], default: "dark" }],
-  },
+  ask: { studio: { questions: [], cards: ["engine"] } },
   spawn: [
     { type: "scribe", name: "Quill", lead: true },
     { type: "artist", name: "Hue" },
@@ -43,7 +41,8 @@ const fullTurn = {
       id: "write-pip",
       to: "scribe-2",
       task: "Write Pip's dialogue.",
-      slot: "dialogue/pip-character",
+      writes: ["src/text/**"],
+      module: "dialogue",
       refs: ["pip-character"],
       dependsOn: ["lore-pass"],
       priority: 3,
@@ -106,22 +105,12 @@ describe("MuteSpec", () => {
   });
 });
 
-describe("Slot", () => {
-  it("accepts and rejects", () => {
-    for (const ok of ["dialogue/pip-character", "case", "art/x1"]) {
-      expect(Slot.safeParse(ok).success).toBe(true);
-    }
-    for (const bad of ["dialogue/", "Case", "cast", "case/x"]) {
-      expect(Slot.safeParse(bad).success).toBe(false);
-    }
-  });
-});
-
 describe("OrderSpec", () => {
   it("is strict", () => {
     const o = { id: "a", to: "scribe-1", task: "do" };
     expect(OrderSpec.safeParse(o).success).toBe(true);
     expect(OrderSpec.safeParse({ ...o, nope: 1 }).success).toBe(false);
+    expect(OrderSpec.safeParse({ ...o, slot: "lore" }).success).toBe(false);
   });
 });
 
@@ -136,13 +125,10 @@ describe("crew constants", () => {
     expect(PER_TYPE_RUNNING_CAPS).toEqual({
       director: 1,
       inspector: 1,
-      scribe: 3,
+      scribe: 2,
       critic: 3,
       archivist: 2,
-      planner: 2,
       artist: 2,
-      tinker: 2,
-      tuner: 2,
       designer: 1,
       coder: 4,
       sound: 2,
@@ -154,30 +140,19 @@ describe("crew constants", () => {
   });
 });
 
-// ── A1a: studio roles, orders and the studio Director turn (additive) ────────────
+// ── studio roles, orders and the studio Director turn (narrowed at D3) ────────────
 
-const OLD_TYPES = [
-  "director",
-  "archivist",
-  "planner",
-  "scribe",
-  "artist",
-  "tinker",
-  "tuner",
-  "inspector",
-  "critic",
-];
-const NEW_TYPES = ["designer", "coder", "sound", "builder", "tester"];
-
-describe("BotType (old ∪ studio)", () => {
-  it("is exactly the old values plus the studio roles", () => {
-    expect([...BotType.options].sort()).toEqual([...OLD_TYPES, ...NEW_TYPES].sort());
-    expect(BotType.safeParse("wizard").success).toBe(false);
+describe("BotType (the studio roles)", () => {
+  it("is exactly the studio roles", () => {
+    expect([...BotType.options]).toEqual([...STUDIO_ROLES]);
+    for (const t of ["wizard", "planner", "tinker", "tuner"]) {
+      expect(BotType.safeParse(t).success).toBe(false);
+    }
   });
 
   it("keeps the director out of MakerBotType", () => {
     expect(MakerBotType.safeParse("director").success).toBe(false);
-    for (const t of [...OLD_TYPES, ...NEW_TYPES].filter((x) => x !== "director")) {
+    for (const t of STUDIO_ROLES.filter((x) => x !== "director")) {
       expect(MakerBotType.safeParse(t).success).toBe(true);
     }
   });
@@ -216,12 +191,9 @@ describe("DirectorTurn.ask", () => {
   const base = { assessment: fullTurn.assessment };
   const parse = (ask: unknown) => DirectorTurn.safeParse({ ...base, ask });
 
-  it("still accepts the legacy questions list (1..5)", () => {
-    const q = fullTurn.ask.questions[0];
-    expect(parse({ questions: [q] }).success).toBe(true);
-    expect(parse({ questions: Array(5).fill(q) }).success).toBe(true);
-    expect(parse({ questions: Array(6).fill(q) }).success).toBe(false);
-    expect(parse({ questions: [] }).success).toBe(false);
+  it("refuses the legacy questions list (removed at D3)", () => {
+    const q = { id: "tone", text: "Which tone?", options: ["dark", "light"], default: "dark" };
+    expect(parse({ questions: [q] }).success).toBe(false);
   });
 
   it("accepts a studio round: free questions plus engine cards", () => {
@@ -235,10 +207,10 @@ describe("DirectorTurn.ask", () => {
     expect(parse({ studio: { questions: [free("a")], cards: [] } }).success).toBe(true);
   });
 
-  it("needs exactly one of questions and studio", () => {
+  it("needs a studio round and nothing else", () => {
     const studio = { questions: [], cards: ["engine"] };
     expect(parse({}).success).toBe(false);
-    expect(parse({ questions: fullTurn.ask.questions, studio }).success).toBe(false);
+    expect(parse({ questions: [], studio }).success).toBe(false);
   });
 
   it("bounds a studio round by ROUND_SIZE", () => {

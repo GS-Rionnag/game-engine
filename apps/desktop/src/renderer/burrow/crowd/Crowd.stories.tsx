@@ -27,7 +27,7 @@ const WORLD: World = {
 
 const GROUP_HUE: Record<string, number> = {
   scribe: 28,
-  tinker: 205,
+  coder: 205,
   critic: 330,
   archivist: 150,
   director: 265,
@@ -37,19 +37,19 @@ type Mode = "mixed" | "bed" | "wander";
 
 /** 20 bots: 6 wander, 4 work on the board, 3 queue, 3 asleep, 2 gather, 2 hold. */
 const CREW: { group: string; mixed: Behaviour }[] = [
-  ...["scribe", "scribe", "tinker", "tinker", "critic", "critic"].map((group) => ({
+  ...["scribe", "scribe", "coder", "coder", "critic", "critic"].map((group) => ({
     group,
     mixed: { kind: "wander" } as Behaviour,
   })),
   ...(
     [
-      ["tinker", { x: 380, y: 235 }],
-      ["tinker", { x: 520, y: 235 }],
+      ["coder", { x: 380, y: 235 }],
+      ["coder", { x: 520, y: 235 }],
       ["scribe", { x: 380, y: 325 }],
       ["scribe", { x: 520, y: 325 }],
     ] as [string, Vec][]
   ).map(([group, target]) => ({ group, mixed: { kind: "work", target } as Behaviour })),
-  ...["scribe", "tinker", "tinker"].map((group) => ({
+  ...["scribe", "coder", "coder"].map((group) => ({
     group,
     mixed: { kind: "queue", spot: { x: 640, y: 470 } } as Behaviour,
   })),

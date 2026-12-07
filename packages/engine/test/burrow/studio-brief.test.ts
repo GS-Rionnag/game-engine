@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import {
+  type AssetProvenance,
   Brief,
   type BriefRecord,
   BuildResult,
@@ -62,8 +63,7 @@ function run(
 }
 
 const types = (events: EventBody[]) => events.map((e) => e.type);
-const studio = (over: Partial<Workbench> = {}) =>
-  makeWb({ config: makeConfig({ studio: true }), ...over });
+const studio = (over: Partial<Workbench> = {}) => makeWb({ config: makeConfig(), ...over });
 
 /** The fixture's round `i` as asked (no answers) and its answers. */
 function asked(i: number): { ask: BurrowAction; answer: [BurrowAction, Meta] } {
@@ -292,7 +292,7 @@ describe("brief lifecycle", () => {
           t: "build.start",
           buildId: "b-test",
           prompt: "p",
-          config: makeConfig({ studio: true }),
+          config: makeConfig(),
         },
       },
       ...actions.map(([a, m], i) => ({
@@ -432,7 +432,7 @@ describe("project.import", () => {
     expect(() => reduce(studio(), importAction({ files: many }), HOST)).toThrow(/too-many-files/);
   });
 
-  it("is only the first action, takes an approved brief, and runs only in studio builds", () => {
+  it("is only the first action and takes an approved brief", () => {
     const afterRound = run(studio(), asked(0).ask).wb;
     expect(() => reduce(afterRound, importAction(), HOST)).toThrow(/first/);
     const twice = run(studio(), [importAction(), HOST]).wb;
@@ -440,9 +440,6 @@ describe("project.import", () => {
     expect(() =>
       reduce(studio(), importAction({ brief: { ...parentBrief, status: "proposed" } }), HOST),
     ).toThrow(/approved/);
-    const mystery = run(makeWb(), [importAction(), HOST]);
-    expect(mystery.wb.files).toBeUndefined();
-    expect(mystery.events).toEqual([]);
   });
 
   it("the parent's brief answers every topic: a remix proposal needs no full rounds", () => {
@@ -459,6 +456,38 @@ describe("project.import", () => {
       difficulty: { value: "hard" as const, decided: "director" as const },
     };
     expect(() => reduce(imported, propose(drift))).toThrow(/mismatch/);
+  });
+
+  describe("provenance (A4)", () => {
+    const credits = fixture("provenance.json") as { files: AssetProvenance[] };
+    const [cc0] = credits.files as [AssetProvenance];
+    const sound = { path: cc0.path, hash: cc0.sha256, bytes: cc0.bytes };
+    const withSound = (provenance: unknown[], files = [sound]) =>
+      importAction({ files, provenance: provenance as AssetProvenance[] });
+
+    it("carries the parent's provenance records into the workbench, and the credits file", () => {
+      const creditsFile = { path: "sounds/CREDITS.json", hash: h(9), bytes: 400 };
+      const { wb } = run(studio(), [withSound([cc0], [sound, creditsFile]), HOST]);
+      expect(wb.provenance).toEqual([cc0]);
+      expect(wb.files?.["sounds/credits.json"]?.by).toBe("engine");
+      expect(run(studio(), [importAction(), HOST]).wb.provenance).toBeUndefined();
+    });
+
+    it("refuses a record that names no imported file with its hash", () => {
+      expect(() => reduce(studio(), withSound([cc0], []), HOST)).toThrow(/no imported file/);
+      const other = [{ ...sound, hash: h(7) }];
+      expect(() => reduce(studio(), withSound([cc0], other), HOST)).toThrow(/no imported file/);
+      const folded = [{ ...sound, path: "sounds/Coin-Pickup.ogg" }];
+      expect(run(studio(), [withSound([cc0], folded), HOST]).wb.provenance).toEqual([cc0]);
+    });
+
+    it("refuses invalid records: a CC BY file without consent, duplicates, hostile shapes", () => {
+      const { attribution: _a, ...approval } = credits.files[1]?.approval ?? {};
+      const ccby = { ...credits.files[1], approval };
+      for (const bad of [[ccby], [cc0, cc0], [null], [{ ...cc0, licence: "CC-BY-SA-4.0" }]]) {
+        expect(() => reduce(studio(), withSound(bad), HOST)).toThrow(/provenance is not valid/);
+      }
+    });
   });
 });
 
@@ -555,10 +584,8 @@ describe("completions of roles without write roots", () => {
     makeOrder({
       id: "o-crit",
       botType: "critic",
-      slot: null,
       state: "running",
       attempt: 1,
-      readVersions: {},
     });
   const done = (
     extra: Partial<Extract<BurrowAction, { t: "order.complete" }>> = {},
@@ -581,19 +608,5 @@ describe("completions of roles without write roots", () => {
     expect(run(wb(), done({ noop: "nothing to review" })).wb.orders["o-crit"]?.state).toBe(
       "completed",
     );
-  });
-});
-
-describe("mystery builds", () => {
-  it("ignore every brief and round action", () => {
-    const wb = makeWb();
-    const r = run(wb, asked(0).ask, asked(0).answer, propose(), [
-      { t: "brief.approve", version: 1 },
-      { origin: "host" },
-    ]);
-    expect(r.events).toEqual([]);
-    expect(r.wb.questions).toBeUndefined();
-    expect(r.wb.brief).toBeUndefined();
-    expect({ ...r.wb, seq: 0 }).toEqual(wb);
   });
 });

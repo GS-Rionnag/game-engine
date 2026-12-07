@@ -112,12 +112,17 @@ module.exports = {
     {
       name: "game-kit-unused-by-product-code",
       comment:
-        "Nothing in packages/ or apps/ imports @ce/game-kit yet except its own tests. WO12.T7 lets the engine " +
-        "import it and edits this rule to say so.",
+        "Only the engine's build code (packages/engine/src/build/, WO12.T7) and tests import @ce/game-kit; the " +
+        "rest of packages/ and apps/ do not.",
       severity: "error",
       from: {
         path: "^(packages|apps)/",
-        pathNot: ["^packages/game-kit/", "(^|/)test/", "\\.test\\.tsx?$"],
+        pathNot: [
+          "^packages/game-kit/",
+          "^packages/engine/src/build/",
+          "(^|/)test/",
+          "\\.test\\.tsx?$",
+        ],
       },
       to: { path: pkg("game-kit") },
     },

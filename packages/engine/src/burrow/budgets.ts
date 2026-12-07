@@ -12,34 +12,35 @@
  * | turns  | turns ≥ `maxDirectorTurns` | `pause`                                             |
  * | cost   | spent ≥ soft cap         | `notice` (once, to the Director)                      |
  *
- * `checkBudgets` keeps the softer signals: the "few left" warnings, the bounce and card limits (a slot
- * past its bounces fails its order and goes to the Director; no new card past the second) and the
- * stall counter. The forced final turn comes from the stall counter reaching 3.
+ * `checkBudgets` keeps the softer signals: the "few left" warnings, the bounce limit (a work item past its
+ * bounces fails its order and goes to the Director) and the stall counter. The forced final turn comes from the stall counter reaching 3.
  *
- * `applyRaise` validates a `budget.raise` against the current limits; the reducer wires it (B1b).
+ * The limits in force live in the workbench (`wb.limits`, WO12.B9b): the reducer lifts them on a "continue"
+ * (`crew.resume` from a budget pause → `continueStep`) and on a host `budget.raise` (→ `applyRaise`). Every reader
+ * (the engine, `validate`, the ledger) goes through `budgetLimits`.
  */
-import type { Slot } from "@ce/contracts";
 import {
   CONTINUE_COST_STEP_SHARE,
   CONTINUE_ORDERS_STEP,
   CONTINUE_TURNS_STEP,
-  MAX_BOUNCES_PER_SLOT,
+  MAX_BOUNCES_PER_WORK,
   MAX_DIRECTOR_TURNS,
   MAX_ORDERS,
-  MAX_QUESTION_CARDS,
   STALL_FORCE_FINAL_TURNS,
 } from "./constants";
-import type { Workbench } from "./types";
+import type { BudgetLimits, Workbench } from "./types";
 
-export type BudgetKind = "turns" | "orders" | "bounces" | "cards";
+export type { BudgetLimits } from "./types";
+
+export type BudgetKind = "turns" | "orders" | "bounces";
 
 /** One budget at or near its limit. @public */
 export interface BudgetBreach {
   kind: BudgetKind;
   used: number;
   limit: number;
-  /** `bounces` only: the slot. */
-  slot?: Slot;
+  /** `bounces` only: the work key (a module id, else the sorted folded writes). */
+  work?: string;
   /** Plain words for the Director's ledger. */
   reason: string;
 }
@@ -57,13 +58,6 @@ export interface BudgetCheck {
    */
   stall: StallCount;
   forceFinal: boolean;
-}
-
-/** The limits a `budget.raise` can lift. @public */
-export interface BudgetLimits {
-  hardCapUsd: number;
-  maxOrders: number;
-  maxDirectorTurns: number;
 }
 
 /** What a budget pause is about. @public */
@@ -90,31 +84,18 @@ const ORDERS_WARN_LEFT = 5;
 
 const usd = (n: number): string => `$${n.toFixed(2)}`;
 
-/** Starts the engine message that records a lifted limit: `Budget limit orders: 250. …`. */
-const LIMIT_TAG = /^Budget limit (cost|orders|turns): (\d+(?:\.\d+)?)\./;
-
 /**
- * The limits in force for a build: the config's hard cap and the constants, then every limit a
- * "continue" lifted (the engine journals each as a `Budget limit …` message, so a replay agrees; the
- * last one per limit wins). B1b keeps raised limits in the workbench and reads them here; every
- * reader (the engine, `validate`) goes through this one function.
+ * The limits in force for a build: what a "continue" or a host raise stored in `wb.limits`, else the config's hard
+ * cap and the constants. Every reader (the engine, `validate`, the ledger) goes through this one function.
  */
 export function budgetLimits(wb: Workbench): BudgetLimits {
-  const limits: BudgetLimits = {
-    hardCapUsd: wb.config.hardCapUsd,
-    maxOrders: MAX_ORDERS,
-    maxDirectorTurns: MAX_DIRECTOR_TURNS,
-  };
-  for (const m of wb.messages) {
-    if (m.from !== "engine" || m.kind !== "heads-up") continue;
-    const hit = LIMIT_TAG.exec(m.text);
-    if (!hit) continue;
-    const value = Number(hit[2]);
-    if (hit[1] === "cost") limits.hardCapUsd = value;
-    else if (hit[1] === "orders") limits.maxOrders = value;
-    else limits.maxDirectorTurns = value;
-  }
-  return limits;
+  return (
+    wb.limits ?? {
+      hardCapUsd: wb.config.hardCapUsd,
+      maxOrders: MAX_ORDERS,
+      maxDirectorTurns: MAX_DIRECTOR_TURNS,
+    }
+  );
 }
 
 /**
@@ -166,25 +147,35 @@ export function decideBudget(
   return { ok: true };
 }
 
+const LIMIT_KEY: Readonly<Record<BudgetWhich, keyof BudgetLimits>> = {
+  cost: "hardCapUsd",
+  orders: "maxOrders",
+  turns: "maxDirectorTurns",
+};
+
 /**
- * What a "continue" without a raise does: lifts the limit the pause is about by one step (cost: half
- * the configured hard cap; orders: 50; turns: 30), so the build pauses again one step later. The text
- * is the engine message that records it (`budgetLimits` reads it back). Undefined when nothing is at
- * its limit.
+ * What a "continue" without a raise does: lifts the limit the pause is about by one step (cost: half the configured
+ * hard cap; orders: 50; turns: 30) from `max(used, limit)`, so an overshoot (limit $10, spent $16) doesn't re-pause at
+ * once and the build pauses again one step later. `limits` are the new limits (the reducer stores them on the
+ * `crew.resume` that ends a budget pause); `text` is display text only (the engine journals it as a heads-up).
+ * Undefined when nothing is at its limit.
  */
 export function continueStep(
   wb: Workbench,
-): { which: BudgetWhich; limit: number; text: string } | undefined {
-  const d = decideBudget(wb);
+): { which: BudgetWhich; limit: number; limits: BudgetLimits; text: string } | undefined {
+  const limits = budgetLimits(wb);
+  const d = decideBudget(wb, limits);
   if (!("pause" in d)) return undefined;
+  const from = Math.max(d.used, d.limit);
   const limit =
     d.which === "cost"
-      ? Math.round((d.limit + wb.config.hardCapUsd * CONTINUE_COST_STEP_SHARE) * 100) / 100
-      : d.limit + (d.which === "orders" ? CONTINUE_ORDERS_STEP : CONTINUE_TURNS_STEP);
+      ? Math.round((from + wb.config.hardCapUsd * CONTINUE_COST_STEP_SHARE) * 100) / 100
+      : from + (d.which === "orders" ? CONTINUE_ORDERS_STEP : CONTINUE_TURNS_STEP);
   const shown = d.which === "cost" ? limit.toFixed(2) : String(limit);
   return {
     which: d.which,
     limit,
+    limits: { ...limits, [LIMIT_KEY[d.which]]: limit },
     text: `Budget limit ${d.which}: ${shown}. The player continued the build; the crew pauses again there.`,
   };
 }
@@ -243,8 +234,8 @@ function stallOf(wb: Workbench): StallCount {
 
 /**
  * The softer budget signals of the build. Time is not a budget (the arguments stay for the callers'
- * sake). Breaches are listed in `BudgetKind` order, bounces by slot. `exceeded` means nothing more of
- * that kind is allowed (a slot past its bounces fails its order; no new question card) and fails nothing.
+ * sake). Breaches are listed in `BudgetKind` order, bounces by work key. `exceeded` means nothing more of
+ * that kind is allowed (a work item past its bounces fails its order) and fails nothing.
  */
 export function checkBudgets(
   wb: Workbench,
@@ -277,35 +268,26 @@ export function checkBudgets(
     });
   }
 
-  for (const slot of Object.keys(wb.failuresBySlot).sort()) {
-    const n = wb.failuresBySlot[slot] ?? 0;
-    if (n > MAX_BOUNCES_PER_SLOT) {
+  const failures = wb.failuresByWork ?? {};
+  for (const work of Object.keys(failures).sort()) {
+    const n = failures[work] ?? 0;
+    if (n > MAX_BOUNCES_PER_WORK) {
       exceeded.push({
         kind: "bounces",
         used: n,
-        limit: MAX_BOUNCES_PER_SLOT,
-        slot,
-        reason: `${slot} failed or bounced ${n} times, past ${MAX_BOUNCES_PER_SLOT} and its escalation`,
+        limit: MAX_BOUNCES_PER_WORK,
+        work,
+        reason: `${work} failed or bounced ${n} times, past ${MAX_BOUNCES_PER_WORK} and its escalation`,
       });
-    } else if (n === MAX_BOUNCES_PER_SLOT) {
+    } else if (n === MAX_BOUNCES_PER_WORK) {
       warn.push({
         kind: "bounces",
         used: n,
-        limit: MAX_BOUNCES_PER_SLOT,
-        slot,
-        reason: `${slot} failed or bounced ${n} times; the next attempt is its one escalation`,
+        limit: MAX_BOUNCES_PER_WORK,
+        work,
+        reason: `${work} failed or bounced ${n} times; the next attempt is its one escalation`,
       });
     }
-  }
-
-  const cards = wb.questionCards.used;
-  if (cards >= MAX_QUESTION_CARDS) {
-    exceeded.push({
-      kind: "cards",
-      used: cards,
-      limit: MAX_QUESTION_CARDS,
-      reason: `both question cards are used; no more questions to the player`,
-    });
   }
 
   const stall = stallOf(wb);

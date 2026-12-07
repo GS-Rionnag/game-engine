@@ -4,7 +4,6 @@ import {
   type DirectorTurn,
   type EngineEvent,
   type OrderSpec,
-  type PlaytestResult,
   ProviderError,
 } from "@ce/contracts";
 import { bySlug, loadDataset, search } from "@ce/world";
@@ -21,12 +20,11 @@ import {
   type DatasetLookup,
   fold,
   type JournalRecord,
-  type Patch,
   type ResultMemo,
+  type Workbench,
 } from "../../src/burrow";
 import { indexDataset } from "../../src/checks";
-import type { CanonV2Report } from "../../src/checks/canon-v2";
-import raw from "../fixtures/two-room-mystery.json";
+import { fakeBuildChecks, STUDIO_CARDS } from "../fixtures/studio-runner";
 import {
   FakeClock,
   makeConfig,
@@ -46,9 +44,6 @@ beforeAll(async () => {
 
 // ── Harness ─────────────────────────────────────────────────────────────────────────────────────
 
-const EMPTY: CanonV2Report = { errors: [], warnings: [] };
-const PLAYTEST_OK: PlaytestResult = { passed: true, failures: [] };
-
 interface Harness {
   engine: BurrowEngine;
   clock: FakeClock;
@@ -61,9 +56,10 @@ interface Harness {
 }
 
 /**
- * An engine with a scripted executor (scripts by order id, else by bot type) that reports activity at
+ * A studio engine with a scripted executor (scripts by order id, else by bot type) that reports activity at
  * once, a scripted Director, an in-memory journal and memo, and the real checks runner over the mini
- * dataset with canon, tester and playtest stubbed to pass.
+ * dataset with the studio runner's fake build checks. Before a brief approval only Archivist orders pass the
+ * brief gate, so the scripted turns here order archivists.
  */
 function harness(opts: {
   turns: (DirectorTurn | Error)[];
@@ -104,14 +100,11 @@ function harness(opts: {
       store.set(k, o);
     },
   };
-  const checks = createChecksRunner({
-    dataset: mini,
-    clock,
-    canon: () => EMPTY,
-    tester: () => ({ ok: true, reasons: [] }),
-    playtest: async () => PLAYTEST_OK,
-  });
-  const engine = createBurrowEngine({
+  let engine: BurrowEngine | undefined;
+  const wbOf = (): Workbench | undefined => engine?.workbench();
+  const build = fakeBuildChecks(wbOf, []);
+  const checks = createChecksRunner({ clock, build });
+  engine = createBurrowEngine({
     executor,
     director: director.run,
     journal: {
@@ -132,10 +125,11 @@ function harness(opts: {
       worldSummary: "The mini world: a bridge, a lantern.",
       ...(opts.lookup ? { lookup: opts.lookup } : {}),
     },
+    studio: { keys: build.keys, cards: () => STUDIO_CARDS },
     onEvent: (e) => events.push(e),
     config: { newBuildId: () => "b-1", onDropped: (a, error) => dropped.push({ a, error }) },
   });
-  engine.start("a mystery at the old bridge", makeConfig({ critics: "off", ...opts.config }));
+  engine.start("a lantern on the old bridge", makeConfig({ critics: "off", ...opts.config }));
   return { engine, clock, director, calls: scripted.calls, events, records, synced, dropped };
 }
 
@@ -163,254 +157,59 @@ const turn = (over: Partial<DirectorTurn> = {}): DirectorTurn => ({
   assessment: ASSESS,
   ...over,
 });
-const order = (
-  id: string,
-  to: string,
-  slot: string,
-  extra: Partial<OrderSpec> = {},
-): OrderSpec => ({
+const order = (id: string, to: string, extra: Partial<OrderSpec> = {}): OrderSpec => ({
   id,
   to,
-  task: `Write ${slot}.`,
-  slot,
+  task: `Gather lore for ${id}.`,
   ...extra,
 });
-const done = (patch: Patch): BotRunOutcome => ({ kind: "done", patch, costUsd: 0.05 });
-
-const LORE = done({
-  slot: "lore",
-  ops: [{ op: "append", field: "cards", items: [{ id: "card-bridge" }] }],
+/** A lore card for a dataset slug. */
+const card = (id: string) => ({
+  id,
+  type: "landmark" as const,
+  name: id,
+  oneLiner: `About ${id}.`,
+  fields: {},
+  related: [],
 });
-const CASE = done({
-  slot: "case",
-  ops: [
-    {
-      op: "append",
-      field: "cast",
-      items: [
-        { id: "pip-character", role: "player" },
-        { id: "moth-warden-character" },
-        { id: "old-fern-character" },
-      ] as unknown as { id: string }[],
-    },
-    {
-      op: "append",
-      field: "clues",
-      items: [
-        {
-          id: "c1",
-          text: "Moth dust on the lantern.",
-          implies: "moth-warden-character",
-          foundAt: { objectId: "brass-lantern-object" },
-        },
-        { id: "c2", text: "A key by the bridge.", implies: "old-bridge-landmark" },
-        {
-          id: "c3",
-          text: "Old Fern saw a shadow.",
-          implies: "moth-warden-character",
-          foundAt: { characterId: "old-fern-character" },
-        },
-      ] as unknown as { id: string }[],
-    },
-    { op: "set", field: "culprit", value: "moth-warden-character" },
-    { op: "set", field: "motive", value: "guards the bridge jealously" },
-  ],
+const lore = (...slugs: string[]): BotRunOutcome => ({
+  kind: "done",
+  report: { summary: "The lore.", cards: slugs.map(card) },
+  costUsd: 0.05,
 });
-const BOARD = done({
-  slot: "board",
-  ops: [
-    { op: "append", field: "rooms", items: [{ id: "bridge" }, { id: "hollow" }] },
-    { op: "set", field: "layout", value: "bridge-hollow" },
-  ],
-});
-const lines = (slot: string): BotRunOutcome =>
-  done({ slot, ops: [{ op: "append", field: "nodes", items: [{ id: `${slot}-n1` }] }] });
-const BLUEPRINT = done({
-  slot: "blueprint",
-  ops: Object.entries(raw).map(([field, value]) => ({ op: "set" as const, field, value })),
-});
-const REPORT = done({
-  slot: "report",
-  ops: [
-    { op: "set", field: "verdict", value: "pass" },
-    { op: "set", field: "summary", value: "All lore holds." },
-  ],
-});
+const LORE = lore("old-bridge-landmark");
 
 const T_LORE = turn({
   spawn: [{ type: "archivist", name: "Ash" }],
-  orders: [order("o-lore", "archivist-1", "lore")],
+  orders: [order("o-lore", "archivist-1")],
 });
+/** Two more lore orders for the same archivist, ready together. */
 const T_PLAN = turn({
-  spawn: [{ type: "planner", name: "Pia" }],
-  orders: [order("o-case", "planner-1", "case"), order("o-board", "planner-1", "board")],
+  orders: [order("o-case", "archivist-1"), order("o-board", "archivist-1")],
 });
-const T_SCRIBES = turn({
-  spawn: [{ type: "scribe", name: "Sol" }],
-  orders: [
-    order("o-mw", "scribe-1", "dialogue/moth-warden-character"),
-    order("o-fern", "scribe-1", "dialogue/old-fern-character"),
-  ],
-});
-const T_TINKER = turn({
-  spawn: [{ type: "tinker", name: "Tik" }],
-  orders: [order("o-bp", "tinker-1", "blueprint")],
-});
-const T_INSPECT = turn({
-  spawn: [{ type: "inspector", name: "Ida" }],
-  orders: [order("o-inspect", "inspector-1", "report")],
-});
-const T_FINISH = turn({
-  assessment: { ...ASSESS, satisfied: true },
-  finish: { title: "The Moth Warden", pitch: "Who dimmed the lantern on the old bridge?" },
-});
-
-const CONTENT = {
-  "o-lore": { outcome: LORE },
-  "o-case": { outcome: CASE },
-  "o-board": { outcome: BOARD },
-  "o-mw": { outcome: lines("dialogue/moth-warden-character") },
-  "o-fern": { outcome: lines("dialogue/old-fern-character") },
-  "o-bp": { outcome: BLUEPRINT },
-  "o-inspect": { outcome: REPORT },
-};
-
-/** A compact trace of the milestones of a build. */
-function trace(h: Harness): string[] {
-  return h.events.flatMap((e): string[] => {
-    switch (e.type) {
-      case "build.started":
-      case "build.completed":
-        return [e.type];
-      case "build.failed":
-        return [`build.failed:${e.reason}`];
-      case "bot.spawned":
-        return [`spawn:${e.botType}`];
-      case "order.completed":
-        return [`done:${e.orderId}`];
-      case "test.result":
-      case "playtest.result":
-        return [e.type];
-      default:
-        return [];
-    }
-  });
-}
 
 // ── Tests ───────────────────────────────────────────────────────────────────────────────────────
 
 describe("createBurrowEngine", () => {
-  it("runs a small build end to end: archivist → planner → scribes → tinker → inspector → finish", async () => {
-    const h = harness({
-      turns: [T_LORE, T_PLAN, T_SCRIBES, T_TINKER, T_INSPECT, T_FINISH],
-      script: CONTENT,
-    });
-    await run(h, 20_000);
-    const result = await h.engine.done;
-
-    expect(h.dropped).toEqual([]);
-    expect(result).toEqual({
-      status: "finished",
-      gameId: "b-1",
-      title: "The Moth Warden",
-      pitch: "Who dimmed the lantern on the old bridge?",
-    });
-    expect(h.director.remaining).toBe(0);
-    expect(trace(h)).toEqual([
-      "build.started",
-      "spawn:archivist",
-      "done:o-lore",
-      "spawn:planner",
-      "done:o-case",
-      "done:o-board",
-      "spawn:scribe",
-      "done:o-mw",
-      "done:o-fern",
-      "spawn:tinker",
-      "done:o-bp",
-      "test.result",
-      "playtest.result",
-      "spawn:inspector",
-      "done:o-inspect",
-      "build.completed",
-    ]);
-
-    // One order's life, in order.
-    const life = h.events
-      .filter((e) => "orderId" in e && e.orderId === "o-lore")
-      .map((e) => e.type);
-    expect(life).toEqual(["order.queued", "order.admitted", "order.started", "order.completed"]);
-
-    // The engine locked the case file; the Inspector's verdict became the gate at the version it read.
-    const wb = h.engine.workbench();
-    expect(wb?.slots.case?.locked).toBe(true);
-    expect(wb?.gates.inspector).toMatchObject({ passed: true, atVersion: wb?.version });
-    expect(wb?.status).toBe("finished");
-
-    // Events: stamped, contiguous seq from 0, the completion last.
-    expect(h.events.map((e) => e.seq)).toEqual(h.events.map((_, i) => i));
-    expect(h.events.every((e) => e.buildId === "b-1")).toBe(true);
-    expect(h.events.at(-1)).toMatchObject({
-      type: "build.completed",
-      gameId: "b-1",
-      title: "The Moth Warden",
-      pitch: "Who dimmed the lantern on the old bridge?",
-    });
-
-    // The journal folds to the engine's final state; order and build boundaries were fsynced.
-    expect(fold(h.records)).toEqual(wb);
-    const syncedTypes = new Set(
-      h.records.filter((r) => h.synced.includes(r.seq)).map((r) => ("a" in r ? r.a.t : "")),
-    );
-    expect(syncedTypes).toEqual(
-      new Set(["build.start", "director.turn", "order.admit", "order.complete", "build.finish"]),
-    );
-  });
-
   it("starts at most one order per stagger window", async () => {
     const h = harness({
-      turns: [T_LORE, T_PLAN, T_SCRIBES, T_TINKER, T_INSPECT, T_FINISH],
-      script: CONTENT,
+      turns: [T_LORE, T_PLAN, turn({ say: "Waiting." })],
+      script: {
+        "o-lore": { outcome: LORE },
+        "o-case": { outcome: LORE },
+        "o-board": { outcome: LORE },
+      },
     });
-    await run(h, 20_000);
-    await h.engine.done;
+    await run(h, 5_000);
     const starts = ofType(h, "order.started").map((e) => Date.parse(e.at));
-    expect(starts).toHaveLength(7);
+    expect(starts).toHaveLength(3);
     for (let i = 1; i < starts.length; i++) {
       expect((starts[i] as number) - (starts[i - 1] as number)).toBeGreaterThanOrEqual(300);
     }
-    // The two scribes were ready together: the second waited exactly one stagger window.
-    const scribes = ofType(h, "order.started")
-      .filter((e) => e.orderId === "o-mw" || e.orderId === "o-fern")
-      .map((e) => Date.parse(e.at));
-    expect((scribes[1] as number) - (scribes[0] as number)).toBe(300);
-  });
-
-  it("refuses a finish without the Inspector and schedules an engine-origin Inspector order", async () => {
-    const h = harness({
-      turns: [T_LORE, T_PLAN, T_SCRIBES, T_TINKER, T_FINISH, T_FINISH],
-      script: CONTENT,
-      byType: { inspector: REPORT },
-    });
-    await run(h, 20_000);
-    const result = await h.engine.done;
-
-    expect(h.dropped).toEqual([]);
-    const turns = h.engine.workbench()?.turns ?? [];
-    expect(turns[4]?.rejections.some((r) => r.path === "finish")).toBe(true);
-    const inspect = Object.values(h.engine.workbench()?.orders ?? {}).filter(
-      (o) => o.botType === "inspector",
-    );
-    expect(inspect).toHaveLength(1);
-    expect(inspect[0]).toMatchObject({ origin: "engine", state: "completed", slot: "report" });
-    // The refused finish woke the Director again; the second finish passed.
-    expect(h.director.remaining).toBe(0);
-    expect(result.status).toBe("finished");
-    expect(trace(h).slice(-3)).toEqual([
-      "spawn:inspector",
-      `done:${inspect[0]?.id}`,
-      "build.completed",
-    ]);
+    // The two later orders were ready together: the second waited exactly one stagger window.
+    expect((starts[2] as number) - (starts[1] as number)).toBe(300);
+    h.engine.cancel();
+    await h.engine.done;
   });
 
   it("a customer message during in-flight orders cancels nothing and wakes the Director once", async () => {
@@ -436,43 +235,6 @@ describe("createBurrowEngine", () => {
     expect((await h.engine.done).status).toBe("canceled");
   });
 
-  it("queues chat sent while a question card is open until the card is answered", async () => {
-    const ask = turn({
-      ask: {
-        questions: [
-          { id: "tone", text: "Which tone?", options: ["cozy", "spooky"], default: "cozy" },
-        ],
-      },
-      spawn: [{ type: "archivist", name: "Ash" }],
-      orders: [order("o-lore", "archivist-1", "lore")],
-    });
-    const h = harness({
-      turns: [ask, turn({ say: "Spooky it is." })],
-      script: { "o-lore": { outcome: LORE, delayMs: 1_000 } },
-    });
-    await run(h, 200);
-    expect(ofType(h, "build.awaiting-answers")).toHaveLength(1);
-    h.engine.message("hello there");
-    await run(h, 10_000);
-
-    // The order finished and the crew drained, but no turn runs while the card is open.
-    expect(h.engine.workbench()?.orders["o-lore"]?.state).toBe("completed");
-    expect(h.director.summaries).toHaveLength(1);
-    expect(h.engine.workbench()?.request.answers).toEqual([]);
-    expect(h.engine.workbench()?.pendingCustomer).toEqual(["hello there"]);
-
-    h.engine.answer([{ questionId: "tone", answer: "spooky" }]);
-    await run(h, 200);
-    expect(h.director.summaries).toHaveLength(2);
-    const seen = JSON.stringify(h.director.summaries[1]);
-    expect(seen).toContain("hello there");
-    expect(seen).toContain("spooky");
-    expect(h.engine.workbench()?.questionCards).toEqual({ used: 1, open: false });
-
-    h.engine.cancel();
-    await h.engine.done;
-  });
-
   it("retries a failed order per the retry table, then hands it to the Director", async () => {
     const busy = { throws: new ProviderError("overloaded", "busy") };
     const h = harness({
@@ -494,7 +256,7 @@ describe("createBurrowEngine", () => {
 
     await run(h, 2_500, 100);
     expect(h.director.summaries).toHaveLength(2);
-    expect(h.engine.workbench()?.failuresBySlot).toEqual({ lore: 1 });
+    expect(h.engine.workbench()?.orders["o-lore"]?.state).toBe("failed");
     h.engine.cancel();
     await h.engine.done;
   });
@@ -528,7 +290,6 @@ describe("createBurrowEngine", () => {
     expect(starts.map((e) => Date.parse(e.at))).toEqual([0, 60_000]);
     expect(h.engine.workbench()?.orders["o-lore"]?.state).toBe("completed");
     // A quota pause is not a failure.
-    expect(h.engine.workbench()?.failuresBySlot).toEqual({});
     expect(ofType(h, "order.failed")).toEqual([]);
     h.engine.cancel();
     await h.engine.done;
@@ -540,11 +301,11 @@ describe("createBurrowEngine", () => {
         turn({
           spawn: [
             { type: "archivist", name: "Ash" },
-            { type: "planner", name: "Pia" },
+            { type: "archivist", name: "Pia" },
           ],
           orders: [
-            order("o-lore", "archivist-1", "lore"),
-            order("o-case", "planner-1", "case", { dependsOn: ["o-lore"] }),
+            order("o-lore", "archivist-1"),
+            order("o-case", "archivist-2", { dependsOn: ["o-lore"] }),
           ],
         }),
       ],
@@ -583,9 +344,11 @@ describe("executor hooks (WO11.B4-1)", () => {
 
   const PLAN_SLOW = {
     "o-lore": { outcome: LORE },
-    "o-case": { outcome: CASE, delayMs: 5_000 },
-    "o-board": { outcome: BOARD, delayMs: 5_000 },
+    "o-case": { outcome: LORE, delayMs: 5_000 },
+    "o-board": { outcome: LORE, delayMs: 5_000 },
   };
+  /** Tools, no MCP: a 600 MB run (the studio default also starts the MCP server). */
+  const PLAIN = () => ({ usesTools: true, usesMcp: false });
 
   it("a Director lookup runs no bot, costs nothing and reaches the next summary's delta", async () => {
     const lookup: DatasetLookup = {
@@ -618,11 +381,12 @@ describe("executor hooks (WO11.B4-1)", () => {
     await h.engine.done;
   });
 
-  it("a 0.85 utilisation event halves the throttle: the second planner waits on the quota", async () => {
+  it("a 0.85 utilisation event halves the throttle: the second order waits on the quota", async () => {
     const control = harness({
       turns: [T_LORE, T_PLAN],
       script: PLAN_SLOW,
       config: { crew: "small" },
+      profile: PLAIN,
     });
     await run(control, 3_000);
     expect(gap(control)).toBe(300);
@@ -633,6 +397,7 @@ describe("executor hooks (WO11.B4-1)", () => {
       turns: [T_LORE, T_PLAN],
       script: PLAN_SLOW,
       config: { crew: "small" },
+      profile: PLAIN,
       onRun: (req) => {
         if (req.order.id === "o-lore") {
           req.onRateLimit?.({ utilization: 0.85, status: "allowed_warning" });
@@ -655,6 +420,7 @@ describe("executor hooks (WO11.B4-1)", () => {
       turns: [T_LORE, T_PLAN],
       script: PLAN_SLOW,
       config: { crew: "small" },
+      profile: PLAIN,
       onRun: (req) => {
         if (req.order.id === "o-lore") {
           req.onRateLimit?.({ utilization: 1, status: "rejected", resetsAtMs: 60_000 });
@@ -684,32 +450,37 @@ describe("executor hooks (WO11.B4-1)", () => {
       .filter((e) => e.kind === "watchdog")
       .map((e) => Date.parse(e.at));
 
-  it("a tool-using profile gets the 300 s watchdog", async () => {
-    const h = hungLore(() => ({ usesTools: true, usesMcp: false }));
-    await run(h, 299_000, 1_000);
-    expect(retriedAt(h)).toEqual([]);
-    await run(h, 2_000, 1_000);
-    expect(retriedAt(h)).toEqual([300_000]);
-    h.engine.cancel();
-    await h.engine.done;
-  });
-
-  it("a no-tool profile gets the 90 s watchdog (and so does an archivist without a profile)", async () => {
-    for (const profile of [() => ({ usesTools: false, usesMcp: false }), undefined]) {
+  it("a tool-using profile gets the 300 s watchdog (and so does any role without a profile)", async () => {
+    for (const profile of [PLAIN, undefined]) {
       const h = hungLore(profile);
-      await run(h, 89_000, 1_000);
+      await run(h, 299_000, 1_000);
       expect(retriedAt(h)).toEqual([]);
       await run(h, 2_000, 1_000);
-      expect(retriedAt(h)).toEqual([90_000]);
+      expect(retriedAt(h)).toEqual([300_000]);
       h.engine.cancel();
       await h.engine.done;
     }
   });
 
+  it("a no-tool profile gets the 90 s watchdog", async () => {
+    const h = hungLore(() => ({ usesTools: false, usesMcp: false }));
+    await run(h, 89_000, 1_000);
+    expect(retriedAt(h)).toEqual([]);
+    await run(h, 2_000, 1_000);
+    expect(retriedAt(h)).toEqual([90_000]);
+    h.engine.cancel();
+    await h.engine.done;
+  });
+
   it("usesMcp orders count toward the MCP memory term", async () => {
     // 1536 MB reserve + 1300 MB: two runs at 600 MB each, but only one at 750 MB.
     const freeMemMb = 2_836;
-    const plain = harness({ turns: [T_LORE, T_PLAN], script: PLAN_SLOW, freeMemMb });
+    const plain = harness({
+      turns: [T_LORE, T_PLAN],
+      script: PLAN_SLOW,
+      freeMemMb,
+      profile: PLAIN,
+    });
     await run(plain, 3_000);
     expect(plain.engine.workbench()?.orders["o-board"]?.state).toBe("running");
     plain.engine.cancel();
@@ -719,7 +490,7 @@ describe("executor hooks (WO11.B4-1)", () => {
       turns: [T_LORE, T_PLAN],
       script: PLAN_SLOW,
       freeMemMb,
-      profile: (type) => ({ usesTools: true, usesMcp: type === "planner" }),
+      profile: () => ({ usesTools: true, usesMcp: true }),
     });
     await run(h, 3_000);
     const wb = h.engine.workbench();
@@ -730,21 +501,7 @@ describe("executor hooks (WO11.B4-1)", () => {
   });
 
   it("an Archivist completion emits dataset.opened for its card slugs", async () => {
-    const cards = done({
-      slot: "lore",
-      ops: [
-        {
-          op: "append",
-          field: "cards",
-          items: [
-            { id: "old-bridge-landmark" },
-            { id: "brass-lantern-object" },
-            { id: "old-bridge-landmark" },
-            { id: "Not A Slug" },
-          ],
-        },
-      ],
-    });
+    const cards = lore("old-bridge-landmark", "brass-lantern-object", "old-bridge-landmark");
     const h = harness({ turns: [T_LORE], script: { "o-lore": { outcome: cards } } });
     await run(h, 1_000);
     expect(ofType(h, "dataset.opened").map((e) => [e.botId, e.slug])).toEqual([

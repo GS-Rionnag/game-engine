@@ -3,24 +3,18 @@
  * run, so the summary is a pure function of the workbench in a fixed order that caches:
  *
  *   static  rules + world map. Byte-identical for the same inputs: the cached prefix.
- *   ledger  request, answers, case digest, order table, open issues, budgets left.
+ *   ledger  request, answers, game digest, order table, open issues, budgets left.
  *   delta   what happened since the last turn the Director saw (`sinceSeq`).
  *
  * No timestamps, no random ids and no wall-clock values go in, so the same workbench always renders the
  * same text. Pure: no `node:*`, no timers.
  *
- * Studio (`config.studio`, WO12.B8): the Case section becomes a Game section of one line each for the brief, the
- * design, the build, the proof and canon; gate freshness is judged by input key (§2.4) against the optional
- * `keys` rather than by workbench version; the bounce table reads `failuresByWork`; and orders show their
- * module, else their writes, where a slot stood. Mystery builds render exactly as before.
+ * The Game section (WO12.B8) has one line each for the brief, the design, the build, the proof and canon; gate
+ * freshness is judged by input key (§2.4) against the optional `keys`; the bounce table reads `failuresByWork`; and
+ * orders show their module, else their writes.
  */
-import {
-  LEDGER_CAP_TOKENS,
-  MAX_BOUNCES_PER_SLOT,
-  MAX_DIRECTOR_TURNS,
-  MAX_ORDERS,
-  MAX_QUESTION_CARDS,
-} from "./constants";
+import { budgetLimits } from "./budgets";
+import { LEDGER_CAP_TOKENS, MAX_BOUNCES_PER_WORK } from "./constants";
 import type { DirectorSummary, LogMessage, OrderRecord, Workbench } from "./types";
 
 export interface DirectorSummaryOpts {
@@ -33,8 +27,8 @@ export interface DirectorSummaryOpts {
   /** Token cap of the whole summary. Protected items may push `tokens` over it; `tokens` stays honest. */
   capTokens?: number;
   /**
-   * Studio: the input keys the project has now (§2.4). A record computed for another key is marked stale; with no
-   * key given nothing is called stale. Ignored for mystery builds.
+   * The input keys the project has now (§2.4). A record computed for another key is marked stale; with no key
+   * given nothing is called stale.
    */
   keys?: StudioKeys;
 }
@@ -101,19 +95,18 @@ function sortedOrders(wb: Workbench): OrderRecord[] {
   );
 }
 
-/** What an order works on: its module, else its writes (a few), else its slot. */
+/** What an order works on: its module, else its writes (a few). */
 function workLabel(o: OrderRecord): string {
   if (o.module !== undefined) return `module ${o.module}`;
   if (o.writes?.length) {
     const shown = o.writes.slice(0, 3).join(" ");
     return o.writes.length > 3 ? `writes ${shown} +${o.writes.length - 3}` : `writes ${shown}`;
   }
-  return o.slot ?? "-";
+  return "-";
 }
 
 function orderFlags(o: OrderRecord): string {
   const flags: string[] = [];
-  if (o.stale) flags.push("stale");
   if (o.noop !== undefined) flags.push("noop");
   if (o.waitReason && (o.state === "queued" || o.state === "input-required"))
     flags.push(`waiting:${o.waitReason}`);
@@ -142,23 +135,7 @@ function orderTable(wb: Workbench, mode: "full" | "counts"): string[] {
   return lines;
 }
 
-function caseDigest(wb: Workbench, short: boolean): string {
-  const value = wb.slots.case?.value;
-  if (!value) return "(no case file yet)";
-  const m = (
-    typeof value.mystery === "object" && value.mystery !== null ? value.mystery : value
-  ) as Record<string, unknown>;
-  const clues = Array.isArray(m.clues) ? m.clues : Array.isArray(value.clues) ? value.clues : [];
-  const parts = [
-    `culprit: ${str(m.culprit) ?? str(m.culpritId) ?? "?"}`,
-    `motive: ${oneLine(str(m.motive) ?? "?", short ? 60 : 140)}`,
-    `clues: ${clues.length}`,
-  ];
-  if (wb.slots.case?.locked) parts.push("locked");
-  return parts.join(" | ");
-}
-
-// ── Studio: the game section ────────────────────────────────────────────────────────────────────
+// ── The game section ────────────────────────────────────────────────────────────────────
 
 /** A record computed for another key than the current one. No key on either side: unknown, so not stale. */
 const moved = (recorded: string | undefined, current: string | undefined): boolean =>
@@ -245,20 +222,15 @@ function gameDigest(wb: Workbench, short: boolean, keys: StudioKeys | undefined)
     .join("\n");
 }
 
-/** Inspector, canon, tester and verified critic findings for the *current* version; messages verbatim. */
+/** Inspector, canon and verified critic findings at the current inputs; messages verbatim. */
 function openIssues(wb: Workbench, keys: StudioKeys | undefined): string[] {
   const lines: string[] = [];
-  const v = wb.version;
-  const studio = wb.config.studio === true;
-  // Mystery: a record is stale when the workbench version moved. Studio: when its input key moved (§2.4).
-  const canonStale = studio ? moved(wb.canon?.key, keys?.canon) : wb.canon?.atVersion !== v;
+  // A record is stale when its input key moved (§2.4).
   if (!wb.canon) {
     lines.push("- canon: not run yet");
-  } else if (canonStale) {
+  } else if (moved(wb.canon.key, keys?.canon)) {
     lines.push(
-      studio
-        ? "- canon report is for other inputs than the project has now: stale, wait for a fresh run"
-        : `- canon report is for v${wb.canon.atVersion}, workbench is at v${v}: stale, wait for a fresh run`,
+      "- canon report is for other inputs than the project has now: stale, wait for a fresh run",
     );
   } else {
     const { errors, warnings } = wb.canon.report;
@@ -266,26 +238,16 @@ function openIssues(wb: Workbench, keys: StudioKeys | undefined): string[] {
       lines.push(`- [canon error] ${i.code} @ ${i.path} (${i.issueId}): ${i.message}`);
     for (const i of warnings)
       lines.push(`- [canon warning] ${i.code} @ ${i.path} (${i.issueId}): ${i.message}`);
-    if (errors.length + warnings.length === 0)
-      lines.push(studio ? "- canon: clean" : `- canon: clean at v${v}`);
+    if (errors.length + warnings.length === 0) lines.push("- canon: clean");
   }
   const inspector = wb.gates.inspector;
-  const inspectorStale = studio
-    ? moved(inspector?.key, keys?.inspector)
-    : inspector?.atVersion !== v;
+  const inspectorStale = moved(inspector?.key, keys?.inspector);
   if (inspector && !inspectorStale && !inspector.passed) {
     const msgs = detailLines(inspector.detail);
     if (msgs.length === 0) lines.push("- [inspector] failed without a stated reason");
     for (const m of msgs) lines.push(`- [inspector] ${m}`);
   } else if (inspector && inspectorStale) {
-    lines.push(
-      studio
-        ? "- inspector ruling is for other inputs than the project has now: stale"
-        : `- inspector ruling is for v${inspector.atVersion}, workbench is at v${v}: stale`,
-    );
-  }
-  if (wb.tester && wb.tester.atVersion === v && !wb.tester.result.ok) {
-    for (const r of wb.tester.result.reasons) lines.push(`- [tester] ${r}`);
+    lines.push("- inspector ruling is for other inputs than the project has now: stale");
   }
   const waived = new Set(wb.waivers.map((w) => w.findingId));
   for (const f of wb.findings) {
@@ -304,27 +266,24 @@ function workKeyLabel(key: string): string {
 
 function budgets(wb: Workbench): string[] {
   const cfg = wb.config;
+  const limits = budgetLimits(wb);
   const lines = [
-    `- turns: ${wb.turns.length}/${MAX_DIRECTOR_TURNS} used`,
-    `- orders: ${Object.keys(wb.orders).length}/${MAX_ORDERS} used`,
-    `- cost: $${wb.costUsd.toFixed(2)} spent (soft $${cfg.softCapUsd.toFixed(2)}, hard $${cfg.hardCapUsd.toFixed(2)})${
+    `- turns: ${wb.turns.length}/${limits.maxDirectorTurns} used`,
+    `- orders: ${Object.keys(wb.orders).length}/${limits.maxOrders} used`,
+    `- cost: $${wb.costUsd.toFixed(2)} spent (soft $${cfg.softCapUsd.toFixed(2)}, hard $${limits.hardCapUsd.toFixed(2)})${
       wb.costUsd >= cfg.softCapUsd ? " SOFT CAP REACHED" : ""
     }`,
-    `- cards: ${wb.questionCards.used}/${MAX_QUESTION_CARDS} used${wb.questionCards.open ? ", one open" : ""}`,
   ];
-  // Studio counts failures per work item (a module, else the sorted writes); mystery per slot.
-  const studio = cfg.studio === true;
-  const failures = studio ? (wb.failuresByWork ?? {}) : wb.failuresBySlot;
-  const unit = studio ? "work item" : "slot";
-  const slots = Object.keys(failures).sort();
-  if (slots.length > 0) {
-    lines.push(`- bounces/failures per ${unit} (limit ${MAX_BOUNCES_PER_SLOT}):`);
-    for (const s of slots) {
-      const label = studio ? workKeyLabel(s) : s;
-      lines.push(`  - ${label}: ${failures[s]}/${MAX_BOUNCES_PER_SLOT}`);
+  // Failures per work item (a module, else the sorted writes).
+  const failures = wb.failuresByWork ?? {};
+  const keys = Object.keys(failures).sort();
+  if (keys.length > 0) {
+    lines.push(`- bounces/failures per work item (limit ${MAX_BOUNCES_PER_WORK}):`);
+    for (const k of keys) {
+      lines.push(`  - ${workKeyLabel(k)}: ${failures[k]}/${MAX_BOUNCES_PER_WORK}`);
     }
   } else {
-    lines.push(`- bounces/failures per ${unit} (limit ${MAX_BOUNCES_PER_SLOT}): none`);
+    lines.push(`- bounces/failures per work item (limit ${MAX_BOUNCES_PER_WORK}): none`);
   }
   if (wb.crew.paused) lines.push(`- crew paused: ${wb.crew.paused.reason}`);
   if (wb.status !== "running") lines.push(`- build status: ${wb.status}`);
@@ -333,7 +292,7 @@ function budgets(wb: Workbench): string[] {
 
 interface LedgerShape {
   table: "full" | "counts";
-  /** Shorten the request, answers and case motive (last resort). */
+  /** Shorten the request, answers and game digest (last resort). */
   short: boolean;
 }
 
@@ -348,9 +307,8 @@ function renderLedger(wb: Workbench, shape: LedgerShape, keys: StudioKeys | unde
     prompt,
     "## Answers",
     ...(answers.length > 0 ? answers : ["(none)"]),
-    ...(wb.config.studio === true
-      ? ["## Game", gameDigest(wb, shape.short, keys)]
-      : ["## Case", caseDigest(wb, shape.short)]),
+    "## Game",
+    gameDigest(wb, shape.short, keys),
     "## Orders",
     ...orderTable(wb, shape.table),
     "## Open issues",
@@ -495,7 +453,7 @@ function renderStatic(opts: DirectorSummaryOpts): string {
 /**
  * Build the Director's summary. Over the cap it shrinks in this order: (1) drop the oldest delta items
  * that are not protected, (2) collapse the order table to counts per state (failed orders stay listed),
- * (3) shorten the request, answers and case motive. Customer messages, failures, bounces, rejections,
+ * (3) shorten the request, answers and game digest. Customer messages, failures, bounces, rejections,
  * lookup answers and open issues are never dropped, so `tokens` can exceed the cap; it is always honest.
  */
 export function buildDirectorSummary(wb: Workbench, opts: DirectorSummaryOpts): DirectorSummary {

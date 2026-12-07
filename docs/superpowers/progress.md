@@ -365,3 +365,11 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 - Merged since the last table update: B1a 02779c8, B5 44f947f, B9 ee50283, B1b 2a6ee80, W4 260f0fc, C2 1f7897c,
   B8 38b64f9, B2 (see git log; three review rounds — host-only answers/import, edits persist). W0 MCP spike findings
   31ab611. U6a usage widget: reviewed (accept) — awaiting the owner's visual sign-off before merge.
+- 2026-12-06 evening — owner: fewer, larger delegates (bundles, one review each), high effort OK, never xhigh.
+  Merged since: A1–A1c, B0–B10, C1–C4 (studio is the default; full synthetic studio build test), W0–W9 + W11
+  (MCP core, sessions, fs tools, project storage), T1–T12 + T15 + T16 (game-kit runtime + hardened bridge, build,
+  lint, strings, canon over strings), H2 (depcruise now enforces every package rule), U4b/U4c (usage wiring), Dots look
+  (owner-approved, 3300c4b). Running: D1 (engine mystery deletions) ∥ D2 (desktop legacy). Next: D3 contracts, A4 +
+  W10, T13/T14/T17–T24 + WT, U6b, Phase U Dots wiring, then R. U6a usage widget: reviewed, awaiting owner sign-off.
+  Known flaky: `kill9.test.ts` under heavy load (passes alone) — harden in a small order.
+- Phase N complete (D1 0bffb5b, D2 f65ecb8, D3+A4 e744eb3); usage meter complete (U6a 855999b, U6b b123a6e; owner signed off).

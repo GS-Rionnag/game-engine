@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildDirectorSummary,
   type DirectorSummaryOpts,
-  MAX_BOUNCES_PER_SLOT,
+  MAX_BOUNCES_PER_WORK,
   type Workbench,
 } from "../../src/burrow";
 import type { CanonV2Issue } from "../../src/checks/canon-v2";
@@ -50,8 +50,7 @@ const game = (text: string) => text.split("## Game\n")[1]?.split("\n## ")[0] ?? 
 const sum = (wb: Workbench, keys?: DirectorSummaryOpts["keys"]) =>
   buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD, ...(keys ? { keys } : {}) });
 
-const studioWb = (over: Partial<Workbench> = {}) =>
-  makeWb({ config: makeConfig({ studio: true }), ...over });
+const studioWb = (over: Partial<Workbench> = {}) => makeWb({ config: makeConfig(), ...over });
 
 describe("buildDirectorSummary: studio", () => {
   it("swaps the case section for a game section, in the same place", () => {
@@ -159,29 +158,26 @@ describe("buildDirectorSummary: studio", () => {
     expect(game(sum(wb, { build: build.key, proof: proof.key }).ledger)).not.toMatch(/STALE/);
   });
 
-  it("budgets show failuresByWork, not failuresBySlot", () => {
-    const wb = studioWb({
-      failuresByWork: { "game-core": 2, "src/a.ts,src/b.ts": 1 },
-      failuresBySlot: { case: 1 },
-    });
+  it("budgets show failuresByWork", () => {
+    const wb = studioWb({ failuresByWork: { "game-core": 2, "src/a.ts,src/b.ts": 1 } });
     const { ledger } = sum(wb);
-    expect(ledger).toContain(`bounces/failures per work item (limit ${MAX_BOUNCES_PER_SLOT}):`);
-    expect(ledger).toContain(`game-core: 2/${MAX_BOUNCES_PER_SLOT}`);
-    expect(ledger).toContain(`src/a.ts,src/b.ts: 1/${MAX_BOUNCES_PER_SLOT}`);
+    expect(ledger).toContain(`bounces/failures per work item (limit ${MAX_BOUNCES_PER_WORK}):`);
+    expect(ledger).toContain(`game-core: 2/${MAX_BOUNCES_PER_WORK}`);
+    expect(ledger).toContain(`src/a.ts,src/b.ts: 1/${MAX_BOUNCES_PER_WORK}`);
     expect(ledger).not.toContain("case: 1/");
-    expect(sum(studioWb()).ledger).toContain(`per work item (limit ${MAX_BOUNCES_PER_SLOT}): none`);
+    expect(sum(studioWb()).ledger).toContain(`per work item (limit ${MAX_BOUNCES_PER_WORK}): none`);
   });
 
   it("clips a long work key to its first three paths", () => {
     const long = Array.from({ length: 50 }, (_, i) => `src/f${i}.ts`).join(",");
     const { ledger } = sum(studioWb({ failuresByWork: { [long]: 1, "a.ts,b.ts,c.ts": 2 } }));
-    expect(ledger).toContain(`src/f0.ts,src/f1.ts,src/f2.ts +47 more: 1/${MAX_BOUNCES_PER_SLOT}`);
+    expect(ledger).toContain(`src/f0.ts,src/f1.ts,src/f2.ts +47 more: 1/${MAX_BOUNCES_PER_WORK}`);
     expect(ledger).not.toContain("src/f3.ts");
-    expect(ledger).toContain(`a.ts,b.ts,c.ts: 2/${MAX_BOUNCES_PER_SLOT}`);
+    expect(ledger).toContain(`a.ts,b.ts,c.ts: 2/${MAX_BOUNCES_PER_WORK}`);
   });
 
   it("orders show their module, else their writes, in place of a slot", () => {
-    const base = { slot: null, state: "running" as const, botType: "coder" as const };
+    const base = { state: "running" as const, botType: "coder" as const };
     const wb = studioWb({
       orders: {
         "o-1": makeOrder({
@@ -212,7 +208,6 @@ describe("buildDirectorSummary: studio", () => {
     const failed = makeOrder({
       id: "o-9",
       botType: "coder",
-      slot: null,
       state: "failed",
       createdSeq: 5,
       module: "game-core",
@@ -224,21 +219,11 @@ describe("buildDirectorSummary: studio", () => {
     expect(tight.delta).toContain("ORDER o-9 failed (coder-1, module game-core)");
   });
 
-  it("stays deterministic, and a mystery build ignores the new options", () => {
+  it("stays deterministic", () => {
     const wb = studioWb({
       brief: { records: [record(1, "approved")], approved: 1, nextVersion: 2 },
       design,
     });
     expect(sum(wb)).toEqual(sum(wb));
-    const mystery = makeWb({ failuresBySlot: { case: 1 } });
-    const plain = buildDirectorSummary(mystery, { sinceSeq: 5, worldSummary: WORLD });
-    const withKeys = buildDirectorSummary(mystery, {
-      sinceSeq: 5,
-      worldSummary: WORLD,
-      keys: { canon: KEY2, build: KEY2 },
-    });
-    expect(withKeys).toEqual(plain);
-    expect(plain.ledger).toContain("## Case");
-    expect(plain.ledger).toContain("per slot (limit");
   });
 });

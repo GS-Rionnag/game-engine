@@ -2,65 +2,42 @@ import type { BotType, OrderState } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   buildPhases,
-  PHASES,
   type PhaseOrder,
-  phaseOf,
-  railKindOf,
   STUDIO_PHASES,
   studioPhaseOf,
 } from "../src/renderer/burrow/controls/phase-model";
 
-const order = (botType: BotType, slot: string | undefined, state: OrderState): PhaseOrder => ({
+const order = (
+  botType: BotType,
+  plan: PhaseOrder["plan"] | undefined,
+  state: OrderState,
+): PhaseOrder => ({
   botType,
   state,
-  ...(slot ? { slot } : {}),
+  ...(plan ? { plan } : {}),
 });
 
-describe("phaseOf", () => {
-  it("maps slots to phases", () => {
-    expect(phaseOf({ botType: "archivist", slot: "lore" })).toBe("lore");
-    expect(phaseOf({ botType: "planner", slot: "case" })).toBe("case");
-
-    expect(phaseOf({ botType: "artist", slot: "art/queen" })).toBe("art");
-    expect(phaseOf({ botType: "tinker", slot: "board" })).toBe("assemble");
-    expect(phaseOf({ botType: "tinker", slot: "blueprint" })).toBe("assemble");
-    expect(phaseOf({ botType: "tuner", slot: "tuning" })).toBe("assemble");
-  });
-
-  it("splits the report slot by who writes it", () => {
-    expect(phaseOf({ botType: "inspector", slot: "report" })).toBe("check");
-    expect(phaseOf({ botType: "critic", slot: "report" })).toBe("playtest");
-  });
-
-  it("falls back to the bot type when the slot is missing or unknown", () => {
-    expect(phaseOf({ botType: "archivist" })).toBe("lore");
-    expect(phaseOf({ botType: "planner" })).toBe("case");
-    expect(phaseOf({ botType: "scribe" })).toBe("words");
-    expect(phaseOf({ botType: "artist" })).toBe("art");
-    expect(phaseOf({ botType: "tinker" })).toBe("assemble");
-    expect(phaseOf({ botType: "tuner" })).toBe("assemble");
-    expect(phaseOf({ botType: "inspector" })).toBe("check");
-    expect(phaseOf({ botType: "critic" })).toBe("playtest");
-    expect(phaseOf({ botType: "scribe", slot: "mystery" })).toBe("words");
-  });
-
-  it("leaves the Director's own orders out of the plan", () => {
-    expect(phaseOf({ botType: "director" })).toBeNull();
-  });
-});
-
-describe("buildPhases", () => {
-  it("always returns all seven phases in order, empty and idle with no orders", () => {
+describe("the phase rail", () => {
+  it("is the seven studio phases, in order, and never changes shape", () => {
+    expect([...STUDIO_PHASES]).toEqual([
+      "questions",
+      "brief",
+      "design",
+      "build",
+      "art-sound",
+      "check",
+      "playtest",
+    ]);
     const rail = buildPhases([]);
-    expect(rail.phases.map((p) => p.id)).toEqual([...PHASES]);
+    expect(rail.phases.map((p) => p.id)).toEqual([...STUDIO_PHASES]);
     expect(rail.phases.map((p) => p.label)).toEqual([
-      "Lore",
-      "Case",
-      "Words",
-      "Art",
-      "Assemble",
+      "Questions",
+      "Brief",
+      "Design",
+      "Build",
+      "Art & Sound",
       "Check",
-      "Playtest",
+      "Play-test",
     ]);
     expect(rail.current).toBeNull();
     for (const p of rail.phases) {
@@ -73,141 +50,14 @@ describe("buildPhases", () => {
         status: "idle",
       });
       expect(p.counts).toBe("nothing planned yet");
+      // Every phase explains itself in plain words.
+      expect(p.gloss.length).toBeGreaterThan(8);
     }
   });
 
-  it("folds order states into queued, running, done and failed", () => {
-    const rail = buildPhases([
-      order("scribe", "dialogue/a", "queued"),
-      order("scribe", "dialogue/b", "admitted"),
-      order("scribe", "dialogue/c", "interrupted"),
-      order("scribe", "dialogue/d", "running"),
-      order("scribe", "dialogue/e", "input-required"),
-      order("scribe", "dialogue/f", "completed"),
-      order("scribe", "dialogue/g", "failed"),
-      order("scribe", "dialogue/h", "rejected"),
-      order("scribe", "dialogue/i", "canceled"),
-    ]);
-    const words = rail.phases.find((p) => p.id === "words");
-    expect(words).toMatchObject({
-      queued: 3,
-      running: 2,
-      done: 1,
-      failed: 2,
-      total: 8,
-      status: "active",
-    });
-    expect(words?.counts).toBe("1 done · 2 running · 3 queued · 2 failed");
-  });
-
-  it("does not count canceled orders anywhere", () => {
-    const rail = buildPhases([order("artist", "art/a", "canceled")]);
-    expect(rail.phases.every((p) => p.total === 0)).toBe(true);
-  });
-
-  it("names the current phase: the earliest with running work, else the earliest with queued work", () => {
-    const parallel = buildPhases([
-      order("archivist", "lore", "completed"),
-      order("planner", "case", "completed"),
-      order("scribe", "dialogue/a", "running"),
-      order("artist", "art/a", "running"),
-      order("tinker", "board", "queued"),
-    ]);
-    expect(parallel.current).toBe("words");
-
-    const waiting = buildPhases([
-      order("archivist", "lore", "completed"),
-      order("planner", "case", "queued"),
-      order("scribe", "dialogue/a", "queued"),
-    ]);
-    expect(waiting.current).toBe("case");
-
-    // A running order later in the plan beats an earlier queued one: the crew is there now.
-    const ahead = buildPhases([
-      order("planner", "case", "queued"),
-      order("scribe", "dialogue/a", "running"),
-    ]);
-    expect(ahead.current).toBe("words");
-  });
-
-  it("has no current phase once everything has settled", () => {
-    const rail = buildPhases([
-      order("archivist", "lore", "completed"),
-      order("critic", "report", "failed"),
-    ]);
-    expect(rail.current).toBeNull();
-  });
-
-  it("derives each phase's status", () => {
-    const rail = buildPhases([
-      order("archivist", "lore", "completed"),
-      order("archivist", "lore", "completed"),
-      order("planner", "case", "running"),
-      order("scribe", "dialogue/a", "queued"),
-      order("artist", "art/a", "completed"),
-      order("artist", "art/b", "failed"),
-      order("inspector", "report", "completed"),
-    ]);
-    const status = Object.fromEntries(rail.phases.map((p) => [p.id, p.status]));
-    expect(status).toEqual({
-      lore: "done",
-      case: "active",
-      words: "waiting",
-      art: "failed",
-      assemble: "idle",
-      check: "done",
-      playtest: "idle",
-    });
-  });
-
-  it("keeps failures visible in a phase that is still running", () => {
-    const rail = buildPhases([
-      order("artist", "art/a", "failed"),
-      order("artist", "art/b", "running"),
-    ]);
-    const art = rail.phases.find((p) => p.id === "art");
-    expect(art).toMatchObject({ status: "active", failed: 1, running: 1 });
-  });
-
-  it("ignores the Director's orders", () => {
-    const rail = buildPhases([order("director", undefined, "running")]);
-    expect(rail.phases.every((p) => p.total === 0)).toBe(true);
-    expect(rail.current).toBeNull();
-  });
-});
-
-describe("the studio phase rail", () => {
-  const studio = { studio: true };
-
-  it("is the seven studio phases, in order, and never changes shape", () => {
-    expect([...STUDIO_PHASES]).toEqual([
-      "questions",
-      "brief",
-      "design",
-      "build",
-      "art-sound",
-      "check",
-      "playtest",
-    ]);
-    const rail = buildPhases([], studio);
-    expect(rail.phases.map((p) => p.label)).toEqual([
-      "Questions",
-      "Brief",
-      "Design",
-      "Build",
-      "Art & Sound",
-      "Check",
-      "Play-test",
-    ]);
-    expect(rail.current).toBeNull();
-    expect(rail.phases.every((p) => p.status === "idle" && p.total === 0)).toBe(true);
-    // Every phase explains itself in plain words.
-    for (const p of rail.phases) expect(p.gloss.length).toBeGreaterThan(8);
-  });
-
-  it("maps studio roles to phases", () => {
-    const of = (botType: BotType, slot?: string) =>
-      studioPhaseOf({ botType, ...(slot ? { slot } : {}) });
+  it("maps roles to phases", () => {
+    const of = (botType: BotType, plan?: PhaseOrder["plan"]) =>
+      studioPhaseOf({ botType, ...(plan ? { plan } : {}) });
     expect(of("archivist")).toBe("design");
     expect(of("designer")).toBe("design");
     expect(of("coder")).toBe("build");
@@ -223,22 +73,123 @@ describe("the studio phase rail", () => {
     expect(of("director", "brief")).toBe("brief");
   });
 
-  it("ignores work slots: only the role and the Director's two plan lines count", () => {
-    expect(studioPhaseOf({ botType: "scribe", slot: "dialogue/a" })).toBe("build");
-    expect(studioPhaseOf({ botType: "critic", slot: "report" })).toBe("playtest");
+  it("counts a role it doesn't know (an older journal) nowhere", () => {
+    for (const botType of ["planner", "tinker", "tuner"] as string[] as BotType[])
+      expect(studioPhaseOf({ botType })).toBeNull();
+    const rail = buildPhases([order("planner" as BotType, undefined, "running")]);
+    expect(rail.phases.every((p) => p.total === 0)).toBe(true);
+    expect(rail.current).toBeNull();
+  });
+
+  it("folds order states into queued, running, done and failed", () => {
+    const rail = buildPhases([
+      order("coder", undefined, "queued"),
+      order("coder", undefined, "admitted"),
+      order("coder", undefined, "interrupted"),
+      order("coder", undefined, "running"),
+      order("coder", undefined, "input-required"),
+      order("coder", undefined, "completed"),
+      order("coder", undefined, "failed"),
+      order("coder", undefined, "rejected"),
+      order("coder", undefined, "canceled"),
+    ]);
+    const build = rail.phases.find((p) => p.id === "build");
+    expect(build).toMatchObject({
+      queued: 3,
+      running: 2,
+      done: 1,
+      failed: 2,
+      total: 8,
+      status: "active",
+    });
+    expect(build?.counts).toBe("1 done · 2 running · 3 queued · 2 failed");
+  });
+
+  it("does not count canceled orders anywhere", () => {
+    const rail = buildPhases([order("coder", undefined, "canceled")]);
+    expect(rail.phases.every((p) => p.total === 0)).toBe(true);
+  });
+
+  it("names the current phase: the earliest with running work, else the earliest with queued work", () => {
+    const parallel = buildPhases([
+      order("designer", undefined, "completed"),
+      order("coder", undefined, "running"),
+      order("artist", undefined, "running"),
+      order("tester", undefined, "queued"),
+    ]);
+    expect(parallel.current).toBe("build");
+
+    const waiting = buildPhases([
+      order("designer", undefined, "completed"),
+      order("coder", undefined, "queued"),
+      order("artist", undefined, "queued"),
+    ]);
+    expect(waiting.current).toBe("build");
+
+    // A running order later in the plan beats an earlier queued one: the crew is there now.
+    const ahead = buildPhases([
+      order("designer", undefined, "queued"),
+      order("artist", undefined, "running"),
+    ]);
+    expect(ahead.current).toBe("art-sound");
+  });
+
+  it("has no current phase once everything has settled", () => {
+    const rail = buildPhases([
+      order("designer", undefined, "completed"),
+      order("critic", undefined, "failed"),
+    ]);
+    expect(rail.current).toBeNull();
+  });
+
+  it("derives each phase's status", () => {
+    const rail = buildPhases([
+      order("designer", undefined, "completed"),
+      order("archivist", undefined, "completed"),
+      order("coder", undefined, "running"),
+      order("sound", undefined, "queued"),
+      order("artist", undefined, "completed"),
+      order("artist", undefined, "failed"),
+      order("tester", undefined, "completed"),
+    ]);
+    const status = Object.fromEntries(rail.phases.map((p) => [p.id, p.status]));
+    expect(status).toEqual({
+      questions: "idle",
+      brief: "idle",
+      design: "done",
+      build: "active",
+      "art-sound": "waiting",
+      check: "done",
+      playtest: "idle",
+    });
+  });
+
+  it("keeps failures visible in a phase that is still running", () => {
+    const rail = buildPhases([
+      order("coder", undefined, "failed"),
+      order("coder", undefined, "running"),
+    ]);
+    expect(rail.phases.find((p) => p.id === "build")).toMatchObject({
+      status: "active",
+      failed: 1,
+      running: 1,
+    });
+  });
+
+  it("ignores the Director's own orders, except its two plan lines", () => {
+    const rail = buildPhases([order("director", undefined, "running")]);
+    expect(rail.phases.every((p) => p.total === 0)).toBe(true);
+    expect(rail.current).toBeNull();
   });
 
   it("tells its story: questions open, brief waiting, build running", () => {
-    const rail = buildPhases(
-      [
-        order("director", "questions", "completed"),
-        order("director", "questions", "running"),
-        order("director", "brief", "running"),
-        order("coder", undefined, "running"),
-        order("sound", undefined, "queued"),
-      ],
-      studio,
-    );
+    const rail = buildPhases([
+      order("director", "questions", "completed"),
+      order("director", "questions", "running"),
+      order("director", "brief", "running"),
+      order("coder", undefined, "running"),
+      order("sound", undefined, "queued"),
+    ]);
     const by = Object.fromEntries(rail.phases.map((p) => [p.id, p]));
     expect(by.questions?.counts).toBe("1 answered · waiting for your answers");
     expect(by.brief?.counts).toBe("waiting for your OK");
@@ -248,43 +199,7 @@ describe("the studio phase rail", () => {
   });
 
   it("says an approved brief is approved", () => {
-    const rail = buildPhases([order("director", "brief", "completed")], studio);
+    const rail = buildPhases([order("director", "brief", "completed")]);
     expect(rail.phases.find((p) => p.id === "brief")?.counts).toBe("approved");
-  });
-
-  it("does not count canceled orders", () => {
-    const rail = buildPhases([order("coder", undefined, "canceled")], studio);
-    expect(rail.phases.every((p) => p.total === 0)).toBe(true);
-  });
-
-  it("the signal: an explicit flag wins; otherwise a studio-only role or a plan line shows it", () => {
-    expect(railKindOf([], { studio: true })).toBe("studio");
-    expect(railKindOf([order("coder", undefined, "queued")], { studio: false })).toBe("mystery");
-    expect(railKindOf([order("coder", undefined, "queued")])).toBe("studio");
-    expect(railKindOf([order("designer", undefined, "queued")])).toBe("studio");
-    expect(railKindOf([order("director", "questions", "running")])).toBe("studio");
-    // Roles both kinds share do not give it away.
-    expect(railKindOf([order("scribe", "dialogue/a", "running")])).toBe("mystery");
-    expect(
-      railKindOf([order("artist", "art/a", "running"), order("critic", "report", "queued")]),
-    ).toBe("mystery");
-    expect(railKindOf([])).toBe("mystery");
-  });
-
-  it("mystery builds keep their rail exactly", () => {
-    const orders = [
-      order("archivist", "lore", "completed"),
-      order("scribe", "dialogue/a", "running"),
-      order("critic", "report", "queued"),
-    ];
-    expect(buildPhases(orders)).toEqual(buildPhases(orders, { studio: false }));
-    expect(buildPhases(orders).phases.map((p) => p.id)).toEqual([...PHASES]);
-    expect(buildPhases(orders).phases[6]?.label).toBe("Playtest");
-  });
-
-  it("auto-detects a studio build from its orders", () => {
-    const rail = buildPhases([order("coder", undefined, "running")]);
-    expect(rail.phases.map((p) => p.id)).toEqual([...STUDIO_PHASES]);
-    expect(rail.current).toBe("build");
   });
 });

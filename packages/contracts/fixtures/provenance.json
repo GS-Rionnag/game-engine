@@ -1,0 +1,67 @@
+{
+  "files": [
+    {
+      "path": "sounds/coin-pickup.ogg",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "bytes": 18432,
+      "mime": "audio/ogg",
+      "durationMs": 420,
+      "title": "Coin pickup",
+      "author": "Kenney",
+      "authorUrl": "https://kenney.nl",
+      "sourceUrl": "https://kenney.nl/assets/digital-audio",
+      "downloadUrl": "https://mirror.example.org/packs/kenney-digital-audio-1.0.zip",
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "licenceEvidence": {
+        "kind": "pack-licence-file",
+        "url": "https://kenney.nl/assets/digital-audio",
+        "value": "License.txt: Creative Commons Zero, CC0",
+        "checkedAt": "2026-12-06T09:00:00.000Z"
+      },
+      "origin": {
+        "kind": "catalogue",
+        "catalogue": "ce-sounds",
+        "packId": "kenney-digital-audio",
+        "packSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "entryPath": "Audio/coin1.ogg"
+      },
+      "retrievedAt": "2026-12-06T10:00:00.000Z",
+      "approval": { "by": "user", "at": "2026-12-06T09:58:00.000Z", "scope": "catalogue" },
+      "engineVersion": "0.12.0"
+    },
+    {
+      "path": "sounds/music/rain-loop.mp3",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "bytes": 912000,
+      "mime": "audio/mpeg",
+      "durationMs": 64000,
+      "title": "Rain loop",
+      "author": "A. Composer",
+      "sourceUrl": "https://commons.wikimedia.org/wiki/File:Rain_loop.mp3",
+      "downloadUrl": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Rain_loop.mp3",
+      "licence": "CC-BY-4.0",
+      "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "licenceEvidence": {
+        "kind": "api-field",
+        "url": "https://api.openverse.org/v1/audio/0b6f1c2e-5a1d-4c3e-9f00-1234567890ab/",
+        "value": "license: by, license_version: 4.0",
+        "checkedAt": "2026-12-06T10:01:00.000Z"
+      },
+      "origin": {
+        "kind": "openverse",
+        "itemId": "0b6f1c2e-5a1d-4c3e-9f00-1234567890ab",
+        "upstream": "wikimedia_audio"
+      },
+      "retrievedAt": "2026-12-06T10:01:30.000Z",
+      "approval": {
+        "by": "user",
+        "at": "2026-12-06T09:58:00.000Z",
+        "scope": "catalogue+online",
+        "attribution": true
+      },
+      "engineVersion": "0.12.0"
+    }
+  ],
+  "notices": ["Some sounds were found using Openverse, which does not endorse or certify them."]
+}

@@ -37,7 +37,7 @@ function msg(seq: number, over: Partial<LogMessage> = {}): LogMessage {
   };
 }
 
-/** A small, realistic workbench: a request, an answer, a case, three orders, a canon error. */
+/** A small, realistic workbench: a request, an answer, three orders, a canon error. */
 function smallWb(): Workbench {
   return makeWb({
     version: 3,
@@ -45,18 +45,6 @@ function smallWb(): Workbench {
     request: {
       prompt: "A mystery in a moth-lit fen",
       answers: [{ questionId: "tone", answer: "cozy" }],
-    },
-    slots: {
-      case: {
-        value: {
-          culprit: "moth-warden",
-          motive: "to keep the lantern lit",
-          clues: [{ id: "c1" }, { id: "c2" }],
-        },
-        version: 2,
-        fieldVersions: {},
-        by: "o-1",
-      },
     },
     bots: { "archivist-1": makeBot() },
     orders: {
@@ -68,16 +56,17 @@ function smallWb(): Workbench {
       }),
       "o-2": makeOrder({
         id: "o-2",
-        slot: "case",
+        module: "game-core",
         state: "running",
         createdSeq: 4,
-        botType: "planner",
-        botId: "planner-1",
-        stale: true,
+        botType: "coder",
+        botId: "coder-1",
       }),
       "o-3": makeOrder({
         id: "o-3",
-        slot: "board",
+        writes: ["design.md"],
+        botType: "designer",
+        botId: "designer-1",
         state: "queued",
         createdSeq: 6,
         noop: "nothing to do",
@@ -85,13 +74,13 @@ function smallWb(): Workbench {
     },
     canon: {
       atVersion: 3,
+      key: "k-canon",
       report: {
         errors: [issue(1, "error", "Unknown slug 'moth-king' in cast.")],
         warnings: [issue(2, "warning", "Name drift: 'Warden Moth'.")],
       },
     },
-    questionCards: { used: 1, open: false },
-    failuresBySlot: { case: 1 },
+    failuresByWork: { "game-core": 1 },
     costUsd: 1.234,
     messages: [
       msg(8),
@@ -136,7 +125,7 @@ describe("buildDirectorSummary: layout", () => {
       "# LEDGER",
       "## Request",
       "## Answers",
-      "## Case",
+      "## Game",
       "## Orders",
       "## Open issues",
       "## Budgets",
@@ -155,33 +144,33 @@ describe("buildDirectorSummary: layout", () => {
     expect(s.static.indexOf(RULES)).toBeLessThan(s.static.indexOf(WORLD));
   });
 
-  it("renders request, answers, case digest, order table, issues and budgets", () => {
+  it("renders request, answers, game digest, order table, issues and budgets", () => {
     const s = buildDirectorSummary(smallWb(), { sinceSeq: 0, worldSummary: WORLD });
     expect(s.ledger).toContain("A mystery in a moth-lit fen");
     expect(s.ledger).toContain("tone: cozy");
-    expect(s.ledger).toMatch(/culprit: moth-warden/);
-    expect(s.ledger).toMatch(/clues: 2/);
-    expect(s.ledger).toMatch(/o-1 \| archivist-1 \| lore \| completed \| Draft lore/);
-    expect(s.ledger).toMatch(/o-2 .*running.*stale/);
-    expect(s.ledger).toMatch(/o-3 .*queued.*noop/);
+    expect(s.ledger).toContain("brief: none yet");
+    expect(s.ledger).toMatch(/o-1 \| archivist-1 \| - \| completed \| Draft lore/);
+    expect(s.ledger).toMatch(/o-2 \| coder-1 \| module game-core \| running \| /);
+    expect(s.ledger).toMatch(/o-3 \| designer-1 \| writes design\.md \| queued.*noop/);
     expect(s.ledger).toContain("Unknown slug 'moth-king' in cast.");
     expect(s.ledger).toContain("Name drift: 'Warden Moth'.");
     expect(s.ledger).toContain(`turns: 1/${MAX_DIRECTOR_TURNS}`);
     expect(s.ledger).toContain(`orders: 3/${MAX_ORDERS}`);
-    expect(s.ledger).toMatch(/cards: 1\/2/);
-    expect(s.ledger).toMatch(/case: 1\/2/);
+    expect(s.ledger).toMatch(/game-core: 1\/2/);
     expect(s.ledger).toContain("$1.23");
   });
 
-  it("flags a canon report that is not for the current version", () => {
-    const wb = smallWb();
-    wb.version = 5;
-    const s = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD });
+  it("flags a canon report that is not for the current inputs", () => {
+    const s = buildDirectorSummary(smallWb(), {
+      sinceSeq: 0,
+      worldSummary: WORLD,
+      keys: { canon: "k-other" },
+    });
     expect(s.ledger).not.toContain("Unknown slug 'moth-king'");
-    expect(s.ledger).toMatch(/canon report is for v3/);
+    expect(s.ledger).toMatch(/canon report is for other inputs/);
   });
 
-  it("forwards inspector gate and tester reasons verbatim at the current version", () => {
+  it("forwards inspector gate reasons verbatim at the current inputs", () => {
     const wb = smallWb();
     wb.gates.inspector = {
       gate: "inspector",
@@ -192,14 +181,9 @@ describe("buildDirectorSummary: layout", () => {
         { message: "Clue c2 contradicts the motive." },
       ],
     };
-    wb.tester = {
-      atVersion: 3,
-      result: { ok: false, reasons: ["Ending unreachable from node n4."] },
-    };
     const s = buildDirectorSummary(wb, { sinceSeq: 0, worldSummary: WORLD });
     expect(s.ledger).toContain("The butler is mentioned but never introduced.");
     expect(s.ledger).toContain("Clue c2 contradicts the motive.");
-    expect(s.ledger).toContain("Ending unreachable from node n4.");
   });
 
   it("works on an empty workbench", () => {
@@ -229,12 +213,11 @@ describe("buildDirectorSummary: delta", () => {
     const wb = smallWb();
     wb.orders["o-4"] = makeOrder({
       id: "o-4",
-      slot: "board",
       state: "failed",
       reason: "schema twice",
       createdSeq: 14,
     });
-    wb.orders["o-5"] = makeOrder({ id: "o-5", slot: "lore", state: "completed", createdSeq: 15 });
+    wb.orders["o-5"] = makeOrder({ id: "o-5", state: "completed", createdSeq: 15 });
     wb.messages.push(
       msg(16, {
         kind: "bounce",
@@ -305,7 +288,6 @@ function bigWb(): { wb: Workbench; customer: string[]; issues: string[] } {
     const id = `o-${i}`;
     const o: OrderRecord = makeOrder({
       id,
-      slot: i % 3 === 0 ? "board" : "lore",
       state: i % 5 === 0 ? "running" : "completed",
       createdSeq: i,
       spec: {

@@ -17,8 +17,7 @@
    writes, each bot's open file, the question rounds, the brief, design, game.json, build/proof/fuzz/strings results
    and assets. Every list in it is capped (STUDIO_CAPS). Legacy events never touch it: the same object stays.
 
-   Two UI actions complete what the events cannot say, because the renderer owns those moments:
-     ui.answered      the customer answered the open question card (the engine journals the answer but emits nothing).
+   One UI action completes what the events cannot say, because the renderer owns that moment:
      ui.bot-left      a retiring bot finished its animation and leaves the crowd. */
 import type {
   AssetKind,
@@ -41,11 +40,8 @@ import type {
   OrderId,
   OrderState,
   Persona,
-  PlaytestResult,
   ProofResult,
-  Question,
   Severity,
-  Slot,
   StudioAnswer,
   StudioQuestion,
 } from "@ce/contracts";
@@ -82,7 +78,6 @@ export interface OrderRec {
   botId: BotId;
   /** The bot's type when the order was queued (kept after the bot leaves). */
   botType: BotType | null;
-  slot?: Slot;
   state: OrderState;
   waitReason?: string;
   /** The Director's task note (the `task` message). */
@@ -92,8 +87,6 @@ export interface OrderRec {
   noop?: string;
   /** Failed or rejected: why. */
   reason?: string;
-  /** Finished, but something it read changed since. */
-  stale: boolean;
   stalled: boolean;
   retry?: { kind: string; delayMs: number };
   result?: string;
@@ -131,13 +124,6 @@ export interface FindingRec extends FindingRecord {
   votes: Readonly<Record<Persona, Severity>>;
   /** Dropped by the engine, or fixed (it fell off the critique summary). */
   resolved: boolean;
-}
-
-interface PatchRec {
-  stage: string;
-  path: string;
-  value: unknown;
-  op?: "add" | "update" | "remove";
 }
 
 export interface DatasetOpened {
@@ -331,7 +317,7 @@ export interface BurrowState {
   buildId: string | null;
   /** The last seq applied (-1 before any). */
   lastSeq: number;
-  phase: "idle" | "building" | "awaiting-answers" | "completed" | "failed";
+  phase: "idle" | "building" | "completed" | "failed";
   failReason: string | null;
   /** The Director: one per build. Present from the start; a `bot.spawned` of type director renames it. */
   director: BotRec;
@@ -343,7 +329,6 @@ export interface BurrowState {
   orderIds: readonly OrderId[];
   chat: readonly ChatEntry[];
   notes: readonly Note[];
-  question: { questions: readonly Question[]; seq: number } | null;
   opened: DatasetOpened | undefined;
   paused: { reason: PauseReason; resumesAt?: number } | null;
   cost: { forecastUsd: number; capUsd?: number; orders: number; warning: boolean } | null;
@@ -364,16 +349,14 @@ export interface BurrowState {
     warnings: number;
     issues: LoreCheck["issues"];
   } | null;
-  playtest: { version: number; result: PlaytestResult } | null;
   findings: Readonly<Record<FindingId, FindingRec>>;
   findingIds: readonly FindingId[];
   critique: Critique | null;
-  patches: readonly PatchRec[];
   /** The studio's project view (files, brief, checks…); the same object while no studio event has arrived. */
   studio: StudioState;
 }
 
-export type BurrowAction = { type: "ui.answered" } | { type: "ui.bot-left"; botId: BotId };
+export type BurrowAction = { type: "ui.bot-left"; botId: BotId };
 
 export type BurrowInput = EngineEvent | BurrowAction;
 
@@ -402,7 +385,6 @@ export const initialBurrowState: BurrowState = {
   orderIds: [],
   chat: [],
   notes: [],
-  question: null,
   opened: undefined,
   paused: null,
   cost: null,
@@ -411,11 +393,9 @@ export const initialBurrowState: BurrowState = {
   metrics: null,
   workbenchVersion: 0,
   lore: null,
-  playtest: null,
   findings: {},
   findingIds: [],
   critique: null,
-  patches: [],
   studio: initialStudio,
 };
 
@@ -426,7 +406,6 @@ const MAX_FIELD_CHARS = 40_000;
 const FIELD_KEEP_CHARS = 30_000;
 const MAX_CHAT = 500;
 const MAX_NOTES = 200;
-const MAX_PATCHES = 400;
 const MAX_LORE_PER_BOT = 48;
 
 const TERMINAL: readonly OrderState[] = [
@@ -471,7 +450,6 @@ const blankOrder = (s: BurrowState, id: OrderId, botId: BotId): OrderRec => ({
   botType: typeOfBot(s, botId),
   state: "queued",
   attempt: 0,
-  stale: false,
   stalled: false,
   output: [],
   reruns: 0,
@@ -670,6 +648,18 @@ function endedOrderBot(s: BurrowState, e: EngineEvent): BotId | undefined {
   }
 }
 
+/** A question round waits for the customer's answers: messages typed meanwhile are held until it is answered. */
+const roundIsOpen = (s: BurrowState): boolean => {
+  const round = s.studio.rounds.at(-1);
+  return round !== undefined && round.answers === undefined;
+};
+
+/** The round was answered: the messages held for it are sent. */
+function releaseChat(s: BurrowState): BurrowState {
+  if (!s.chat.some((m) => m.queued)) return s;
+  return { ...s, chat: s.chat.map((m) => (m.queued ? { ...m, queued: false } : m)) };
+}
+
 function askRound(
   st: StudioState,
   e: Extract<EngineEvent, { type: "questions.asked" }>,
@@ -805,18 +795,6 @@ export function burrowReducer(state: BurrowState, input: BurrowInput): BurrowSta
 
 function reduceAction(s: BurrowState, a: BurrowAction): BurrowState {
   switch (a.type) {
-    case "ui.answered": {
-      if (!s.question) return s;
-      const chat = s.chat.some((m) => m.queued)
-        ? s.chat.map((m) => (m.queued ? { ...m, queued: false } : m))
-        : s.chat;
-      return {
-        ...s,
-        question: null,
-        chat,
-        phase: s.phase === "awaiting-answers" ? "building" : s.phase,
-      };
-    }
     case "ui.bot-left": {
       if (!s.bots[a.botId]) return s;
       const { [a.botId]: _gone, ...bots } = s.bots;
@@ -839,12 +817,10 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
   switch (e.type) {
     case "build.started":
       return { ...s, phase: "building" };
-    case "build.awaiting-answers":
-      return { ...s, question: { questions: e.questions, seq: e.seq }, phase: "awaiting-answers" };
     case "build.completed":
-      return { ...s, phase: "completed", question: null };
+      return { ...s, phase: "completed" };
     case "build.failed":
-      return { ...s, phase: "failed", failReason: e.reason, question: null };
+      return { ...s, phase: "failed", failReason: e.reason };
 
     case "bot.spawned": {
       const rec: BotRec = {
@@ -885,7 +861,7 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
         id: `c-${e.seq}`,
         from: "customer",
         text: e.text,
-        ...(s.question ? { queued: true } : {}),
+        ...(roundIsOpen(s) ? { queued: true } : {}),
         ...(e.botId ? { botId: e.botId } : {}),
       };
       return { ...s, chat: appendCapped(s.chat, entry, MAX_CHAT) };
@@ -903,7 +879,6 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
           botType: o.botType ?? typeOfBot(s, e.botId),
           state: "queued",
           stalled: false,
-          ...(e.slot ? { slot: e.slot } : {}),
           ...(e.waitReason ? { waitReason: e.waitReason } : {}),
           ...(e.module ? { module: e.module } : {}),
           ...(e.writes ? { writes: e.writes } : {}),
@@ -923,7 +898,6 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
           state: "running",
           attempt: e.attempt,
           stalled: false,
-          stale: false,
           output: [],
         };
       });
@@ -966,8 +940,6 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
           output: settle(o.output),
         };
       });
-    case "order.stale":
-      return withOrder(s, e.orderId, (o) => ({ ...o, stale: true }));
     case "order.stalled":
       return withOrder(s, e.orderId, (o) => ({ ...o, stalled: true }));
     case "order.retrying":
@@ -991,15 +963,6 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
           : { ...b, lore: [...b.lore, e.slug] },
       );
     }
-    case "blueprint.patched":
-      return {
-        ...s,
-        patches: appendCapped(
-          s.patches,
-          { stage: e.stage, path: e.path, value: e.value, ...(e.op ? { op: e.op } : {}) },
-          MAX_PATCHES,
-        ),
-      };
     case "lore.check":
       return {
         ...s,
@@ -1011,8 +974,6 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
           issues: e.issues,
         },
       };
-    case "playtest.result":
-      return { ...s, playtest: { version: e.version, result: e.result } };
 
     case "critic.finding": {
       const old = s.findings[e.finding.id];
@@ -1108,7 +1069,7 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
     case "questions.asked":
       return withStudio(s, askRound(s.studio, e));
     case "questions.answered":
-      return withStudio(s, answerRound(s.studio, e));
+      return releaseChat(withStudio(s, answerRound(s.studio, e)));
     case "brief.proposed":
       return withStudio(s, proposeBrief(s.studio, e));
     case "brief.approved":
@@ -1132,7 +1093,7 @@ function reduceEvent(s: BurrowState, e: EngineEvent): BurrowState {
       return withStudio(s, addAsset(s.studio, e));
 
     default:
-      return s; // the old stage pipeline, and anything newer than this file
+      return s; // anything newer than this file
   }
 }
 

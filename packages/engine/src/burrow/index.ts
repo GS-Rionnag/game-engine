@@ -19,7 +19,6 @@ export * from "./resources";
 export * from "./resume";
 export * from "./retry";
 export * from "./scheduler";
-export * from "./slots";
 export * from "./state";
 export type * from "./types";
 export * from "./validate";

@@ -78,7 +78,7 @@ async function waitGone(pid: number, ms: number): Promise<boolean> {
 const texts = (events: ProviderEvent[]) =>
   events.flatMap((e) => (e.type === "text-delta" ? [e.text] : []));
 
-const base = { stage: "director" as const, systemPrompt: "Be brief." };
+const base = { stage: "bot" as const, systemPrompt: "Be brief." };
 
 const RESULT_LINE = {
   type: "result",

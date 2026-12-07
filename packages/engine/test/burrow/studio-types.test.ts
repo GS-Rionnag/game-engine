@@ -77,7 +77,7 @@ const reads: ReadEntry[] = [
 ];
 
 /** Every action B0 adds (and the studio `answers` variant). */
-const STUDIO_ACTIONS: BurrowAction[] = [
+const _STUDIO_ACTIONS: BurrowAction[] = [
   { t: "answers", round: round.n, answers: roundAnswers },
   { t: "order.rerun", orderId: "o-1", stalePaths: ["design.md"] },
   { t: "questions.ask", round: askedRound },
@@ -115,47 +115,18 @@ const STUDIO_ACTIONS: BurrowAction[] = [
   { t: "budget.raise", maxOrders: 300, maxDirectorTurns: 200 },
 ];
 
-/** A mid-build workbench: a legacy answer, an open legacy card, one running order holding its lease. */
+/** A mid-build workbench: a legacy answer and one running order. */
 const base = (): Workbench =>
   makeWb({
     seq: 7,
     request: { prompt: "p", answers: [{ questionId: "q1", answer: "yes" }] },
-    questionCards: { used: 1, open: true },
-    orders: { "o-1": makeOrder({ id: "o-1", state: "running", readVersions: { lore: 0 } }) },
-    leases: { writers: { lore: "o-1" } },
+    orders: { "o-1": makeOrder({ id: "o-1", state: "running" }) },
   });
 
 describe("studio actions (WO12.B0)", () => {
-  it.each(STUDIO_ACTIONS.map((a, i) => [`${i}: ${a.t}`, a] as const))(
-    "the reducer ignores %s until B1b/B2 wire it",
-    (_name, a) => {
-      const wb = base();
-      const r = reduce(wb, a);
-      expect(r.events).toEqual([]);
-      expect(r.wb).toEqual({ ...base(), seq: 8 });
-    },
-  );
-
   it("still applies the legacy answers variant", () => {
     const r = reduce(base(), { t: "answers", answers: [{ questionId: "q1", answer: "no" }] });
     expect(r.wb.request.answers).toEqual([{ questionId: "q1", answer: "no" }]);
-    expect(r.wb.questionCards.open).toBe(false);
-  });
-
-  it("order.complete ignores writes, reads and report until B1b commits them", () => {
-    const plain: BurrowAction = {
-      t: "order.complete",
-      orderId: "o-1",
-      noop: "nothing to add",
-      costUsd: 0.1,
-    };
-    const studio: BurrowAction = {
-      ...plain,
-      writes,
-      reads,
-      report: { summary: "Wrote the main loop.", asks: ["Should the timer pause?"] },
-    };
-    expect(reduce(base(), studio)).toEqual(reduce(base(), plain));
   });
 
   it("crew.pause takes the budget reason", () => {
@@ -194,7 +165,7 @@ describe("studio records and config (WO12.B0)", () => {
       "importedFrom",
     ] as const satisfies readonly (keyof Workbench)[];
     for (const k of studio) expect(Object.hasOwn(wb, k)).toBe(false);
-    expect(wb.leases).toEqual({ writers: {} });
+    expect(wb.leases).toEqual({ held: [] });
     expect(Object.hasOwn(wb.config, "studio")).toBe(false);
   });
 
@@ -205,15 +176,14 @@ describe("studio records and config (WO12.B0)", () => {
         "o-2": makeOrder({
           id: "o-2",
           botType: "coder",
-          slot: null,
           writes: ["src/game/**"],
           module: "main-loop",
-          readSet: reads,
+          reads: reads,
           report: { summary: "Wrote the main loop." },
           reruns: 1,
         }),
       },
-      leases: { writers: {}, ...leases },
+      leases,
       files: {
         "src/game/main.ts": {
           path: "src/game/main.ts",
@@ -256,13 +226,11 @@ describe("studio records and config (WO12.B0)", () => {
     expect(next.files).toBe(wb.files);
   });
 
-  it("config.studio and pins.cliVersions are optional and kept by build.start", () => {
+  it("pins.cliVersions are kept by build.start", () => {
     const config: BurrowConfig = {
       ...makeConfig(),
-      studio: true,
       pins: {
         promptHashes: {},
-        cliVersion: "2.1.0",
         cliVersions: { claude: "2.1.0", codex: "0.9.0" },
       },
     };

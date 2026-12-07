@@ -13,7 +13,7 @@ import { makeConfig, makeOrder, makeWb } from "./helpers";
 interface OrdOpts {
   state?: OrderState;
   type?: MakerBotType;
-  slot?: OrderRecord["slot"];
+  writes?: OrderRecord["writes"];
   deps?: string[];
   costUsd?: number;
   queuedAt?: number;
@@ -23,14 +23,14 @@ interface OrdOpts {
   attachedTo?: string;
 }
 
-/** An order with its own write slot unless told otherwise. */
+/** A tester order (it writes nothing) unless told otherwise. */
 function ord(id: string, o: OrdOpts = {}): OrderRecord {
-  const botType = o.type ?? "scribe";
+  const botType = o.type ?? "tester";
   const base = makeOrder({ id, botType, botId: `${botType}-1` });
   return {
     ...base,
     spec: { ...base.spec, ...(o.deps ? { dependsOn: o.deps } : {}) },
-    slot: o.slot === undefined ? (`dialogue/${id}` as const) : o.slot,
+    ...(o.writes ? { writes: o.writes } : {}),
     state: o.state ?? "queued",
     costUsd: o.costUsd ?? 0,
     queuedAt: o.queuedAt ?? 0,
@@ -46,7 +46,7 @@ function wbOf(orders: OrderRecord[], over: Partial<Workbench> = {}): Workbench {
 }
 
 describe("forecast", () => {
-  const medians = { scribe: 0.4, artist: 0.8 };
+  const medians = { tester: 0.4, artist: 0.8 };
 
   it("is spent + the median of every non-terminal order", () => {
     const wb = wbOf(
@@ -65,7 +65,7 @@ describe("forecast", () => {
   });
 
   it("gives a type without a median the mean of the known ones", () => {
-    const wb = wbOf([ord("a", { type: "tinker" })], { costUsd: 0 });
+    const wb = wbOf([ord("a", { type: "coder" })], { costUsd: 0 });
     expect(forecast(wb, medians).usd).toBeCloseTo(0.6, 10);
     expect(forecast(wb, {}).usd).toBe(0);
   });
@@ -183,15 +183,17 @@ describe("notices", () => {
   it("doesn't count blocked orders as independent", () => {
     const dependent = wbOf([ord("a", { state: "running" }), ord("b", { deps: ["a"] })]);
     expect(notices(dependent)).toEqual([]);
-    const sameSlot = wbOf([
-      ord("a", { state: "running", slot: "lore" }),
-      ord("b", { slot: "lore" }),
-      ord("c", { slot: "lore" }),
+    const design = { type: "designer" as const, writes: ["design.md"] };
+    const samePath = wbOf([
+      ord("a", { ...design, state: "running" }),
+      ord("b", design),
+      ord("c", design),
     ]);
-    // b and c compete for the slot a is already writing: nothing independent.
-    expect(notices({ ...sameSlot, leases: { writers: { lore: "a" } } })).toEqual([]);
-    // Two queued orders sharing one free slot count once.
-    expect(notices(wbOf([ord("b", { slot: "lore" }), ord("c", { slot: "lore" })]))).toEqual([]);
+    // b and c compete for the path a is already writing: nothing independent.
+    const held = [{ glob: "design.md", order: "a" }];
+    expect(notices({ ...samePath, leases: { held } })).toEqual([]);
+    // Two queued orders sharing one free path count once.
+    expect(notices(wbOf([ord("b", design), ord("c", design)]))).toEqual([]);
     // A dependency on a completed order doesn't block.
     const done = wbOf([ord("a", { state: "completed" }), ord("b", { deps: ["a"] }), ord("c")]);
     expect(notices(done)).toHaveLength(1);

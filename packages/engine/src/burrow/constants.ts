@@ -2,8 +2,6 @@
  * Burrow engine constants. Resource numbers follow the B0 calibration (docs/superpowers/research/2026-12-06-b0-*.md);
  * budgets follow the design spec §4.5. Pure: no `node:*`, no timers.
  */
-import type { Slot } from "@ce/contracts";
-import type { SlotKind } from "./types";
 
 export { CREW_CAPS, PER_TYPE_RUNNING_CAPS } from "@ce/contracts";
 
@@ -48,9 +46,8 @@ export const CONTINUE_COST_STEP_SHARE = 0.5;
 export const CONTINUE_ORDERS_STEP = 50;
 /** A "continue" lifts the Director turn limit by this many turns. */
 export const CONTINUE_TURNS_STEP = 30;
-/** Bounces (and failures) per slot before the one escalation, then fail. */
-export const MAX_BOUNCES_PER_SLOT = 2;
-export const MAX_QUESTION_CARDS = 2;
+/** Bounces (and failures) per work item (a module, else the sorted writes) before the one escalation, then fail. */
+export const MAX_BOUNCES_PER_WORK = 2;
 /** Director turns in a row with no accepted write before a stall notice. */
 export const STALL_NOTICE_TURNS = 2;
 /** Director turns in a row with no accepted write before the forced final turn. */
@@ -66,16 +63,3 @@ export const DEFAULT_HARD_CAP_USD = 10;
  * fix rounds.
  */
 export const DEFAULT_SOFT_CAP_USD = DEFAULT_HARD_CAP_USD * SOFT_CAP_RATIO;
-/**
- * Default wall-clock cap. No longer enforced (Phase N §2.5: time never stops a build); the field
- * stays required in `BurrowConfig` until D1e drops it.
- */
-export const DEFAULT_WALL_CLOCK_MS = 45 * 60_000;
-
-// ── Slots ───────────────────────────────────────────────────────────────────────────────────────
-
-/** The kind of a slot: `"dialogue/moth-warden"` → `"dialogue"`, `"case"` → `"case"`. */
-export function slotKind(slot: Slot): SlotKind {
-  const slash = slot.indexOf("/");
-  return (slash === -1 ? slot : slot.slice(0, slash)) as SlotKind;
-}

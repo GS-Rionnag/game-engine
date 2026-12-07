@@ -1,9 +1,9 @@
 /**
  * Record mappers (WO12.B5, Phase N §2.2, §2.6): turn one studio role's run (its staged writes, its read set and its
- * validated report) into the Burrow actions that record it. Pure: no I/O, inputs are never mutated, and nothing
- * calls it yet (B7/B10 wire it into the executor and the engine loop).
+ * validated report) into the Burrow actions that record it. Pure: no I/O, inputs are never mutated. The engine loop
+ * calls it inside the run's try (WO12.B10), so `invalid` retries; it adds the memo key itself (noop or not).
  *
- * Error boundary (as in `to-patch.ts`): a mistake by the CALLER (a role that has no studio report) throws
+ * Error boundary: a mistake by the CALLER (a role that has no studio report) throws
  * `ToRecordsCallerError`; `{ kind: "invalid" }` is for problems in the MODEL's output (it fails its report schema,
  * names an asset it did not write, wrote more files than one order may), which a retry with the reason can fix. A
  * hostile report never throws: it is `invalid`.
@@ -20,9 +20,10 @@
  * - Archivist: nothing more. Its `cards` stay in `order.report`; the engine renders them into `lore/` through
  *   `files.engine { reason: "lore" }`, which needs blobs this pure function cannot write.
  * - Artist and Sound: nothing more, but every reported asset must be a file the run wrote (staged, not deleted)
- *   unless its source is `uploads` (the customer's own file). Whether the source was approved is B4's check.
+ *   unless its source is `uploads` and it lies under `assets/uploads/**` / `sounds/uploads/**` (the customer's own
+ *   file). Whether the source was approved is B4's check.
  */
-import { type BotType, foldKey, type OrderId, type ProjectPath } from "@ce/contracts";
+import { type BotType, foldKey, globCovers, type OrderId, type ProjectPath } from "@ce/contracts";
 import type { z } from "zod";
 import type { BotReport, BurrowAction, FileWrite, ReadEntry } from "../../burrow/types";
 import { REPORT_ROLES, type ReportRole, ROLE_REPORT_SCHEMAS, TesterReport } from "./role-schemas";
@@ -41,7 +42,7 @@ export type ToRecordsResult =
   | { kind: "declined"; reason: string }
   | { kind: "invalid"; reason: string };
 
-/** `toRecords` was asked about a role that has no studio report (director, critic, the mystery's planner…). A caller bug. @public */
+/** `toRecords` was asked about a role that has no studio report (director, critic…). A caller bug. @public */
 export class ToRecordsCallerError extends Error {
   constructor(readonly role: string) {
     super(`${role} has no studio report to record`);
@@ -95,14 +96,29 @@ function writtenKeys(writes: readonly FileWrite[]): Set<string> {
   return keys;
 }
 
-/** Reported assets the run did not write (an `uploads` asset is the customer's, already in the project). */
+/** Where the customer's own files live: an `uploads` asset must be one of them (§8 B5 review). */
+const UPLOAD_ROOTS = ["assets/uploads/**", "sounds/uploads/**"];
+
+const isUpload = (path: ProjectPath): boolean =>
+  UPLOAD_ROOTS.some((g) => {
+    try {
+      return globCovers(g, path);
+    } catch {
+      return false;
+    }
+  });
+
+/**
+ * Reported assets the run did not write. An `uploads` asset is the customer's, already in the project, so it needs no
+ * write — but only under `assets/uploads/**` or `sounds/uploads/**`; anywhere else it must be written like any other.
+ */
 function unwrittenAssets(
   assets: readonly { path: ProjectPath; source: string }[],
   writes: readonly FileWrite[],
 ): ProjectPath[] {
   const written = writtenKeys(writes);
   return assets
-    .filter((a) => a.source !== "uploads" && !written.has(foldKey(a.path)))
+    .filter((a) => !(a.source === "uploads" && isUpload(a.path)) && !written.has(foldKey(a.path)))
     .map((a) => a.path);
 }
 

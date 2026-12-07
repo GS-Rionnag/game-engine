@@ -86,17 +86,6 @@ const PROPS = {
     pivot: [0.4, -5],
     work: { rotate: [0, -6, 0], y: [0, -1.5, 0], duration: 1.4 },
   },
-  pencil: {
-    id: "pencil",
-    parts: [
-      { d: "M-2 -24 H3 V-6 L0.5 -1 L-2 -6Z", fill: "#2846a0", stroke: "ink", w: 1 },
-      { d: "M-2 -6 H3 L0.5 -1Z", fill: "wood" },
-      { d: "M-2 -24 H3 V-21 H-2Z", fill: "thread" },
-    ],
-    at: [27, 14],
-    pivot: [0.5, -1],
-    work: { rotate: [0, 10, -6, 12, 0], x: [0, 1.5, -1, 1, 0], duration: 0.9 },
-  },
   quill: {
     id: "quill",
     parts: [
@@ -125,32 +114,6 @@ const PROPS = {
     at: [25, 14],
     pivot: [-2.4, -2],
     work: { rotate: [0, -5, 3, 0], y: [0, -2, 0, 0], duration: 0.8 },
-  },
-  wrench: {
-    id: "wrench",
-    parts: [
-      { d: "M-2 -12 H2 V3 H-2Z", fill: "metal", stroke: "ink", w: 1 },
-      {
-        d: "M-2 -12 L-5 -15 A6 6 0 0 1 -2 -23 L-2 -18 L2 -18 L2 -23 A6 6 0 0 1 5 -15 L2 -12Z",
-        fill: "metal",
-        stroke: "ink",
-        w: 1,
-      },
-    ],
-    at: [28, 14],
-    pivot: [0, 1.7],
-    work: { rotate: [0, 35, 0, 35, 0], duration: 1 },
-  },
-  dial: {
-    id: "dial",
-    parts: [
-      { d: "M4 -18 a9 9 0 1 0 0.1 0Z", fill: "metal", stroke: "ink", w: 1 },
-      { d: "M4 -14 a5 5 0 1 0 0.1 0Z", fill: "body", stroke: "ink", w: 0.8 },
-      { d: "M4 -9 V-15.5", stroke: "ink", w: 1.6 },
-    ],
-    at: [27, 8],
-    pivot: [4, -9],
-    work: { rotate: [0, 70, 40, 120, 0], duration: 2.2 },
   },
   magnifier: {
     id: "magnifier",
@@ -205,16 +168,6 @@ export const LOOKS: Partial<Record<BotType, BotLook>> = {
       { d: "M-3.5 4 Q0 2 3.5 4", stroke: "ink", w: 1.2 },
     ],
   },
-  planner: {
-    type: "planner",
-    role: "Planner",
-    color: "#e2a93f",
-    shape: "squircle",
-    aspect: 0.96,
-    scale: 1,
-    prop: PROPS.pencil,
-    accessory: [],
-  },
   scribe: {
     type: "scribe",
     role: "Scribe",
@@ -236,29 +189,6 @@ export const LOOKS: Partial<Record<BotType, BotLook>> = {
     accessory: [
       { d: "M-15 -17 C-16 -28 13 -31 17 -19 C9 -16 -6 -14 -15 -17Z", fill: "ink" },
       { d: "M1 -27 L2 -32", stroke: "ink", w: 1.6, rim: true },
-    ],
-  },
-  tinker: {
-    type: "tinker",
-    role: "Tinker",
-    color: "#3d76c4",
-    shape: "box",
-    aspect: 1.12,
-    scale: 1,
-    prop: PROPS.wrench,
-    accessory: [{ d: "M-4 -20 V-24 H4 V-20", fill: "metal", stroke: "ink", w: 1 }],
-  },
-  tuner: {
-    type: "tuner",
-    role: "Tuner",
-    color: "#e2733a",
-    shape: "dome",
-    aspect: 1.06,
-    scale: 1,
-    prop: PROPS.dial,
-    accessory: [
-      { d: "M0 -20 L-3 -29", stroke: "ink", w: 1.4, rim: true },
-      { d: "M-3 -32 a2.6 2.6 0 1 0 0.1 0Z", fill: "thread" },
     ],
   },
   inspector: {
@@ -561,7 +491,7 @@ export function luminance(hex: string): number {
   );
 }
 const INK_LUMINANCE = luminance("#1f2433");
-/** Ink dots vanish on a dark wash (every Critic, the darkest Archivist/Tinker copies): when ink would fall under
+/** Ink dots vanish on a dark wash (every Critic, the darkest Archivist copies): when ink would fall under
  *  2.5:1 against the body, the face switches to ivory ink with an ink glint. */
 export function faceInk(bodyColor: string): { face: string; glint: string } | undefined {
   const inkContrast = (luminance(bodyColor) + 0.05) / (INK_LUMINANCE + 0.05);

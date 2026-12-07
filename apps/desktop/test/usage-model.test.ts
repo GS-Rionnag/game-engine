@@ -174,6 +174,35 @@ describe("owner's reference screenshot", () => {
     ]);
     expect(r.segments[1]?.resetsIn?.text).toBe("1d 18h");
   });
+
+  it("gives each segment its own tone with the row's thresholds", () => {
+    expect(row(view, "claude", "session:five_hour").segments.map((s) => s.tone)).toEqual([
+      "warning",
+      "error",
+    ]);
+    expect(row(view, "claude", "weekly:seven_day").segments.map((s) => s.tone)).toEqual([
+      "ok",
+      "error",
+    ]);
+  });
+});
+
+describe("segment tone thresholds", () => {
+  it.each([
+    [79, "ok"],
+    [80, "warning"],
+    [89, "warning"],
+    [90, "error"],
+    [100, "error"],
+  ] as const)("used %d %% → %s", (used, tone) => {
+    const r = row(
+      usageView(snap([account("claude", "a", [session(used)])]), NOW),
+      "claude",
+      "session:five_hour",
+    );
+    expect(r.segments[0]?.tone).toBe(tone);
+    expect(r.segments[0]?.tone).toBe(r.tone);
+  });
 });
 
 describe("plan weights on the session window", () => {

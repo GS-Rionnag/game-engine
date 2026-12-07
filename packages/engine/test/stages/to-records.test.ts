@@ -176,6 +176,17 @@ describe("toRecords", () => {
       };
       expect(toRecords(run("artist", art)).kind).toBe("records");
     });
+    it("refuses an unwritten uploads asset outside the uploads folders (B10)", () => {
+      const art = {
+        ...head,
+        assets: [
+          { path: "assets/sprites/hero.png", kind: "image", source: "uploads", alt: "Hero." },
+        ],
+      };
+      const r = toRecords(run("artist", art));
+      expect(r.kind).toBe("invalid");
+      expect((r as { reason: string }).reason).toContain("assets/sprites/hero.png");
+    });
   });
 
   describe("invalid model output", () => {
@@ -230,7 +241,7 @@ describe("toRecords", () => {
   });
 
   describe("caller mistakes", () => {
-    it.each(["director", "critic", "planner", "tinker", "tuner"] as const)("%s throws", (role) => {
+    it.each<BotType>(["director", "critic", "planner" as BotType])("%s throws", (role) => {
       expect(() => toRecords(run(role, head))).toThrow(ToRecordsCallerError);
     });
   });

@@ -147,17 +147,31 @@ test("fake CLI numbers reach the renderer through window.ce.usage, and the windo
   expect(byLabel(x, "Weekly")).toMatchObject({ usedPercent: 54 });
 
   // The push reached the renderer with the fake numbers (it is the same snapshot `get` returns).
-  const pushes = await page.evaluate(
-    () => (window as unknown as { __usagePushes?: Snapshot[] }).__usagePushes ?? [],
+  // The header pill (WO12.U6a) shows the pooled worst row once the numbers land: Weekly, 54 % used → 46 % left.
+  const pill = page.getByTestId("usage-pill");
+  await expect(pill).toContainText("46%", { timeout: 30_000 });
+  await expect(pill).toHaveAttribute("aria-label", "Usage: Claude weekly, 46 percent left");
+
+  // The app's own first push may have beaten this test's listener, so force one: a refresh re-probes (new
+  // `checkedAt`), which changes the snapshot, which main must push. Then check that push unconditionally.
+  const readPushes = (): Promise<Snapshot[]> =>
+    page.evaluate(() => (window as unknown as { __usagePushes?: Snapshot[] }).__usagePushes ?? []);
+  const before = (await readPushes()).length;
+  await page.evaluate(() =>
+    (window as unknown as { ce: { usage: { refresh(): Promise<unknown> } } }).ce.usage.refresh(),
   );
-  expect(pushes.length).toBeGreaterThan(0);
+  await expect
+    .poll(async () => (await readPushes()).length, { timeout: 30_000 })
+    .toBeGreaterThan(before);
+  const pushes = await readPushes();
   const last = pushes[pushes.length - 1] as Snapshot;
   expect(byLabel(claude(last), "Session")).toMatchObject({ usedPercent: 12.37 });
   expect(byLabel(claude(last), "Weekly")).toMatchObject({ usedPercent: 54 });
   expect(byLabel(codex(last), "Session")).toMatchObject({ usedPercent: 12.5 });
   expect(JSON.stringify(pushes)).not.toContain(home);
+  expect(JSON.stringify(pushes)).not.toMatch(/CLAUDE_CONFIG_DIR|ANTHROPIC_API_KEY|"message"/);
 
-  // A refresh, then a repeat inside the floor (answered from the cache), both return valid snapshots;
+  // Two more refreshes inside the floor (answered from the cache) both return valid snapshots;
   // the unsubscribe is a function.
   const refreshed = await page.evaluate(async () => {
     const usage = (

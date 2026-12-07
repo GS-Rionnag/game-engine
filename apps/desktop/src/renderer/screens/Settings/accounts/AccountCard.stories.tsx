@@ -1,8 +1,9 @@
-import type { ClaudeAccount } from "@ce/contracts";
+import type { AccountUsage, ClaudeAccount } from "@ce/contracts";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, waitFor, within } from "storybook/test";
 import { AccountCard, type AccountCardProps } from "./AccountCard";
 import { AccountsSection } from "./AccountsSection";
+import type { AccountUsageProps } from "./AccountUsage";
 import { type AccountCheck, accountCardView, type SignInState } from "./accounts-model";
 import {
   FIXTURE_ACCOUNTS as A,
@@ -12,6 +13,8 @@ import {
   type MockSignIn,
   mockAccounts,
   FIXTURE_STATUS as S,
+  FIXTURE_USAGE as U,
+  USAGE_NOW,
 } from "./mock-accounts";
 
 const view = (
@@ -791,5 +794,142 @@ export const FlowSignOutError: Story = {
     await expect(await canvas.findByRole("alert")).toHaveTextContent("couldn't sign out");
     await expect(canvas.getByTestId("account-sign-out-confirm")).toBeVisible();
     await expect(canvas.getByTestId("account-status")).toHaveTextContent("Signed in");
+  },
+};
+
+/** Usage on the card (WO12.U6b): this account's own windows; the card passes `now` so the numbers hold still. */
+const withUsage = (data: AccountUsage, extra: Partial<AccountUsageProps> = {}) => ({
+  usage: { data, now: USAGE_NOW, refreshing: false, onRetry: fn(), ...extra },
+});
+
+/** Session 12 % left (warning), weekly 54 %, and a per-model weekly (Fable). */
+export const UsageHealthy: Story = {
+  globals: light,
+  args: withUsage(U.healthy),
+  play: async ({ canvas }) => {
+    const session = canvas.getByTestId("account-usage-session:five_hour");
+    await expect(session).toHaveAttribute("data-tone", "warning");
+    // Real (sr-only) text, so browse mode reads it; no recovery sentence on a single account's card.
+    await expect(within(session).getByTestId("account-usage-sentence")).toHaveTextContent(
+      /^Claude session: 12 percent left, resets in 1 hour 20 minutes\./,
+    );
+    await expect(within(session).getByTestId("account-usage-sentence")).not.toHaveTextContent(
+      "comes back",
+    );
+    await expect(canvas.getByTestId("account-usage-weekly:seven_day")).toHaveTextContent(
+      /54%s*left/,
+    );
+    await expect(canvas.getByTestId("account-usage-weekly:seven_day_fable")).toHaveTextContent(
+      /Weekly · Fable.*94%s*left/,
+    );
+    await expect(canvas.getByTestId("account-usage-weekly:seven_day")).toHaveTextContent(
+      "Resets in 5d 7h",
+    );
+    await expect(canvas.queryByTestId("account-usage-note")).toBeNull();
+  },
+};
+export const UsageHealthyDark: Story = { ...UsageHealthy, globals: dark };
+
+/** Nothing left: red numbers, no pace arrow, and the sentence says no more than the visuals. */
+export const UsageSpent: Story = {
+  globals: light,
+  args: withUsage(U.spent),
+  play: async ({ canvas }) => {
+    const session = canvas.getByTestId("account-usage-session:five_hour");
+    await expect(session).toHaveAttribute("data-tone", "error");
+    await expect(session).toHaveTextContent(/0%s*left/);
+    await expect(within(session).getByTestId("account-usage-sentence")).toHaveTextContent(
+      "Claude session: 0 percent left, resets in 1 day 2 hours.",
+    );
+    await expect(within(session).getByTestId("account-usage-sentence")).not.toHaveTextContent(
+      "even pace",
+    );
+    await expect(canvas.queryAllByTestId(/^usage-pace-(ahead|under)$/)).toHaveLength(0);
+  },
+};
+
+/** A failed refresh keeps the last numbers, says since when, and offers Try again. */
+export const UsageStale: Story = {
+  globals: light,
+  args: withUsage(U.stale),
+  play: async ({ args, canvas, userEvent }) => {
+    await expect(canvas.getByTestId("account-usage-session:five_hour")).toHaveTextContent(
+      "as of 12m ago",
+    );
+    await expect(canvas.getByTestId("account-usage-note")).toHaveTextContent(
+      "Couldn't refresh usage",
+    );
+    await userEvent.click(canvas.getByTestId("account-usage-retry"));
+    await expect(args.usage?.onRetry).toHaveBeenCalledTimes(1);
+  },
+};
+export const UsageStaleDark: Story = { ...UsageStale, globals: dark };
+
+/** While a refresh runs the retry button says so and does not fire a second one. */
+export const UsageRetrying: Story = {
+  globals: light,
+  args: withUsage(U.failed, { refreshing: true }),
+  play: async ({ args, canvas, userEvent }) => {
+    const retry = canvas.getByTestId("account-usage-retry");
+    await expect(retry).toHaveTextContent("Checking");
+    await expect(retry).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(retry);
+    await expect(args.usage?.onRetry).not.toHaveBeenCalled();
+  },
+};
+
+export const UsageFailed: Story = {
+  globals: light,
+  args: withUsage(U.failed),
+  play: async ({ args, canvas, userEvent }) => {
+    await expect(canvas.queryByTestId("account-usage-session:five_hour")).toBeNull();
+    await expect(canvas.getByTestId("account-usage-note")).toHaveTextContent(
+      "Couldn't read usage · Try again in a moment.",
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(args.usage?.onRetry).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** An API-key account has no subscription limits: one plain line, no retry. */
+export const UsageUnsupported: Story = {
+  globals: light,
+  args: withUsage(U.unsupported),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId("account-usage-note")).toHaveTextContent(
+      "No usage limits to show · This account isn't a subscription sign-in.",
+    );
+    await expect(canvas.queryByTestId("account-usage-retry")).toBeNull();
+  },
+};
+
+/** A signed-out card shows nothing usage-related, even with numbers on hand. */
+export const UsageHiddenSignedOut: Story = {
+  globals: light,
+  args: { view: view(A.work, S.signedOut), ...withUsage(U.healthy) },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId("account-status")).toHaveTextContent("Signed out");
+    await expect(canvas.queryByTestId("account-usage")).toBeNull();
+  },
+};
+
+/** Usage that says "signed out" (the probe's own reason) adds nothing the card doesn't already say. */
+export const UsageSignedOutReason: Story = {
+  globals: light,
+  args: withUsage(U.signedOut),
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByTestId("account-usage")).toBeNull();
+  },
+};
+
+/** A turned-off account isn't probed: no usage on its card. */
+export const UsageHiddenWhenOff: Story = {
+  globals: light,
+  args: {
+    view: view({ ...A.work, enabled: false }, S.signedIn),
+    ...withUsage(U.healthy),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByTestId("account-usage")).toBeNull();
   },
 };

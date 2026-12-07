@@ -19,7 +19,7 @@ describe("PermissionMode", () => {
 describe("AgentRunRequest bot-run options (additive)", () => {
   it("is still satisfied by a request without any of them", () => {
     const req: AgentRunRequest<string> = {
-      stage: "director",
+      stage: "bot",
       systemPrompt: "s",
       prompt: "p",
       output: z.string(),

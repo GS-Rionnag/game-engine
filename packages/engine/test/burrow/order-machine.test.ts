@@ -2,13 +2,12 @@ import { OrderState, TERMINAL_ORDER_STATES } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   checkCompletion,
-  dupGuard,
   IllegalTransition,
   isTerminal,
   TRANSITIONS,
   transition,
 } from "../../src/burrow";
-import { makeOrder, makeWb } from "./helpers";
+import { makeOrder } from "./helpers";
 
 const ALL = OrderState.options;
 
@@ -100,82 +99,16 @@ describe("transition", () => {
 });
 
 describe("checkCompletion", () => {
-  const patch = { slot: "lore" as const, ops: [{ op: "set" as const, field: "x", value: 1 }] };
-
-  it("accepts a patch with ops", () => {
-    expect(checkCompletion(patch)).toEqual({ ok: true });
+  it("accepts a completion that wrote files", () => {
+    expect(checkCompletion(2)).toEqual({ ok: true });
   });
 
   it("refuses an empty completion without noop", () => {
-    expect(checkCompletion()).toEqual({ ok: false, reason: "empty-without-noop" });
-    expect(checkCompletion({ slot: "lore", ops: [] })).toEqual({
-      ok: false,
-      reason: "empty-without-noop",
-    });
-    expect(checkCompletion(undefined, "   ")).toEqual({ ok: false, reason: "empty-without-noop" });
+    expect(checkCompletion(0)).toEqual({ ok: false, reason: "empty-without-noop" });
+    expect(checkCompletion(0, "   ")).toEqual({ ok: false, reason: "empty-without-noop" });
   });
 
   it("accepts an empty completion with noop", () => {
-    expect(checkCompletion(undefined, "already done")).toEqual({ ok: true });
-    expect(checkCompletion({ slot: "lore", ops: [] }, "nothing to change")).toEqual({ ok: true });
-  });
-});
-
-describe("dupGuard", () => {
-  it("is new for a free slot or a null slot", () => {
-    expect(dupGuard(makeWb(), "lore")).toEqual({ kind: "new" });
-    const wb = makeWb({ orders: { "o-1": makeOrder({ slot: null, botType: "critic" }) } });
-    expect(dupGuard(wb, null)).toEqual({ kind: "new" });
-  });
-
-  it("attaches to the earliest live order on the same slot", () => {
-    const wb = makeWb({
-      orders: {
-        "o-2": makeOrder({ id: "o-2", slot: "dialogue/moth", state: "running", createdSeq: 5 }),
-        "o-1": makeOrder({ id: "o-1", slot: "dialogue/moth", state: "queued", createdSeq: 3 }),
-        "o-3": makeOrder({ id: "o-3", slot: "dialogue/owl", state: "running", createdSeq: 1 }),
-      },
-    });
-    expect(dupGuard(wb, "dialogue/moth")).toEqual({ kind: "attach", to: "o-1" });
-  });
-
-  it("ignores terminal orders and orders that are themselves attached", () => {
-    const wb = makeWb({
-      orders: {
-        "o-1": makeOrder({ id: "o-1", slot: "lore", state: "completed" }),
-        "o-2": makeOrder({ id: "o-2", slot: "lore", state: "failed" }),
-        "o-3": makeOrder({ id: "o-3", slot: "lore", state: "interrupted" }),
-        "o-4": makeOrder({ id: "o-4", slot: "lore", state: "queued", attachedTo: "o-9" }),
-      },
-    });
-    expect(dupGuard(wb, "lore")).toEqual({ kind: "new" });
-  });
-
-  it("attaches to an input-required order", () => {
-    const wb = makeWb({
-      orders: { "o-1": makeOrder({ id: "o-1", slot: "case", state: "input-required" }) },
-    });
-    expect(dupGuard(wb, "case")).toEqual({ kind: "attach", to: "o-1" });
-  });
-
-  it("escalates at the 2nd failure on a slot, not the 1st", () => {
-    expect(dupGuard(makeWb({ failuresBySlot: { board: 1 } }), "board")).toEqual({ kind: "new" });
-    expect(dupGuard(makeWb({ failuresBySlot: { board: 2 } }), "board")).toEqual({
-      kind: "escalate",
-      failures: 2,
-    });
-    expect(dupGuard(makeWb({ failuresBySlot: { board: 3 } }), "board")).toEqual({
-      kind: "escalate",
-      failures: 3,
-    });
-    expect(dupGuard(makeWb({ failuresBySlot: { board: 2 } }), "case")).toEqual({ kind: "new" });
-  });
-
-  it("escalates before attaching", () => {
-    const wb = makeWb({
-      failuresBySlot: { lore: 2 },
-      orders: { "o-1": makeOrder({ id: "o-1", slot: "lore", state: "running" }) },
-    });
-    expect(dupGuard(wb, "lore")).toEqual({ kind: "escalate", failures: 2 });
+    expect(checkCompletion(0, "already done")).toEqual({ ok: true });
   });
 });

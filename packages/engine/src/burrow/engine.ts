@@ -10,7 +10,7 @@
  * equals the live workbench.
  *
  * Director wakes (`wake.ts`, debounced): at start (no debounce), when the running set drains, on an
- * order failure, rejection, bounce or stale result, on customer messages and answers, on a refused
+ * order failure, rejection or bounce, on customer messages and answers, on a refused
  * finish, on mailbox flags, and after a turn that leaves nothing live (the stall counter then forces the
  * final turn). No turn starts while a question card is open: chat sent then is journaled (never taken as
  * the answer, never canceling anything) and reaches the Director with the answers. A turn is forced when
@@ -19,17 +19,30 @@
  * journal one `crew.pause { reason: "budget" }` (no Director turn runs meanwhile) and leave the choice
  * to the player. A "continue" lifts that limit one step (`continueStep`), so each step pauses once. The CLI versions are pinned at `build.start` (`pins.cliVersions`).
  *
+ * Studio (WO12.B10): customer commands — studio answers, the brief approval, a remix's `project.import`, a budget
+ * raise, any `crew.resume` the customer asks for, legacy answers — are journaled with `origin: "host"`, and the live
+ * reduce gets the same origin as a replay of the record. No Director turn runs while a round is open or a brief waits
+ * for approval (unless the customer wrote meanwhile). Turns get the project's input keys and the round cards'
+ * context from `deps.studio`; the ledger shows records at other keys as stale.
+ *
  * Endings: before `build.finish` / `build.fail` is journaled, live orders are canceled and their runs
  * aborted, so the ending's event is the last one. A finish emits `build.completed` with a `gameId` the
  * caller saves under (the build id); `done` carries
  * the title and pitch too (the event's contract has no field for them).
  */
-import type { EngineEvent } from "@ce/contracts";
-import { type BudgetDecision, checkBudgets, continueStep, decideBudget } from "./budgets";
+import type { BriefEdits, CardContext, EngineEvent, StudioAnswer } from "@ce/contracts";
+import { pendingRevisionBlocksMakers } from "./brief-gate";
+import {
+  type BudgetDecision,
+  type BudgetRaise,
+  checkBudgets,
+  continueStep,
+  decideBudget,
+} from "./budgets";
 import type { ChecksRunner } from "./checks-runner";
 import { type DatasetLookup, runDirectorTurn } from "./director";
 import { createOrderLoop } from "./engine-loop";
-import { evaluateFinish } from "./gates";
+import { evaluateFinish, type GateKeys } from "./gates";
 import { needsSync } from "./journal-codec";
 import { flagsFor } from "./mailbox";
 import type { ResultMemo } from "./memo";
@@ -46,14 +59,32 @@ import type {
   DatasetIndex,
   DirectorRunner,
   EventBody,
+  JournalOrigin,
   JournalRecord,
   Workbench,
 } from "./types";
 import { due, onTrigger, onTurnEnd, onTurnStart, WAKE_IDLE, type WakeState } from "./wake";
 import { emptyWorkbench } from "./workbench";
 
-/** The engine-run checks: canon/case lock/tester after writes, and the checks a refused finish needs. @public */
-export type GateChecks = Pick<ChecksRunner, "afterWrite" | "onFinishRefused">;
+/**
+ * The engine-run checks: the checks after an order's commit (`afterOrder`: builds, bounces, the tester's proof,
+ * re-checks, the Inspector's gate), and the checks a refused finish needs. @public
+ */
+export type GateChecks = Pick<ChecksRunner, "afterOrder" | "onFinishRefused">;
+
+/**
+ * What a studio build needs from the host besides the checks (Phase N 2.3, 2.4): the project's current input keys
+ * (A3's `BuildChecks.keys`, for the Director's validation, ledger and finish gates) and the context the engine builds
+ * a question round's cards from. Without it a studio Director turn runs without keys (no finish passes) and asks no
+ * round. @public
+ */
+export interface StudioHost {
+  keys(wb: Workbench): Promise<GateKeys>;
+  cards(wb: Workbench): CardContext;
+}
+
+/** A remix's `project.import` (blobs already copied), journaled as the customer's right after `build.start`. @public */
+export type ProjectImport = Omit<Extract<BurrowAction, { t: "project.import" }>, "t">;
 
 /** Where records go: a `JournalWriter`, or anything with its `append`. @public */
 export interface BurrowJournal {
@@ -90,6 +121,8 @@ export interface BurrowEngineDeps {
   pidLedger: Pick<PidLedger, "record" | "remove">;
   checks: GateChecks;
   dataset: BurrowDataset;
+  /** Studio builds: input keys and the round cards' context. */
+  studio?: StudioHost;
   onEvent(e: EngineEvent): void;
   config?: BurrowEngineOptions;
 }
@@ -105,8 +138,11 @@ export interface BurrowResult {
 }
 
 export interface BurrowEngine {
-  /** Starts a build; returns its id. */
-  start(prompt: string, config: BurrowConfig): string;
+  /**
+   * Starts a build; returns its id. `opts.import` makes it a remix: the parent project, journaled (host origin)
+   * right after `build.start`; a refused import fails the build.
+   */
+  start(prompt: string, config: BurrowConfig, opts?: { import?: ProjectImport }): string;
   /**
    * Continues a build from its journal (sweep the PID ledger first: `prepareResume`): replays the
    * events, interrupts and re-queues the orders the journal left in flight (`planResume`). `pins` are
@@ -116,8 +152,14 @@ export interface BurrowEngine {
   resume(records: readonly JournalRecord[], pins?: BurrowPins): ResumePlan;
   /** A customer chat message: never cancels orders, wakes the Director (unless a card is open). */
   message(text: string): void;
-  /** Answers to the open question card. */
+  /** Answers to the open (legacy) question card. */
   answer(answers: Workbench["request"]["answers"]): void;
+  /** Studio: the customer's answers to question round `round`. False when refused (wrong round, bad values...). */
+  answerRound(round: number, answers: StudioAnswer[]): boolean;
+  /** Studio: the customer approves brief `version` (with edits: the explicit "approve with edits" button). */
+  approveBrief(version: number, edits?: BriefEdits): boolean;
+  /** The customer raises a budget limit (the needs-you card's "raise"); `resumeCrew` then continues. */
+  raiseBudget(raise: BudgetRaise): boolean;
   cancel(): void;
   /** Pause the crew: nothing new starts, in-flight work finishes. */
   pause(): void;
@@ -135,15 +177,12 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
 /** The text every soft-cap notice to the Director starts with (a resumed build finds it again). */
 const SOFT_NOTICE_TAG = "Budget notice:";
 
-/** The CLI versions frozen at start: `cliVersions.claude` falls back to the legacy `cliVersion`. */
-function freezePins(config: BurrowConfig): BurrowConfig {
+/** The config a build starts with: a copy, so the CLI versions it pins are frozen (B9). */
+function startConfig(config: BurrowConfig): BurrowConfig {
   const { pins } = config;
   return {
     ...config,
-    pins: {
-      ...pins,
-      cliVersions: { ...pins.cliVersions, claude: pins.cliVersions?.claude ?? pins.cliVersion },
-    },
+    pins: { ...pins, promptHashes: { ...pins.promptHashes }, cliVersions: { ...pins.cliVersions } },
   };
 }
 
@@ -193,12 +232,21 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     tail = tail.then(() => p);
   }
 
-  function commit(a: BurrowAction): boolean {
+  /**
+   * Journals and reduces one action. `origin: "host"` marks a customer command (answers, approval, import, a budget
+   * raise or continue): the record carries it and the live reduce gets it, exactly as a replay of the record does.
+   */
+  function commit(a: BurrowAction, origin?: JournalOrigin): boolean {
     if (closed || (!wb && a.t !== "build.start")) return false;
-    const rec = { seq: nextSeq, at: clock.now(), a };
+    const rec: JournalRecord = {
+      seq: nextSeq,
+      at: clock.now(),
+      a,
+      ...(origin === "host" ? { origin } : {}),
+    };
     let r: ReturnType<typeof reduce>;
     try {
-      r = reduce(baseFor(a), a, { seq: rec.seq, at: rec.at });
+      r = reduce(baseFor(a), a, { seq: rec.seq, at: rec.at, ...(origin ? { origin } : {}) });
     } catch (e) {
       opts.onDropped?.(a, e);
       return false;
@@ -244,7 +292,6 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     switch (ev.type) {
       case "order.failed":
       case "order.rejected":
-      case "order.stale":
         trigger(ev.type);
         return;
       case "message.sent":
@@ -272,39 +319,61 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     else kick();
   }
 
+  /**
+   * The customer has the next move: a question round is open, or a brief proposal waits for approval (unless the
+   * customer wrote meanwhile: the Director may answer with a revision). No Director turn runs then, so waiting never
+   * burns turns or trips the stall counter.
+   */
+  function awaitingCustomer(w: Workbench): boolean {
+    if ((w.questions?.rounds ?? []).some((r) => r.answers === undefined)) return true;
+    return w.pendingCustomer.length === 0 && pendingRevisionBlocksMakers(w);
+  }
+
+  /** The current input keys (none without a studio host). */
+  async function keysOf(w: Workbench): Promise<GateKeys | undefined> {
+    return deps.studio ? deps.studio.keys(w) : undefined;
+  }
+
   function maybeDirector(): void {
     const w = current();
     const now = clock.now();
-    if (!live() || w.questionCards.open || w.crew.paused?.reason === "budget" || !due(ws, now)) {
+    if (!live() || awaitingCustomer(w) || w.crew.paused?.reason === "budget" || !due(ws, now)) {
       return;
     }
     ws = onTurnStart(ws, now);
     const forced = checkBudgets(w, now, startedAt).forceFinal;
     const ctl = new AbortController();
     directorCtl = ctl;
-    runDirectorTurn(
-      w,
-      {
-        runner: deps.director,
-        idx: deps.dataset.index,
-        ...(deps.dataset.lookup !== undefined ? { lookup: deps.dataset.lookup } : {}),
-        worldSummary: deps.dataset.worldSummary,
-        ...(deps.dataset.staticRules !== undefined
-          ? { staticRules: deps.dataset.staticRules }
-          : {}),
-        clock,
-        signal: ctl.signal,
-      },
-      forced,
-    ).then(
-      (actions) => serial(() => applyTurn(actions, ctl)),
-      (e: unknown) =>
-        serial(async () => {
-          if (ctl.signal.aborted || !live()) return;
-          commit({ t: "director.failed", reason: errorText(e).slice(0, 300) });
-          await endBuild({ t: "build.fail", reason: "engine-crashed" });
-        }),
-    );
+    const cards = deps.studio?.cards(w);
+    keysOf(w)
+      .then((keys) =>
+        runDirectorTurn(
+          w,
+          {
+            runner: deps.director,
+            idx: deps.dataset.index,
+            ...(deps.dataset.lookup !== undefined ? { lookup: deps.dataset.lookup } : {}),
+            worldSummary: deps.dataset.worldSummary,
+            ...(deps.dataset.staticRules !== undefined
+              ? { staticRules: deps.dataset.staticRules }
+              : {}),
+            clock,
+            signal: ctl.signal,
+            ...(keys !== undefined ? { keys } : {}),
+            ...(cards !== undefined ? { cards } : {}),
+          },
+          forced,
+        ),
+      )
+      .then(
+        (actions) => serial(() => applyTurn(actions, ctl)),
+        (e: unknown) =>
+          serial(async () => {
+            if (ctl.signal.aborted || !live()) return;
+            commit({ t: "director.failed", reason: errorText(e).slice(0, 300) });
+            await endBuild({ t: "build.fail", reason: "engine-crashed" });
+          }),
+      );
   }
 
   /** Drops what a turn computed on an older workbench can no longer do (cancel an ended order…). */
@@ -339,7 +408,9 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     }
     ws = onTurnEnd(ws, clock.now(), opts.debounceMs);
     if (refused) {
-      const verdict = evaluateFinish(current());
+      const keys = await keysOf(current());
+      if (!live()) return;
+      const verdict = evaluateFinish(current(), keys);
       const acts = await deps.checks.onFinishRefused(
         current(),
         verdict.ok ? undefined : verdict.missing,
@@ -457,11 +528,18 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   // ── Public API ────────────────────────────────────────────────────────────────────────────────
 
   return {
-    start(prompt, config) {
+    start(prompt, config, startOpts) {
       if (wb) throw new Error("this engine already runs a build");
       const buildId = opts.newBuildId?.() ?? globalThis.crypto.randomUUID();
-      commit({ t: "build.start", buildId, prompt, config: freezePins(config) });
+      commit({ t: "build.start", buildId, prompt, config: startConfig(config) });
       startedAt = clock.now();
+      const parent = startOpts?.import;
+      if (parent && !commit({ t: "project.import", ...parent }, "host")) {
+        void serial(() =>
+          endBuild({ t: "build.fail", reason: "the parent project could not be imported" }),
+        );
+        return buildId;
+      }
       trigger("start", 0);
       return buildId;
     },
@@ -508,13 +586,34 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     message(text) {
       if (!live()) return;
       commit({ t: "customer.message", text });
-      if (!current().questionCards.open) trigger("customer");
+      trigger("customer");
     },
 
     answer(answers) {
       if (!live()) return;
-      commit({ t: "answers", answers });
+      commit({ t: "answers", answers }, "host");
       trigger("answers");
+    },
+
+    answerRound(round, answers) {
+      if (!live() || !commit({ t: "answers", round, answers }, "host")) return false;
+      trigger("answers");
+      return true;
+    },
+
+    approveBrief(version, edits) {
+      const a: BurrowAction = {
+        t: "brief.approve",
+        version,
+        ...(edits !== undefined ? { edits } : {}),
+      };
+      if (!live() || !commit(a, "host")) return false;
+      trigger("approved");
+      return true;
+    },
+
+    raiseBudget(raise) {
+      return live() && commit({ t: "budget.raise", ...raise }, "host");
     },
 
     cancel() {
@@ -539,7 +638,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
           msg: { from: "engine", to: directorId(), kind: "heads-up", text: step.text },
         });
       }
-      commit({ t: "crew.resume" });
+      commit({ t: "crew.resume" }, "host");
       // The Director took no turn while a budget pause held it: wake it now.
       if (p.reason === "budget") trigger("budget-resume", 0);
       kick();

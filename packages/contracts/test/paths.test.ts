@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CREDITS_FILES,
   ENGINE_OWNED,
   FILE_LIMITS,
   FILE_RULES,
@@ -194,7 +195,16 @@ describe("constants", () => {
   });
 
   it("engine-owned and read-only lists are valid globs; read-only extends engine-owned", () => {
-    expect(ENGINE_OWNED).toEqual(["game.json", "brief.md", "dist/**", "src/ce/**", "lore/**"]);
+    expect(ENGINE_OWNED).toEqual([
+      "game.json",
+      "brief.md",
+      "dist/**",
+      "src/ce/**",
+      "lore/**",
+      "assets/CREDITS.json",
+      "sounds/CREDITS.json",
+    ]);
+    expect(CREDITS_FILES).toEqual(["assets/CREDITS.json", "sounds/CREDITS.json"]);
     expect(READ_ONLY_FOR_BOTS).toEqual([...ENGINE_OWNED, "assets/uploads/**", "sounds/uploads/**"]);
     for (const g of READ_ONLY_FOR_BOTS) expect(okGlob(g), g).toBe(true);
   });

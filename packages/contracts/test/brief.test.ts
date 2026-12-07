@@ -191,15 +191,19 @@ describe("buildEnumCard", () => {
     });
   });
 
-  it("offers ai-audio only with an AI-audio key", () => {
-    expect(values(buildEnumCard("sound-source", ctxWith({ aiAudioKeySet: false })))).toEqual([
-      "procedural",
-      "uploads",
-      "none",
-    ]);
+  it("offers ai-audio only with an AI-audio key, and internet sounds only without one", () => {
+    const off = buildEnumCard("sound-source", ctxWith({ aiAudioKeySet: false }));
+    expect(values(off)).toEqual(["procedural", "internet", "uploads", "none"]);
+    expect(off.recommended).toBe("procedural");
+    expect(off.allowYouDecide).toBe(true);
+    expect(off.multi).toEqual({ min: 1, max: 3 });
     const on = buildEnumCard("sound-source", ctxWith({ aiAudioKeySet: true }));
     expect(values(on)).toEqual(["procedural", "ai-audio", "uploads", "none"]);
+    expect(on.recommended).toBe("procedural");
     expect(on.multi).toEqual({ min: 1, max: 3 });
+    for (const q of [off, on]) {
+      expect(q.options.length).toBeLessThanOrEqual(CARD_CAPS["sound-source"].options);
+    }
   });
 
   it("player-role is a picker of the characters plus someone new", () => {

@@ -41,7 +41,7 @@ function finding(over: Partial<FindingRecord> & { persona: string }): FindingRec
     severity: "minor",
     category: "other",
     claim: "Something is off.",
-    evidence: [{ kind: "step", stepId: "s-1" }],
+
     fixHint: "Look.",
     quip: `quip ${n}`,
     status: "verified",
@@ -379,9 +379,7 @@ describe("describeEvidence (studio evidence in plain words)", () => {
       jump: { kind: "frame", frame: 7 },
     });
   });
-  it("still describes the older kinds", () => {
-    expect(describeEvidence({ kind: "step", stepId: "s-3" }).caption).toBe("Step s-3");
-    expect(describeEvidence({ kind: "line", lineId: "l-9" }).caption).toBe("Line l-9");
+  it("describes a screenshot and a dataset slug", () => {
     expect(describeEvidence({ kind: "shot", shotId: "x" }).caption).toBe("Screenshot");
 
   });
@@ -416,26 +414,16 @@ describe("categoryLabel", () => {
     expect(categoryLabel("bug")).toBe("bug");
     expect(categoryLabel("performance")).toBe("speed");
   });
-  it("keeps the older words as they were", () => {
-    for (const c of [
-      "dialogue",
-      "difficulty",
-      "clues",
-      "layout",
-      "structure",
-      "lore",
-      "visuals",
-      "accessibility",
-      "other",
-    ] as const) {
+  it("keeps the shared words as they are", () => {
+    for (const c of ["difficulty", "lore", "visuals", "accessibility", "other"] as const) {
       expect(categoryLabel(c)).toBe(c);
     }
   });
   it("captions a Polaroid as label · severity", () => {
     const f = finding({ persona: "speedrunner", category: "feel", severity: "major" });
     expect(polaroidCaption(f)).toBe("game feel · major");
-    const old = finding({ persona: "speedrunner", category: "layout", severity: "major" });
-    expect(polaroidCaption(old)).toBe("layout · major");
+    const lore = finding({ persona: "speedrunner", category: "lore", severity: "minor" });
+    expect(polaroidCaption(lore)).toBe("lore · minor");
   });
 });
 
@@ -475,8 +463,8 @@ describe("visiblePolaroids with studio evidence", () => {
     expect(p?.note.caption).toBe("Text at frame 5");
     expect(p?.note.quote).toBe("Oops");
   });
-  it("still skips findings with only the older kinds and no picture", () => {
-    expect(visiblePolaroids([mk([{ kind: "step", stepId: "s-1" }])], SHOTS)).toEqual([]);
-    expect(visiblePolaroids([mk([{ kind: "line", lineId: "l-1" }])], SHOTS)).toEqual([]);
+  it("skips findings with only a slug or a missing shot", () => {
+
+    expect(visiblePolaroids([mk([{ kind: "shot", shotId: "no-such-shot" }])], SHOTS)).toEqual([]);
   });
 });

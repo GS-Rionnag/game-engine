@@ -40,7 +40,7 @@ function record(version: number, status: BriefRecord["status"], brief = BRIEF): 
 }
 
 function wbWith(over: Partial<Workbench> = {}): Workbench {
-  return makeWb({ config: makeConfig({ studio: true }), questions: { rounds: ROUNDS }, ...over });
+  return makeWb({ config: makeConfig(), questions: { rounds: ROUNDS }, ...over });
 }
 
 const free = (id: string, topic: StudioQuestion["topic"] = "other"): StudioQuestion => ({
@@ -55,7 +55,7 @@ const free = (id: string, topic: StudioQuestion["topic"] = "other"): StudioQuest
 });
 
 describe("buildRound", () => {
-  it("builds cards from the CardContext: no ai-image without Codex, no ai-audio without a key", () => {
+  it("builds cards from the CardContext: no ai-image without Codex, ai-audio xor internet by key", () => {
     const ask: AskStudio = {
       questions: [free("tone", "tone")],
       cards: ["art-source", "sound-source"],
@@ -70,12 +70,13 @@ describe("buildRound", () => {
     ]);
     const values = (q?: StudioQuestion) => q?.options.map((o) => o.value);
     expect(values(off.round.questions[1])).toEqual(["code", "uploads"]);
-    expect(values(off.round.questions[2])).toEqual(["procedural", "uploads", "none"]);
+    expect(values(off.round.questions[2])).toEqual(["procedural", "internet", "uploads", "none"]);
 
     const on = buildRound(makeWb(), ask, { ...CTX, codexSignedIn: true, aiAudioKeySet: true });
     if (!on.ok) throw new Error("expected a round");
     expect(values(on.round.questions[1])).toContain("ai-image");
     expect(values(on.round.questions[2])).toContain("ai-audio");
+    expect(values(on.round.questions[2])).not.toContain("internet");
   });
 
   it("never offers you-decide on the engine card", () => {
@@ -251,7 +252,7 @@ describe("canPropose", () => {
   it("a remix: the parent's approved brief answers every topic not re-asked", () => {
     const parent = record(7, "approved");
     const wb = makeWb({
-      config: makeConfig({ studio: true }),
+      config: makeConfig(),
       importedFrom: { worldId: "sample-world", gameId: "parent-game" },
       brief: { records: [parent], approved: 7, nextVersion: 8 },
     });

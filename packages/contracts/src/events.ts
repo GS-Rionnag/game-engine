@@ -8,16 +8,14 @@ import {
   StudioAnswer,
   StudioQuestion,
 } from "./brief";
-import { Critique, FindingId, FindingRecord, Persona, PlaytestResult, Severity } from "./critics";
+import { Critique, FindingId, FindingRecord, Persona, Severity } from "./critics";
 import { DatasetSlug } from "./dataset";
 import {
   BotId,
   BotName,
   BotType,
-  DirectorQuestion,
   MessageKind,
   OrderId,
-  Slot,
   ThreadId,
   WaitReason,
 } from "./orchestrator";
@@ -33,47 +31,6 @@ import {
   SoundSource,
 } from "./project";
 import { FuzzResult, ProofResult } from "./tester-api";
-
-
-const FactId = z.string().regex(/^(char|place|obj|event|rule)\.[a-z0-9-]+$/);
-
-/** Id of a world entity: a legacy dotted fact id or a plain slug. The two patterns never overlap. */
-const WorldRef = z.union([FactId, DatasetSlug]).describe("A world entity id.");
-
-const Provenance = z
-  .discriminatedUnion("kind", [
-    z.strictObject({
-      kind: z.literal("canon"),
-      facts: z
-        .array(WorldRef)
-        .min(1)
-        .describe("Ids of the world entities that justify this element; at least one."),
-    }),
-    z.strictObject({
-      kind: z.literal("invented"),
-      buildsOn: z
-        .array(WorldRef)
-        .describe("Ids of the world entities this invention extends or stays consistent with."),
-      note: z.string().describe("One sentence on what was invented and why it fits the canon."),
-    }),
-  ])
-  .describe(
-    'Where this element comes from: "canon" if the world pack states it, "invented" if you made it up to fit.',
-  );
-
-const TilePos = z.strictObject({ x: z.number().int().min(0), y: z.number().int().min(0) });
-
-export const StageId = z.enum([
-  "director",
-  "lorekeeper",
-  "designer",
-  "writer",
-  "artist",
-  "builder",
-  "tester",
-  "canon",
-]);
-export type StageId = z.infer<typeof StageId>;
 
 export const BuildFailReason = z.enum([
   "cancelled",
@@ -144,30 +101,6 @@ export const EngineEvent = z.discriminatedUnion("type", [
     }, ONLY_IF_VALID),
   z.object({
     ...base,
-    type: z.literal("blueprint.patched"),
-    stage: StageId,
-    path: z.string(),
-    value: z.unknown(),
-    op: z.enum(["add", "update", "remove"]).optional(),
-    element: z
-      .object({
-        kind: z.enum(["room", "cast", "object", "clue", "dialogue"]),
-        id: z.string(),
-        placeId: WorldRef.optional(),
-        tile: TilePos.optional(),
-      })
-      .optional(),
-    provenance: Provenance.optional(),
-  }),
-  z.object({
-    ...base,
-    type: z.literal("test.result"),
-    ok: z.boolean(),
-    details: z.string(),
-    check: z.string().optional(),
-  }),
-  z.object({
-    ...base,
     type: z.literal("usage.updated"),
     status: z.string(),
     window: z.string().optional(),
@@ -175,15 +108,9 @@ export const EngineEvent = z.discriminatedUnion("type", [
     resetsAt: z.number().optional(),
     cacheReadTokens: z.number().int().nonnegative().optional(),
     cacheCreationTokens: z.number().int().nonnegative().optional(),
-    /** What one provider call cost; set on the per-call events, with the stage that made it. */
+    /** What one provider call cost; set on the per-call events, with the role whose run made it. */
     costUsd: z.number().nonnegative().optional(),
-    stage: StageId.optional(),
-  }),
-  z.object({
-    ...base,
-    type: z.literal("build.awaiting-answers"),
-    /** Agrees with the legacy `DirectorTurn.ask.questions` until D3 removes this event. */
-    questions: z.array(DirectorQuestion).min(1).max(5),
+    role: BotType.optional(),
   }),
   z.object({
     ...base,
@@ -238,7 +165,6 @@ export const EngineEvent = z.discriminatedUnion("type", [
     type: z.literal("order.queued"),
     orderId: OrderId,
     botId: BotId,
-    slot: Slot.optional(),
     waitReason: WaitReason.optional(),
     /** Studio orders: the globs the order may write, and its design module. */
     writes: z.array(PathGlob).min(1).max(20).optional(),
@@ -288,12 +214,6 @@ export const EngineEvent = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("order.interrupted"), orderId: OrderId }),
   z.object({
     ...base,
-    type: z.literal("order.stale"),
-    orderId: OrderId,
-    version: z.number().int().min(0),
-  }),
-  z.object({
-    ...base,
     type: z.literal("order.stalled"),
     orderId: OrderId,
     attempt: z.number().int().min(0),
@@ -309,7 +229,6 @@ export const EngineEvent = z.discriminatedUnion("type", [
     ...base,
     type: z.literal("workbench.versioned"),
     version: z.number().int().min(0),
-    slot: Slot.optional(),
     /** Studio: the project paths this version changed (at most 20 listed). */
     paths: z.array(ProjectPath).max(20).optional(),
   }),
@@ -337,12 +256,6 @@ export const EngineEvent = z.discriminatedUnion("type", [
         }),
       )
       .max(50),
-  }),
-  z.object({
-    ...base,
-    type: z.literal("playtest.result"),
-    version: z.number().int().min(0),
-    result: PlaytestResult,
   }),
   z.object({ ...base, type: z.literal("critic.finding"), finding: FindingRecord }),
   z.object({

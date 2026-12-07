@@ -28,6 +28,8 @@ export interface FsDeps {
   readonly platform: string;
   /** Recursive; answers the first folder it created, if any. */
   mkdir(path: string): Promise<string | undefined>;
+  /** One folder, exclusively: throws EEXIST when it is already there (a new game's folder). */
+  mkdirOne(path: string): Promise<void>;
   /** `"wx"` creates exclusively (a temp file); `"r"` reads a file or, off win32, a folder to fsync it. */
   open(path: string, flags: "r" | "wx"): Promise<FsHandle>;
   stat(path: string): Promise<FsStat>;
@@ -42,6 +44,9 @@ export interface FsDeps {
 export const nodeFs: FsDeps = {
   platform: process.platform,
   mkdir: (path) => mkdir(path, { recursive: true }),
+  mkdirOne: async (path) => {
+    await mkdir(path);
+  },
   open: (path, flags) => open(path, flags),
   stat: (path) => stat(path),
   rename,

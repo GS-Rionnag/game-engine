@@ -13,42 +13,45 @@
  *   and applies what the turn names by id: `say`, `cancel`, `retire`, `mute`, `waive`, `ask`. New bots
  *   and new orders get engine-assigned records, so they arrive as `bot.spawn` / `order.create`.
  *   `finish` arrives as `build.finish` once the gates pass.
- * - **Duplicate work (decision 5).** `order.create` runs `dupGuard`: `attach` keeps the order queued
- *   with `attachedTo` (it can't be admitted; the engine settles it when the target ends);
- *   `escalate` (≥ 2 failures on the slot) stores the order already `failed` with an "escalated"
- *   reason — the Director sees it as a kept failure in its delta — and doesn't count another failure.
- * - **Bounces per slot.** `failed` and `rejected` endings and failed completions (conflict, empty
- *   without noop) add one to `failuresBySlot[slot]`; `canceled` and `interrupted` don't.
- * - **Leases.** `order.admit` acquires (throws `LeaseHeld` if another order holds the slot) and
- *   re-resolves the order's read set; every terminal state releases; `input-required` keeps it
- *   (decision 10); a retry (`running → admitted`) keeps it. Studio builds lease path globs instead (below).
- * - **Stale (decision 4).** A content write marks live orders that read the slot at an older version
- *   `stale` (`order.stale` once); a completion whose inputs moved is still applied and flagged.
+ * - **Duplicate work (decision 5).** `order.create` runs `dupGuard` on the work key (a module, else the sorted
+ *   folded writes): `attach` keeps the order queued with `attachedTo` (it can't be admitted; the engine settles it
+ *   when the target ends); `escalate` (≥ 2 failures on the work) stores the order already `failed` with an
+ *   "escalated" reason — the Director sees it as a kept failure in its delta — and doesn't count another failure.
+ * - **Bounces per work item.** `failed` and `rejected` endings and failed completions add one to
+ *   `failuresByWork[key]`; `canceled` and `interrupted` don't. Every terminal state releases the order's leases;
+ *   `input-required` (decision 10) and a retry (`running → admitted`) keep them.
  *
- * Studio builds (`config.studio`, WO12.B1b, Phase N §2.2; the "studio" section below). A mystery build ignores every
- * studio action and completes orders by patch exactly as before.
- * - **Commits.** `order.complete` without a patch commits its `writes` through `files.ts`, all or nothing: the role's
+ * Files and records (WO12.B1b, Phase N §2.2; the second section below):
+ * - **Commits.** `order.complete` commits its `writes` through `files.ts`, all or nothing: the role's
  *   write roots, READ_ONLY_FOR_BOTS, the order's leased globs, the read set, `refusePath` and the limits. A stale read
  *   set re-runs the order (`order.rerun`, not a failure; the 4th stale commit fails and escalates); any other refusal
  *   fails the order with the refusal's code and message. A commit bumps `wb.version` once and emits `file.written` /
- *   `file.deleted` per path, then `workbench.versioned { paths }`. The committed read set is kept as `readSet`.
+ *   `file.deleted` per path, then `workbench.versioned { paths }`. The committed read set is kept as `reads`.
  * - **Engine writes.** `files.engine` follows the reason → paths table (`ENGINE_WRITE_PATHS`), never touches a path a
  *   live order has leased, and otherwise commits like a bot (versions bump, live readers go stale at their commit).
  *   A refused one throws `IllegalAction`: the engine builds it and must not journal it.
  * - **Records.** `design.set`, `game.write`, `build.result`, `strings.result`, `proof.result`, `fuzz.result` and
  *   `tester.report` store their record and emit its event (`tester.report` has none: `proof.result` carries the run).
+ *   A passed proof with a route is also kept as `passedProof` (a re-check replays it, WO12.B6); a fuzz's random wins
+ *   become one fuzz `FindingRecord` (`fuzzFindings`), dropped as fixed by a later fuzz without a win.
  *   `gate.result` / `canon.result` store `key`.
- * - **Host-only.** `budget.raise` is refused unless the record's origin is "host".
+ * - **Budgets (WO12.B9b).** `budget.raise` is refused unless the record's origin is "host", then goes through
+ *   `applyRaise` into `wb.limits` (a refused raise throws). A `crew.resume` that ends a budget pause (host origin
+ *   only) is the player's "continue": the paused limit goes up one step (`continueStep`) into `wb.limits`. The engine's
+ *   "Budget limit …" heads-up is display text only.
  * - **Glob leases (WO12.B3a).** `order.admit` resolves the order's write globs with `checkWrites` (its `writes`, else
  *   its spec's, else its module's paths; a refusal throws `IllegalAction` with the reason code) and leases them
  *   (`PathLeaseHeld` when one overlaps another order's glob, folded); the order keeps them as `writes`. `order.start`
  *   requires them held. Every terminal state releases them; a rerun, a retry and `input-required` keep them.
  * - **Roles without write roots** (director, archivist, inspector, tester, critic) complete with a report or a noop.
+ * - **Stall progress (WO12.B10).** `appliedWrites` (the stall counter's progress mark) counts a file commit, a
+ *   customer's round answers and brief approval, and a completed report of a role without write roots (not a noop):
+ *   the rounds, the brief and the proof would otherwise look like three stalled Director turns.
  *
  * Question rounds and the brief (WO12.B2, Phase N §2.2–§2.3; the checks live in the pure `brief-gate.ts`):
  * - **Rounds.** `questions.ask` appends the round as built (the engine builds cards from its `CardContext`; replay
- *   never rebuilds) → `questions.asked`. The studio `answers` variant answers the open round → `questions.answered`.
- *   The legacy variant still applies as before.
+ *   never rebuilds) → `questions.asked`. The round `answers` variant answers the open round → `questions.answered`.
+ *   The legacy variant (until Phase R) only records `request.answers`.
  * - **Brief.** `brief.propose` records the next version as `proposed` (an older pending proposal becomes
  *   `superseded`) → `brief.proposed`, with a diff against the approved version. `brief.approve` (host origin only)
  *   approves the pending proposal → `brief.approved`; with edits it records a new `by: "customer"` version, approved,
@@ -56,7 +59,7 @@
  *   edited text) and then as `brief.approved`. The record comes first; `brief.md` / `game.json` follow through
  *   `files.engine { reason: "brief" }` (Phase W+T A1). Past `MAX_BRIEF_RECORDS` the oldest superseded records go —
  *   never the approved one or the latest proposal; versions keep counting.
- * - **Host only.** The studio `answers` variant, `brief.approve` and `project.import` (a bot never decides for the user).
+ * - **Host only.** The round `answers` variant, `brief.approve` and `project.import` (a bot never decides for the user).
  * - **Remix.** `project.import` is the first action after `build.start`: the parent's files (paths and limits checked
  *   like engine writes; never `src/ce/**`, `dist/**`, `brief.md` or `game.json`, which the engine re-makes; all
  *   stamped with one version ≥ 1), its approved brief (`roundsAtApproval: 0`), design and `game.json`, and
@@ -69,6 +72,7 @@ import {
   BriefRecord as BriefRecordSchema,
   BuildFailReason,
   briefDiff,
+  CREDITS_FILES,
   DesignMeta,
   FILE_LIMITS,
   foldKey,
@@ -77,9 +81,9 @@ import {
   type OrderId,
   type OrderState,
   ProjectRef,
+  ProvenanceList,
   READ_ONLY_FOR_BOTS,
   ROLE_WRITE_ROOTS,
-  type Slot,
 } from "@ce/contracts";
 import {
   answerProblems,
@@ -90,6 +94,7 @@ import {
   orderGateProblem,
   roundProblems,
 } from "./brief-gate";
+import { applyRaise, budgetLimits, continueStep } from "./budgets";
 import {
   applyEngineWrites,
   type CommitResult,
@@ -101,14 +106,14 @@ import {
   MAX_STALE_PATHS,
   MAX_WRITES,
 } from "./files";
-import { checkCompletion, dupGuard, transition } from "./order-machine";
+import { FUZZ_PERSONA, fuzzFindings } from "./gates";
+import { checkCompletion, dupGuard, transition, workKey } from "./order-machine";
 import {
   acquire as acquireGlobs,
   checkWrites,
   heldBy,
   release as releaseGlobs,
 } from "./paths-leases";
-import { acquire, releaseAll, resolveReads } from "./slots";
 import type {
   BotRecord,
   BurrowAction,
@@ -117,12 +122,11 @@ import type {
   FileWrite,
   JournalOrigin,
   JournalRecord,
-  LeaseTable,
   OrderRecord,
   Workbench,
 } from "./types";
 import { designProblems } from "./validate";
-import { applyPatch, emptyWorkbench, isStaleAtCompletion, staleDependents } from "./workbench";
+import { emptyWorkbench } from "./workbench";
 
 /** An action that doesn't fit the workbench: unknown ids, a non-growing seq, a double finish… */
 export class IllegalAction extends Error {
@@ -161,24 +165,18 @@ function putBot(d: Draft, b: BotRecord): void {
   d.wb.bots = { ...d.wb.bots, [b.id]: b };
 }
 
-function bounce(d: Draft, slot: Slot | null): void {
-  if (slot === null) return;
-  d.wb.failuresBySlot = { ...d.wb.failuresBySlot, [slot]: (d.wb.failuresBySlot[slot] ?? 0) + 1 };
-}
-
 const queuedEvent = (o: OrderRecord): EventBody => ({
   type: "order.queued",
   orderId: o.id,
   botId: o.botId,
-  ...(o.slot !== null ? { slot: o.slot } : {}),
   ...(o.waitReason !== undefined ? { waitReason: o.waitReason } : {}),
 });
 
 type Ending = Exclude<OrderState, "queued" | "admitted" | "running" | "input-required">;
 
 /**
- * Moves `o` (with `extra` merged in) to a terminal state: releases its lease, stamps `endedAt`,
- * counts a bounce for `failed`/`rejected` (unless `counts` is false), emits the ending event
+ * Moves `o` (with `extra` merged in) to a terminal state: releases its leases, stamps `endedAt`,
+ * counts a bounce on its work for `failed`/`rejected` (unless `counts` is false), emits the ending event
  * (`completed` emits its own).
  */
 function end(
@@ -197,78 +195,14 @@ function end(
     ...(d.at !== undefined ? { endedAt: d.at } : {}),
   };
   putOrder(d, next);
-  d.wb.leases = releaseLeases(d.wb.leases, o.id);
-  if (counts && (to === "failed" || to === "rejected")) {
-    bounce(d, o.slot);
-    if (d.wb.config.studio) bounceWork(d, o);
-  }
+  d.wb.leases = releaseGlobs(d.wb.leases, o.id);
+  if (counts && (to === "failed" || to === "rejected")) bounceWork(d, o);
   const why = clip(reason ?? to, 500);
   if (to === "failed") d.events.push({ type: "order.failed", orderId: o.id, reason: why });
   else if (to === "rejected") d.events.push({ type: "order.rejected", orderId: o.id, reason: why });
   else if (to === "canceled") d.events.push({ type: "order.canceled", orderId: o.id });
   else if (to === "interrupted") d.events.push({ type: "order.interrupted", orderId: o.id });
   return next;
-}
-
-/** The table without any slot or glob `id` holds (a mystery table keeps having no `held` list). */
-function releaseLeases(l: LeaseTable, id: OrderId): LeaseTable {
-  const slots = releaseAll(l, id);
-  return l.held === undefined ? slots : releaseGlobs({ ...slots, held: l.held }, id);
-}
-
-function markStale(d: Draft, id: OrderId): void {
-  const o = d.wb.orders[id];
-  if (!o || o.stale) return;
-  putOrder(d, { ...o, stale: true });
-  d.events.push({ type: "order.stale", orderId: id, version: d.wb.version });
-}
-
-function complete(d: Draft, a: Extract<BurrowAction, { t: "order.complete" }>): void {
-  if (d.wb.config.studio && a.patch === undefined) {
-    studioComplete(d, a);
-    return;
-  }
-  const o = orderOf(d, a.orderId, a.t);
-  transition(o, "completed"); // legality first: a late result of an ended run throws, applies nothing
-  d.wb.costUsd += a.costUsd;
-  const paid: OrderRecord = {
-    ...o,
-    costUsd: o.costUsd + a.costUsd,
-    ...(a.memoKey !== undefined ? { memoKey: a.memoKey } : {}),
-  };
-  const check = checkCompletion(a.patch, a.noop);
-  if (!check.ok) {
-    end(d, paid, "failed", `${check.reason}: the run changed nothing and gave no noop reason`);
-    return;
-  }
-  const stale = isStaleAtCompletion(d.wb, paid);
-  const before = d.wb.version;
-  const patch = a.patch && a.patch.ops.length > 0 ? a.patch : undefined;
-  if (patch) {
-    const r = applyPatch(d.wb, paid, patch);
-    if (!r.ok) {
-      end(d, paid, "failed", `patch conflict: ${r.conflict.reason}`);
-      return;
-    }
-    d.wb = r.wb;
-  }
-  end(d, paid, "completed", undefined, {
-    ...(a.noop !== undefined ? { noop: a.noop } : {}),
-    ...(stale ? { stale: true } : {}),
-  });
-  if (patch && d.wb.version !== before) {
-    d.events.push({ type: "workbench.versioned", version: d.wb.version, slot: patch.slot });
-  }
-  d.events.push({
-    type: "order.completed",
-    orderId: o.id,
-    version: d.wb.version,
-    ...(a.noop !== undefined ? { noop: clip(a.noop, 300) } : {}),
-  });
-  if (stale && !o.stale) {
-    d.events.push({ type: "order.stale", orderId: o.id, version: d.wb.version });
-  }
-  if (patch) for (const id of staleDependents(d.wb, patch.slot)) markStale(d, id);
 }
 
 function directorTurn(d: Draft, a: Extract<BurrowAction, { t: "director.turn" }>): void {
@@ -292,12 +226,18 @@ function directorTurn(d: Draft, a: Extract<BurrowAction, { t: "director.turn" }>
   }
   for (const id of t.retire ?? []) retire(d, id, a.t);
   if (t.mute?.length) d.wb.mutes = [...d.wb.mutes, ...t.mute];
-  if (t.waive?.length) d.wb.waivers = [...d.wb.waivers, ...t.waive];
-  // Legacy (mystery) questions only: a studio round has no legacy card (B2 adds `questions.ask`; D1e drops this).
-  const legacyQuestions = t.ask?.questions ?? [];
-  if (legacyQuestions.length > 0) {
-    d.wb.questionCards = { used: d.wb.questionCards.used + 1, open: true };
-    d.events.push({ type: "build.awaiting-answers", questions: legacyQuestions });
+  if (t.waive?.length) {
+    // Only the customer waives a fuzz win (§2.4): a Director turn may not, whatever validate let through.
+    const fuzz = t.waive.find((w) =>
+      d.wb.findings.some((f) => f.id === w.findingId && f.persona === FUZZ_PERSONA),
+    );
+    if (fuzz && d.origin !== "host") {
+      throw new IllegalAction(
+        a.t,
+        `not-host: only the customer waives fuzz finding ${fuzz.findingId}`,
+      );
+    }
+    d.wb.waivers = [...d.wb.waivers, ...t.waive];
   }
 }
 
@@ -319,9 +259,10 @@ function createOrder(d: Draft, a: Extract<BurrowAction, { t: "order.create" }>):
     throw new IllegalAction(a.t, `order ${given.id} must be created queued, not ${given.state}`);
   }
   // The brief gate (§2.3) holds for every origin: engine orders never pass through validate (WO12.B4-fix).
-  const gate = d.wb.config.studio ? orderGateProblem(d.wb, given.botType) : null;
+  const gate = orderGateProblem(d.wb, given.botType);
   if (gate) refuseIf(a.t, [gate]);
-  const guard = dupGuard(d.wb, given.slot);
+  // The duplicate key is the work key (module, else sorted folded writes).
+  const guard = dupGuard(d.wb, given);
   const o = putOrder(d, {
     ...given,
     createdSeq: d.wb.seq,
@@ -335,7 +276,7 @@ function createOrder(d: Draft, a: Extract<BurrowAction, { t: "order.create" }>):
       d,
       o,
       "failed",
-      `escalated: slot ${o.slot} has failed ${guard.failures} times; re-plan it instead of retrying`,
+      `escalated: work ${workKey(d.wb, o) ?? o.id} has failed ${guard.failures} times; re-plan it instead of retrying`,
       {},
       false, // refused, not run: the escalation itself is not another failure
     );
@@ -347,40 +288,19 @@ function startOrder(d: Draft, a: Extract<BurrowAction, { t: "order.start" }>): v
   if (!Number.isInteger(a.attempt) || a.attempt < Math.max(1, o.attempt)) {
     throw new IllegalAction(a.t, `attempt ${a.attempt} of ${o.id} is below ${o.attempt} or 1`);
   }
-  if (o.slot !== null && !Object.hasOwn(a.readVersions, o.slot)) {
-    throw new IllegalAction(a.t, `read versions of ${o.id} must include its write slot ${o.slot}`);
+  const held = heldBy(d.wb.leases, o.id);
+  const missing = (o.writes ?? []).find((g) => !held.includes(g));
+  if (missing !== undefined) {
+    throw new IllegalAction(a.t, `order ${o.id} doesn't hold the lease on ${missing}`);
   }
-  if (o.slot !== null && d.wb.leases.writers[o.slot] !== o.id) {
-    throw new IllegalAction(a.t, `order ${o.id} doesn't hold the lease on ${o.slot}`);
-  }
-  if (d.wb.config.studio) {
-    const held = heldBy(d.wb.leases, o.id);
-    const missing = (o.writes ?? []).find((g) => !held.includes(g));
-    if (missing !== undefined) {
-      throw new IllegalAction(a.t, `order ${o.id} doesn't hold the lease on ${missing}`);
-    }
-  }
-  const { waitReason: _w, stale: _s, ...rest } = transition(o, "running");
+  const { waitReason: _w, ...rest } = transition(o, "running");
   putOrder(d, {
     ...rest,
     attempt: a.attempt,
-    readVersions: { ...a.readVersions },
     ...(o.startedAt === undefined && d.at !== undefined ? { startedAt: d.at } : {}),
   });
   d.events.push({ type: "order.started", orderId: o.id, attempt: a.attempt });
 }
-
-const isTestResult = (x: unknown): x is { ok: boolean; reasons: string[] } =>
-  typeof x === "object" &&
-  x !== null &&
-  typeof (x as { ok?: unknown }).ok === "boolean" &&
-  Array.isArray((x as { reasons?: unknown }).reasons);
-
-const isPlaytestResult = (x: unknown): x is NonNullable<Workbench["playtest"]>["result"] =>
-  typeof x === "object" &&
-  x !== null &&
-  typeof (x as { passed?: unknown }).passed === "boolean" &&
-  Array.isArray((x as { failures?: unknown }).failures);
 
 function gateResult(d: Draft, a: Extract<BurrowAction, { t: "gate.result" }>): void {
   d.wb.gates = {
@@ -393,18 +313,6 @@ function gateResult(d: Draft, a: Extract<BurrowAction, { t: "gate.result" }>): v
       ...(a.key !== undefined ? { key: a.key } : {}),
     },
   };
-  if (a.gate === "tester" && isTestResult(a.detail)) {
-    d.wb.tester = { atVersion: a.atVersion, result: a.detail };
-    d.events.push({
-      type: "test.result",
-      ok: a.passed,
-      details: clip(a.detail.reasons.join("\n"), 2000),
-      check: "tester",
-    });
-  } else if (a.gate === "playtest" && isPlaytestResult(a.detail)) {
-    d.wb.playtest = { atVersion: a.atVersion, result: a.detail };
-    d.events.push({ type: "playtest.result", version: a.atVersion, result: a.detail });
-  }
 }
 
 function canonResult(d: Draft, a: Extract<BurrowAction, { t: "canon.result" }>): void {
@@ -412,6 +320,8 @@ function canonResult(d: Draft, a: Extract<BurrowAction, { t: "canon.result" }>):
   d.wb.canon = {
     atVersion: a.atVersion,
     ...(a.key !== undefined ? { key: a.key } : {}),
+    // When the report arrived, so an Inspector ordered before it can't pass it (WO12.B7a-fix).
+    seq: d.wb.seq,
     report: a.report,
   };
   d.events.push({
@@ -427,26 +337,6 @@ function canonResult(d: Draft, a: Extract<BurrowAction, { t: "canon.result" }>):
       message: clip(i.message, 300),
     })),
   });
-}
-
-/**
- * Engine-only lock toggle. Locking keeps the version (decision 3: no content changed). Unlocking a
- * locked slot is a content change (spec §4.7): the version moves on, the slot is stamped with it and
- * `by: "engine"`, and live orders that read the slot become stale. A no-op when the state is unchanged.
- */
-function slotLock(d: Draft, a: Extract<BurrowAction, { t: "slot.lock" }>): void {
-  const cur = d.wb.slots[a.slot];
-  if (!cur) throw new IllegalAction(a.t, `there is no slot ${a.slot}`);
-  if ((cur.locked === true) === a.locked) return;
-  if (a.locked) {
-    d.wb.slots = { ...d.wb.slots, [a.slot]: { ...cur, locked: true } };
-    return;
-  }
-  const { locked: _l, ...rest } = cur;
-  d.wb.version += 1;
-  d.wb.slots = { ...d.wb.slots, [a.slot]: { ...rest, version: d.wb.version, by: "engine" } };
-  d.events.push({ type: "workbench.versioned", version: d.wb.version, slot: a.slot });
-  for (const id of staleDependents(d.wb, a.slot)) markStale(d, id);
 }
 
 function buildEnd(d: Draft, a: Extract<BurrowAction, { t: "build.finish" | "build.fail" }>): void {
@@ -468,16 +358,16 @@ function buildEnd(d: Draft, a: Extract<BurrowAction, { t: "build.finish" | "buil
 }
 
 function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
-  if (d.wb.config.studio && applyStudio(d, a)) return;
+  if (applyStudio(d, a)) return;
   switch (a.t) {
     case "answers": {
-      if ("round" in a) return; // studio answers: a mystery build ignores them
+      // The legacy variant (the round variant is handled above): recorded, nothing else.
+      if ("round" in a) return;
       const ids = new Set(a.answers.map((x) => x.questionId));
       d.wb.request = {
         ...d.wb.request,
         answers: [...d.wb.request.answers.filter((x) => !ids.has(x.questionId)), ...a.answers],
       };
-      d.wb.questionCards = { ...d.wb.questionCards, open: false };
       return;
     }
     case "customer.message":
@@ -516,12 +406,7 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
         throw new IllegalAction(a.t, `order ${o.id} is attached to ${o.attachedTo}`);
       }
       const { waitReason: _w, ...rest } = transition(o, "admitted");
-      if (d.wb.config.studio) {
-        admitStudio(d, rest, a.t);
-      } else {
-        d.wb.leases = acquire(d.wb.leases, o.slot, o.id);
-        putOrder(d, { ...rest, reads: resolveReads(o.botType, d.wb) });
-      }
+      admit(d, rest, a.t);
       d.events.push({ type: "order.admitted", orderId: o.id });
       return;
     }
@@ -566,9 +451,7 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
     case "order.requeue": {
       const o = orderOf(d, a.orderId, a.t);
       const {
-        readVersions: _r,
         endedAt: _e,
-        stale: _s,
         waitReason: _w,
         reason: _why,
         ...rest
@@ -581,9 +464,6 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
       return;
     case "canon.result":
       canonResult(d, a);
-      return;
-    case "slot.lock":
-      slotLock(d, a);
       return;
     case "message":
       d.wb.messages = [...d.wb.messages, { ...a.msg, seq: d.wb.seq }];
@@ -603,11 +483,20 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
         ...(a.resumesAt !== undefined ? { resumesAt: a.resumesAt } : {}),
       });
       return;
-    case "crew.resume":
-      if (!d.wb.crew.paused) throw new IllegalAction(a.t, "the crew is not paused");
+    case "crew.resume": {
+      const paused = d.wb.crew.paused;
+      if (!paused) throw new IllegalAction(a.t, "the crew is not paused");
+      // Only the customer continues past a budget pause: the engine journals the command with origin "host" (B10).
+      if (paused.reason === "budget" && d.origin !== "host") {
+        throw new IllegalAction(a.t, "not-host: only the customer continues past a budget pause");
+      }
+      // Resuming a budget pause is the player's "continue": the limit it is about goes up one step (WO12.B9b).
+      const step = paused.reason === "budget" ? continueStep(d.wb) : undefined;
+      if (step) d.wb.limits = step.limits;
       d.wb.crew = {};
       d.events.push({ type: "crew.resumed" });
       return;
+    }
     case "build.finish":
     case "build.fail":
       buildEnd(d, a);
@@ -615,22 +504,16 @@ function apply(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): void {
   }
 }
 
-// ── studio (WO12.B1b) ───────────────────────────────────────────────────────────────────────────
+// ── files and records (WO12.B1b) ───────────────────────────────────────────────────────────────────────────
 
 /** A stale read set re-runs an order at most this many times; the next stale commit fails and escalates. */
 export const MAX_RERUNS = 3;
 
 const LIVE_STATES: readonly OrderState[] = ["admitted", "running", "input-required"];
 
-/** The duplicate-work key (§2.2): the module id, else the sorted folded writes; none for orders that write nothing. */
-function workKey(o: OrderRecord): string | undefined {
-  if (o.module !== undefined) return o.module;
-  if (!o.writes?.length) return undefined;
-  return o.writes.map(foldKey).sort().join(",");
-}
-
+/** One more failure on the order's work key (order-machine's `workKey`, the one `dupGuard` reads). */
 function bounceWork(d: Draft, o: OrderRecord): void {
-  const key = workKey(o);
+  const key = workKey(d.wb, o);
   if (key === undefined) return;
   const failures = d.wb.failuresByWork ?? {};
   d.wb.failuresByWork = { ...failures, [key]: (failures[key] ?? 0) + 1 };
@@ -681,7 +564,8 @@ function rerun(d: Draft, o: OrderRecord, stalePaths: readonly string[]): void {
     );
     return;
   }
-  const { stale: _s, waitReason: _w, ...rest } = transition(o, "admitted");
+  // The stale run's memo key goes with it: the re-run records the key it is computed with (§8 B8 review).
+  const { waitReason: _w, memoKey: _m, ...rest } = transition(o, "admitted");
   putOrder(d, { ...rest, reruns: reruns + 1 });
   d.events.push({
     type: "order.rerun",
@@ -690,11 +574,8 @@ function rerun(d: Draft, o: OrderRecord, stalePaths: readonly string[]): void {
   });
 }
 
-/**
- * Studio admission: resolve the order's write globs (§2.1) and lease them with its slot, if it has one. The slot read
- * set is not re-resolved (studio roles have none; their read set is recorded at commit).
- */
-function admitStudio(d: Draft, o: OrderRecord, t: BurrowAction["t"]): void {
+/** Admission: resolve the order's write globs (§2.1) and lease them (its read set is recorded at commit). */
+function admit(d: Draft, o: OrderRecord, t: BurrowAction["t"]): void {
   const module = o.module ?? o.spec.module;
   const writes = o.writes ?? o.spec.writes;
   const w = checkWrites(
@@ -703,13 +584,7 @@ function admitStudio(d: Draft, o: OrderRecord, t: BurrowAction["t"]): void {
     d.wb,
   );
   if (!w.ok) throw new IllegalAction(t, `order ${o.id}: ${w.code}: ${w.message}`);
-  const prev = d.wb.leases;
-  const slots = acquire(prev, o.slot, o.id); // keeps only `writers`
-  d.wb.leases = acquireGlobs(
-    prev.held === undefined ? slots : { ...slots, held: prev.held },
-    o.id,
-    w.globs,
-  );
+  d.wb.leases = acquireGlobs(d.wb.leases, o.id, w.globs);
   putOrder(d, {
     ...o,
     ...(w.globs.length > 0 ? { writes: w.globs } : {}),
@@ -723,7 +598,7 @@ function makesFiles(o: OrderRecord): boolean {
   return (roots[o.botType]?.length ?? 0) > 0;
 }
 
-function studioComplete(d: Draft, a: Extract<BurrowAction, { t: "order.complete" }>): void {
+function complete(d: Draft, a: Extract<BurrowAction, { t: "order.complete" }>): void {
   const o = orderOf(d, a.orderId, a.t);
   transition(o, "completed"); // legality first: a late result of an ended run throws, applies nothing
   d.wb.costUsd += a.costUsd;
@@ -734,7 +609,7 @@ function studioComplete(d: Draft, a: Extract<BurrowAction, { t: "order.complete"
   };
   const writes = a.writes ?? [];
   const reads = a.reads ?? [];
-  if (writes.length === 0 && makesFiles(paid) && !checkCompletion(undefined, a.noop).ok) {
+  if (makesFiles(paid) && !checkCompletion(writes.length, a.noop).ok) {
     end(d, paid, "failed", "empty-without-noop: the run changed nothing and gave no noop reason");
     return;
   }
@@ -760,9 +635,12 @@ function studioComplete(d: Draft, a: Extract<BurrowAction, { t: "order.complete"
   }
   d.wb.files = r.files;
   d.wb.version = r.version;
-  if (r.changes.length > 0) d.wb.appliedWrites += 1;
+  // Progress for the stall counter: a file change, or the report of a role that makes none (a tester's verdict, an
+  // Inspector's ruling); a noop is neither (WO12.B10).
+  const reported = !makesFiles(paid) && a.report !== undefined && a.noop === undefined;
+  if (r.changes.length > 0 || reported) d.wb.appliedWrites += 1;
   end(d, paid, "completed", undefined, {
-    readSet: [...reads],
+    reads: [...reads],
     ...(a.report !== undefined ? { report: a.report } : {}),
     ...(a.noop !== undefined ? { noop: a.noop } : {}),
   });
@@ -778,17 +656,22 @@ function studioComplete(d: Draft, a: Extract<BurrowAction, { t: "order.complete"
 type EngineReason = Extract<BurrowAction, { t: "files.engine" }>["reason"];
 
 /**
- * Where each `files.engine` reason may write (Phase W+T A1). Besides these, `template` may create (never overwrite
- * or delete) paths outside ENGINE_OWNED that bots may write. The credits files join ENGINE_OWNED at A4. W11 and T24
- * build their actions to fit it. @public
+ * Where each `files.engine` reason may write (Phase W+T A1, narrowed in WO12.B9b). Besides these, `template` may
+ * create (never overwrite or delete) bot-writable paths under `TEMPLATE_CREATES` (`src/**`: never `design.md` or
+ * `assets/**`), and only in a new game: after a `project.import` the remix keeps the parent's code, so a template
+ * write outside `src/ce/**` is refused. The credits files are ENGINE_OWNED (A4). W11 and T24 build their actions
+ * to fit it. @public
  */
 export const ENGINE_WRITE_PATHS: Readonly<Record<EngineReason, readonly string[]>> = {
   brief: ["brief.md", "game.json"],
   template: ["src/ce/**"],
-  world: ["src/ce/**"],
+  world: ["src/ce/world-data.ts"],
   lore: ["lore/**"],
-  credits: ["assets/CREDITS.json", "sounds/CREDITS.json"],
+  credits: CREDITS_FILES,
 };
+
+/** Where a `template` write may create bot-writable files (create-only, never in a remix). @public */
+export const TEMPLATE_CREATES = "src/**";
 
 const coversSafe = (g: string, p: string): boolean => {
   try {
@@ -803,7 +686,12 @@ function engineWriteRefusal(d: Draft, reason: EngineReason, w: FileWrite): strin
   const p = w.path;
   if (!ENGINE_WRITE_PATHS[reason].some((g) => coversSafe(g, p))) {
     const botWritable = !READ_ONLY_FOR_BOTS.some((g) => coversSafe(g, p));
-    if (reason !== "template" || !botWritable) return `a ${reason} write may not touch "${p}"`;
+    if (reason !== "template" || !botWritable || !coversSafe(TEMPLATE_CREATES, p)) {
+      return `a ${reason} write may not touch "${p}"`;
+    }
+    if (d.wb.importedFrom !== undefined) {
+      return `a remix keeps its parent's code: a template may not create "${p}"`;
+    }
     if ("deleted" in w) return `a template may not delete "${p}"`;
     const cur = d.wb.files?.[foldKey(p)];
     if (cur && !cur.deleted) return `a template may not overwrite "${p}"`;
@@ -1012,8 +900,6 @@ function untouched(wb: Workbench): boolean {
     wb.version === 0 &&
     Object.keys(wb.gates).length === 0 &&
     wb.canon === undefined &&
-    wb.tester === undefined &&
-    wb.playtest === undefined &&
     wb.findings.length === 0 &&
     wb.waivers.length === 0 &&
     wb.design === undefined &&
@@ -1028,6 +914,7 @@ function untouched(wb: Workbench): boolean {
     wb.questions === undefined &&
     wb.brief === undefined &&
     wb.importedFrom === undefined &&
+    wb.provenance === undefined &&
     Object.keys(wb.orders).length === 0 &&
     wb.turns.length === 0
   );
@@ -1093,6 +980,23 @@ function importFiles(d: Draft, a: Extract<BurrowAction, { t: "project.import" }>
   emitChanges(d, changes);
 }
 
+/** The parent's provenance records (A4): valid, one per file, each naming an imported file by path and hash. */
+function importedProvenance(a: Extract<BurrowAction, { t: "project.import" }>) {
+  if (a.provenance === undefined) return [];
+  const list = ProvenanceList.safeParse(a.provenance);
+  if (!list.success) throw new IllegalAction(a.t, "the parent's provenance is not valid");
+  const hashes = new Map(a.files.map((f) => [foldKey(f.path), "hash" in f ? f.hash : undefined]));
+  for (const p of list.data) {
+    if (hashes.get(foldKey(p.path)) !== p.sha256) {
+      throw new IllegalAction(
+        a.t,
+        `provenance for "${p.path}" names no imported file with its hash`,
+      );
+    }
+  }
+  return list.data;
+}
+
 function importProject(d: Draft, a: Extract<BurrowAction, { t: "project.import" }>): void {
   requireHost(d, a.t, "remixes a game");
   if (!untouched(d.wb)) {
@@ -1109,8 +1013,10 @@ function importProject(d: Draft, a: Extract<BurrowAction, { t: "project.import" 
   }
   if (!game.success) throw new IllegalAction(a.t, "the parent's game.json is not valid");
   if (design && !design.success) throw new IllegalAction(a.t, "the parent's design is not valid");
+  const provenance = importedProvenance(a);
   importFiles(d, a);
   d.wb.importedFrom = from.data;
+  if (provenance.length > 0) d.wb.provenance = provenance;
   d.wb.game = game.data;
   d.events.push({ type: "game.updated", game: game.data });
   if (design?.success) {
@@ -1132,7 +1038,7 @@ function importProject(d: Draft, a: Extract<BurrowAction, { t: "project.import" 
   });
 }
 
-/** The studio actions; true when `a` was one (handled here). The legacy `answers` variant falls through. */
+/** The file and record actions; true when `a` was one (handled here). The legacy `answers` variant falls through. */
 function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): boolean {
   switch (a.t) {
     case "questions.ask":
@@ -1141,12 +1047,14 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     case "answers":
       if (!("round" in a)) return false;
       answerRound(d, a);
+      d.wb.appliedWrites += 1; // the customer moved: progress for the stall counter (WO12.B10)
       return true;
     case "brief.propose":
       proposeBrief(d, a);
       return true;
     case "brief.approve":
       approveBrief(d, a);
+      d.wb.appliedWrites += 1;
       return true;
     case "project.import":
       importProject(d, a);
@@ -1201,23 +1109,32 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     }
     case "proof.result":
       d.wb.proof = a.result;
+      // The last passed route survives a failed re-check: the next re-check replays it (WO12.B6).
+      if (a.result.passed && a.result.route) d.wb.passedProof = a.result;
       d.events.push({ type: "proof.result", result: a.result });
       return true;
-    case "fuzz.result":
+    case "fuzz.result": {
       d.wb.fuzz = a.result;
+      // A random win is a fuzz finding that blocks `finish` until fixed or waived (§2.4, WO12.B6).
+      const findings = fuzzFindings(d.wb, a.result);
+      if (findings !== d.wb.findings) d.wb.findings = findings;
       d.events.push({ type: "fuzz.result", result: a.result });
       return true;
+    }
     case "tester.report":
       orderOf(d, a.orderId, a.t);
       d.wb.testerReports = { ...d.wb.testerReports, [a.orderId]: a.report };
       return true;
-    case "budget.raise":
+    case "budget.raise": {
       if (d.origin !== "host") {
         throw new IllegalAction(a.t, "only the customer raises a budget (host origin)");
       }
-      // TODO(B9): apply B9's pure `applyRaise` (each value strictly above the current one, at least one given).
-      // B9 had not merged when B1b landed: a host raise is accepted and changes nothing yet.
+      const { t: _t, ...raise } = a;
+      const r = applyRaise(budgetLimits(d.wb), raise);
+      if (!r.ok) throw new IllegalAction(a.t, r.reason);
+      d.wb.limits = r.limits;
       return true;
+    }
     default:
       return false;
   }
@@ -1235,7 +1152,7 @@ function start(
 
 /**
  * Applies one action. Returns the next workbench (a new object; `wb` and `a` are never mutated) and
- * the §4.9 events it implies, in order. Throws `IllegalAction`, `IllegalTransition` or `LeaseHeld`
+ * the §4.9 events it implies, in order. Throws `IllegalAction`, `IllegalTransition` or `PathLeaseHeld`
  * when the action doesn't fit the state (the engine must not journal such an action).
  * `meta` is the journal record's `seq`, `at` and `origin` (see the module notes; `fold` passes the record).
  */

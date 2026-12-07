@@ -32,11 +32,8 @@ const TYPES = Object.keys(LOOKS) as BotType[];
 const NAMES: Partial<Record<BotType, string>> = {
   director: "Marlo Threadwell",
   archivist: "Dot Inkwhistle",
-
   scribe: "Wren Quillby",
   artist: "Vi Smudgely",
-  tinker: "Bolt McFiddle",
-  tuner: "Knobs Ottoline",
   inspector: "Sage Lookwell",
   critic: "Grit Harrumph",
 };
@@ -45,9 +42,6 @@ const WORK: Partial<Record<BotType, string>> = {
 
 
 
-
-  tinker: "Bolting rooms 2–5 together. Door 3 still sticks.",
-  tuner: "Clues bunch up in room 2. Moving the spoon to room 4.",
 
   critic: "Won in 41 seconds. That is not a mystery.",
 };
@@ -133,7 +127,7 @@ function Row({ type, replay }: { type: BotType; replay: number }) {
 const sheetPlay: Story["play"] = async ({ canvas }) => {
   await expect(
     canvas.getAllByRole("button", {
-      name: /, (Director|Archivist|Planner|Scribe|Artist|Tinker|Tuner|Inspector|Speedrunner), /,
+      name: /, (Director|Archivist|Scribe|Artist|Inspector|Speedrunner), /,
     }),
   ).toHaveLength(TYPES.length * BOT_STATES.length);
   await expect(
@@ -395,14 +389,14 @@ const CROWD: CrowdBot[] = [
     roleLabel: "Lore Keeper",
   },
   {
-    type: "planner",
+    type: "designer",
     variant: 0,
     state: "working",
 
-    roleLabel: "Case Maker",
-    bubble: WORK.planner,
+    roleLabel: "Designer",
+    bubble: "Drafting the jump arc. Three tiles, one coyote beat.",
   },
-  { type: "planner", variant: 1, state: "idle", name: "Mags Cluegrove", roleLabel: "Case Maker" },
+  { type: "designer", variant: 1, state: "idle", name: "Mags Cluegrove", roleLabel: "Designer" },
   {
     type: "scribe",
     variant: 0,
@@ -444,22 +438,22 @@ const CROWD: CrowdBot[] = [
     roleLabel: "Paint Slinger",
   },
   {
-    type: "tinker",
+    type: "coder",
     variant: 0,
     state: "working",
     name: "Bolt McFiddle",
-    roleLabel: "Fixer",
-    bubble: WORK.tinker,
+    roleLabel: "Coder",
+    bubble: "Wiring the jump to the input map. Door 3 still sticks.",
   },
   {
-    type: "tinker",
+    type: "coder",
     variant: 1,
     state: "queued",
     name: "Cog Spanneroo",
-    roleLabel: "Fixer",
+    roleLabel: "Coder",
     waitReason: "memory",
   },
-  { type: "tuner", variant: 0, state: "idle", name: "Knobs Ottoline", roleLabel: "Tuner" },
+  { type: "builder", variant: 0, state: "idle", name: "Knobs Ottoline", roleLabel: "Builder" },
   {
     type: "inspector",
     variant: 0,
@@ -553,7 +547,7 @@ export const CrowdOf20: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
     await expect(canvasElement.querySelectorAll(".ce-bot")).toHaveLength(20);
     await expect(canvasElement.querySelectorAll('.ce-bot[data-state="working"]')).toHaveLength(3);
-    await userEvent.click(canvas.getByRole("button", { name: /^Bolt McFiddle, Fixer, working$/ }));
+    await userEvent.click(canvas.getByRole("button", { name: /^Bolt McFiddle, Coder, working$/ }));
     await expect(canvas.getByText("Peek: Bolt McFiddle")).toBeVisible();
   },
 };
@@ -598,9 +592,9 @@ export const Interactive: Story = {
   parameters: { layout: "fullscreen" },
   render: () => <Follow />,
   play: async ({ canvas, userEvent }) => {
-    const tinker = canvas.getByRole("button", { name: "Bolt McFiddle, Tinker, idle" });
-    await userEvent.hover(tinker);
-    await expect(tinker).toBeVisible();
-    await userEvent.unhover(tinker);
+    const artist = canvas.getByRole("button", { name: "Vi Smudgely, Artist, idle" });
+    await userEvent.hover(artist);
+    await expect(artist).toBeVisible();
+    await userEvent.unhover(artist);
   },
 };

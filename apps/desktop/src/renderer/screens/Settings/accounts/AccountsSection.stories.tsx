@@ -4,10 +4,16 @@ import { AccountsSection } from "./AccountsSection";
 import {
   FIXTURE_ACCOUNTS as A,
   FIXTURE_CANDIDATES as C,
+  FIXTURE_USAGE,
   installAccounts,
   type MockAccountsApi,
+  type MockUsageApi,
   mockAccounts,
+  mockUsage,
   FIXTURE_STATUS as S,
+  USAGE_NOW,
+  usageFor,
+  usageSnapshot,
 } from "./mock-accounts";
 
 /** Each story builds its own mock in `beforeEach` and installs it as `window.ce.accounts`. */
@@ -502,5 +508,95 @@ export const FoundNone: Story = {
     await canvas.findByTestId("account-card-claude-default");
     await userEvent.click(canvas.getByRole("button", { name: "Look for Claude folders" }));
     await expect(await canvas.findByTestId("accounts-found-none")).toBeVisible();
+  },
+};
+
+/** Usage on the cards (WO12.U6b): one shared subscription, each card its own account's numbers. */
+let usageApi: MockUsageApi;
+
+const withUsage = (): Story => ({
+  render: (args) => <AccountsSection {...args} usageApi={usageApi} usageNow={USAGE_NOW} />,
+  beforeEach: () => {
+    api = mockAccounts({
+      accounts: [A.personal, A.work, A.lab],
+      defaultAccountId: A.personal.id,
+      statuses: { [A.personal.id]: S.signedIn, [A.work.id]: S.signedIn, [A.lab.id]: S.signedOut },
+    });
+    usageApi = mockUsage(
+      usageSnapshot([
+        usageFor(A.personal.id, FIXTURE_USAGE.healthy),
+        usageFor(A.work.id, FIXTURE_USAGE.stale),
+        usageFor(A.lab.id, FIXTURE_USAGE.healthy),
+      ]),
+    );
+    return installAccounts(api);
+  },
+});
+
+/** Signed-in cards show their windows; the signed-out card shows nothing, whatever the snapshot holds. */
+export const UsageOnCards: Story = {
+  globals: light,
+  ...withUsage(),
+  play: async ({ canvasElement }) => {
+    const personal = card(canvasElement, "claude-default");
+    await waitFor(() =>
+      expect(within(personal).getByTestId("account-usage-session:five_hour")).toHaveTextContent(
+        /12%s*left/,
+      ),
+    );
+    await expect(
+      within(card(canvasElement, "claude-work")).getByTestId("account-usage-note"),
+    ).toHaveTextContent("Couldn't refresh usage");
+    await waitFor(() =>
+      expect(
+        within(card(canvasElement, "claude-lab")).getByTestId("account-status"),
+      ).toHaveTextContent("Signed out"),
+    );
+    await expect(
+      within(card(canvasElement, "claude-lab")).queryByTestId("account-usage"),
+    ).toBeNull();
+    // One subscription and one get for the whole section; nothing polls.
+    await expect(usageApi.listenerCount()).toBe(1);
+    await expect(usageApi.get).toHaveBeenCalledTimes(1);
+    await expect(usageApi.refresh).not.toHaveBeenCalled();
+  },
+};
+export const UsageOnCardsDark: Story = { ...UsageOnCards, globals: dark };
+
+/** A snapshot pushed by main updates the card in place, with no request from here. */
+export const UsageLiveUpdate: Story = {
+  globals: light,
+  ...withUsage(),
+  play: async ({ canvasElement }) => {
+    const personal = card(canvasElement, "claude-default");
+    const session = () => within(personal).getByTestId("account-usage-session:five_hour");
+    await waitFor(() => expect(session()).toHaveTextContent(/12%s*left/));
+    usageApi.push(
+      usageSnapshot(
+        [
+          usageFor(A.personal.id, FIXTURE_USAGE.plenty),
+          usageFor(A.work.id, FIXTURE_USAGE.stale),
+          usageFor(A.lab.id, FIXTURE_USAGE.healthy),
+        ],
+        USAGE_NOW + 1000,
+      ),
+    );
+    await waitFor(() => expect(session()).toHaveTextContent(/69%s*left/));
+    await expect(usageApi.get).toHaveBeenCalledTimes(1);
+    await expect(usageApi.refresh).not.toHaveBeenCalled();
+  },
+};
+
+/** Try again on one card asks main to refresh that account only. */
+export const UsageRetryOneAccount: Story = {
+  globals: light,
+  ...withUsage(),
+  play: async ({ canvasElement, userEvent }) => {
+    const work = card(canvasElement, "claude-work");
+    await userEvent.click(await within(work).findByTestId("account-usage-retry"));
+    await expect(usageApi.refresh).toHaveBeenCalledWith({
+      provider: "claude",
+      accountId: "claude-work",
+    });
   },
 };

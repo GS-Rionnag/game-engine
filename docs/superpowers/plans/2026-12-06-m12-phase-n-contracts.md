@@ -216,6 +216,8 @@ Tester `{ verdict, reason, evidence: EvidenceRef[1..6], findings ≤8 }` (the ro
   collected at build end). The reducer refuses writes outside the order's leased globs or failing `refusePath`/limits.
 - **Staleness = the read set.** If any `reads[i]` path's version moved by commit time, the commit is refused and the order
   re-runs on fresh files (`order.rerun`, not counted as a failure; after 3 reruns it fails and escalates). No per-write ifVersion.
+  The committed read set is kept on the order as `OrderRecord.reads: ReadEntry[]` (B0's `readSet`, renamed at D1e once
+  the slot `reads` went).
 - **Leases at admission stay**: `PathLeases { held: { glob, order }[] }`, acquire iff no folded overlap.
 - **Records:** `wb.files: Record<foldKey, FileEntry & { path }>`, `wb.questions: { rounds: QuestionRound[] }`,
   `wb.brief: { records: BriefRecord[] ≤20, approved?: int, nextVersion: int }` (past 20 the reducer drops the oldest
@@ -536,3 +538,14 @@ finding the user may waive after one fix attempt.
 - **B3b review (accept) → next state.ts order / B10:** `state.ts` ~L320 must call `dupGuard(d.wb, given.slot, given)` (else
   the studio duplicate guard never fires in the reducer); B10 fails each `Schedule.refused` order exactly once
   (`order.end failed`); dedupe the two `workKey` implementations (state.ts ~L624 vs order-machine).
+- **B10 + C4 (merged; review: accept) → Phase R / Q / T:** an exception inside `afterOrder` (build/proof/recheck) fails
+  the build as `engine-crashed` — T13/Q must journal a failed `build.result`/`proof.result` instead of throwing; checks
+  run on the engine's single queue, so Director turns wait during a build (move heavy checks off-queue in Phase R/T14).
+  Count a tester report as progress only when its verdict/failure changes (else a tester repeating one failure resets
+  the stall counter forever). A chat message during an open round gets no reply until it's answered (by design; say so
+  in the UI). `RoleRun.role` still typed `BotType` (trivial). Remix re-ask of unavailable parent art/sound sources /
+  missing slugs: owned by Phase R's Director prompt. Until Phase Q supplies `testerProof`, studio builds can't finish.
+- **D2 (merged; review: accept) → Phase U / D3:** nothing emits the Director plan lines' new `plan` field yet —
+  Phase U builds the rail's Questions/Brief lines from `questions.asked` / `brief.proposed`. The chat hold during an
+  open round should also cover a brief awaiting approval (the engine blocks there too) — Phase U. D3 deletes the two
+  "retired event changes nothing" tests in `burrow-state.test.ts` with the events.

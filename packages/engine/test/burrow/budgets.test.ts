@@ -7,12 +7,10 @@ import {
   budgetLimits,
   checkBudgets,
   continueStep,
-  DEFAULT_WALL_CLOCK_MS,
   decideBudget,
-  MAX_BOUNCES_PER_SLOT,
+  MAX_BOUNCES_PER_WORK,
   MAX_DIRECTOR_TURNS,
   MAX_ORDERS,
-  MAX_QUESTION_CARDS,
   type OrderRecord,
   type TurnRecord,
   type Workbench,
@@ -78,8 +76,8 @@ describe("checkBudgets", () => {
 
   describe("time", () => {
     it("is not a budget: a build any age is inside every budget", () => {
-      const wb = makeWb({ config: makeConfig({ wallClockMs: 10_000 }) });
-      expect(check(wb, START + 100 * DEFAULT_WALL_CLOCK_MS)).toEqual({
+      const wb = makeWb();
+      expect(check(wb, START + 100 * 3_600_000)).toEqual({
         exceeded: [],
         warn: [],
         stall: 0,
@@ -88,34 +86,26 @@ describe("checkBudgets", () => {
     });
   });
 
-  describe("bounces per slot", () => {
-    it(`${MAX_BOUNCES_PER_SLOT} bounces warn (the one escalation is next); one more is exceeded (fails its order, not the build)`, () => {
-      const one = check(makeWb({ failuresBySlot: { case: MAX_BOUNCES_PER_SLOT - 1 } }));
+  describe("bounces per work item", () => {
+    it(`${MAX_BOUNCES_PER_WORK} bounces warn (the one escalation is next); one more is exceeded (fails its order, not the build)`, () => {
+      const one = check(makeWb({ failuresByWork: { hud: MAX_BOUNCES_PER_WORK - 1 } }));
       expect(one).toMatchObject({ exceeded: [], warn: [] });
 
-      const at = check(makeWb({ failuresBySlot: { case: MAX_BOUNCES_PER_SLOT } }));
+      const at = check(makeWb({ failuresByWork: { hud: MAX_BOUNCES_PER_WORK } }));
       expect(kinds(at.warn)).toEqual(["bounces"]);
-      expect(at.warn[0]?.slot).toBe("case");
+      expect(at.warn[0]?.work).toBe("hud");
 
       const over = check(
-        makeWb({ failuresBySlot: { "dialogue/owl": MAX_BOUNCES_PER_SLOT + 1, case: 0 } }),
+        makeWb({ failuresByWork: { "src/a.ts": MAX_BOUNCES_PER_WORK + 1, hud: 0 } }),
       );
       expect(over.exceeded).toEqual([
-        expect.objectContaining({ kind: "bounces", slot: "dialogue/owl" }),
+        expect.objectContaining({ kind: "bounces", work: "src/a.ts" }),
       ]);
     });
 
-    it("reports every slot, sorted", () => {
-      const r = check(makeWb({ failuresBySlot: { lore: 3, case: 3 } }));
-      expect(r.exceeded.map((x) => x.slot)).toEqual(["case", "lore"]);
-    });
-  });
-
-  describe("question cards", () => {
-    it(`${MAX_QUESTION_CARDS} cards used is exceeded (no more cards)`, () => {
-      expect(check(makeWb({ questionCards: { used: 1, open: false } })).exceeded).toEqual([]);
-      const r = check(makeWb({ questionCards: { used: MAX_QUESTION_CARDS, open: false } }));
-      expect(kinds(r.exceeded)).toEqual(["cards"]);
+    it("reports every work item, sorted", () => {
+      const r = check(makeWb({ failuresByWork: { lore: 3, hud: 3 } }));
+      expect(r.exceeded.map((x) => x.work)).toEqual(["hud", "lore"]);
     });
   });
 
@@ -144,7 +134,7 @@ describe("checkBudgets", () => {
   });
 
   it("is pure: the workbench is not mutated", () => {
-    const wb = makeWb({ turns: turns([0, 0, 0]), failuresBySlot: { case: 3 }, costUsd: 11 });
+    const wb = makeWb({ turns: turns([0, 0, 0]), failuresByWork: { hud: 3 }, costUsd: 11 });
     const copy = structuredClone(wb);
     check(wb);
     expect(wb).toEqual(copy);
@@ -234,7 +224,7 @@ describe("decideBudget", () => {
   });
 
   it("never reads time: a build of any age decides the same", () => {
-    const wb = makeWb({ config: makeConfig({ wallClockMs: 1, softCapUsd: 5, hardCapUsd: 10 }) });
+    const wb = makeWb({ config: makeConfig({ softCapUsd: 5, hardCapUsd: 10 }) });
     expect(decideBudget(wb)).toEqual({ ok: true });
   });
 
@@ -349,15 +339,8 @@ describe("applyRaise", () => {
   });
 });
 
-describe("continued limits", () => {
+describe("continued limits (stored in wb.limits, WO12.B9b)", () => {
   const cfg = makeConfig({ softCapUsd: 5, hardCapUsd: 10 });
-  const note = (text: string, seq: number) => ({
-    seq,
-    from: "engine" as const,
-    to: "director",
-    kind: "heads-up" as const,
-    text,
-  });
 
   it.each([
     ["cost", { costUsd: 10 }, "Budget limit cost: 15.00.", { hardCapUsd: 15 }],
@@ -376,13 +359,9 @@ describe("continued limits", () => {
   ] as const)("continueStep lifts the %s limit one step", (which, over, text, lifted) => {
     const wb = makeWb({ config: cfg, ...over });
     const step = continueStep(wb);
-    expect(step).toMatchObject({ which });
+    expect(step).toMatchObject({ which, limits: lifted });
     expect(step?.text.startsWith(text)).toBe(true);
-    const next = makeWb({
-      config: cfg,
-      ...over,
-      messages: [note(step?.text ?? "", 1)],
-    });
+    const next = makeWb({ config: cfg, ...over, limits: step?.limits });
     expect(budgetLimits(next)).toMatchObject(lifted);
     expect(decideBudget(next)).not.toHaveProperty("pause");
   });
@@ -391,33 +370,47 @@ describe("continued limits", () => {
     expect(continueStep(makeWb({ config: cfg }))).toBeUndefined();
   });
 
+  it("an overshoot steps from what was used, not from the limit", () => {
+    // Limit $10, spent $16: the next pause is at $21, not at $15 (which would re-pause at once).
+    const cost = continueStep(makeWb({ config: cfg, costUsd: 16 }));
+    expect(cost).toMatchObject({ which: "cost", limit: 21, limits: { hardCapUsd: 21 } });
+    const many = continueStep(makeWb({ config: cfg, orders: orders(MAX_ORDERS + 7) }));
+    expect(many).toMatchObject({ which: "orders", limit: MAX_ORDERS + 7 + 50 });
+  });
+
   it("a continued limit does not hide the others", () => {
     const wb = makeWb({
       config: cfg,
       costUsd: 10,
       orders: orders(MAX_ORDERS),
-      messages: [note("Budget limit cost: 15.00. The player continued.", 1)],
+      limits: { hardCapUsd: 15, maxOrders: MAX_ORDERS, maxDirectorTurns: MAX_DIRECTOR_TURNS },
     });
     expect(decideBudget(wb)).toMatchObject({ pause: "budget", which: "orders" });
+    // The next continue lifts the orders and keeps the earlier cost step.
+    expect(continueStep(wb)?.limits).toEqual({
+      hardCapUsd: 15,
+      maxOrders: MAX_ORDERS + 50,
+      maxDirectorTurns: MAX_DIRECTOR_TURNS,
+    });
   });
 
-  it("steps stack: each continue lifts from the limit before it; the last note wins", () => {
+  it("engine messages no longer change the limits: they are display text only", () => {
     const wb = makeWb({
       config: cfg,
       messages: [
-        note("Budget limit orders: 250. x", 1),
-        note("Budget limit orders: 300. x", 2),
-        note("not a limit note", 3),
+        {
+          seq: 1,
+          from: "engine",
+          to: "director",
+          kind: "heads-up",
+          text: "Budget limit orders: 999. x",
+        },
       ],
     });
-    expect(budgetLimits(wb).maxOrders).toBe(300);
-  });
-
-  it("only the engine's heads-ups count", () => {
-    const wb = makeWb({
-      config: cfg,
-      messages: [{ ...note("Budget limit orders: 999. x", 1), from: "customer" as never }],
+    expect(budgetLimits(wb)).toEqual({
+      hardCapUsd: 10,
+      maxOrders: MAX_ORDERS,
+      maxDirectorTurns: MAX_DIRECTOR_TURNS,
     });
-    expect(budgetLimits(wb).maxOrders).toBe(MAX_ORDERS);
   });
 });

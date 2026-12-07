@@ -232,7 +232,7 @@ export const StyleA: Story = { render: () => <FullSheet index={0} />, play: shee
 export const StyleB: Story = { render: () => <FullSheet index={1} />, play: sheetPlay };
 export const StyleC: Story = { render: () => <FullSheet index={2} />, play: sheetPlay };
 
-const COMPARE: BotTypeId[] = ["director", "scribe", "tinker", "inspector"];
+const COMPARE: BotTypeId[] = ["director", "scribe", "artist", "inspector"];
 /** The Director + three types, idle and working, in all three styles, light and dark. */
 export const Compare: Story = {
   render: () => (

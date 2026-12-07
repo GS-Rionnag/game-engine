@@ -4,10 +4,10 @@
  * Source: docs/superpowers/work-orders/2026-12-06-m11-b2-split.md § `types.ts`.
  * `@public` marks frozen types whose users land in later work orders (it keeps knip from flagging them).
  *
- * Studio (WO12.B0, Phase N §2.2–§2.5): every studio type is here, optional or additive, beside the mystery
- * ones. Nothing emits the new actions yet and `reduce` ignores them; B1b/B2 wire them, D1e drops the slots.
+ * Files and records replace slots (WO12.B0, Phase N §2.2–§2.5; the slots went at D1e).
  */
 import type {
+  AssetProvenance,
   BotId,
   BotName,
   BotType,
@@ -15,7 +15,6 @@ import type {
   BriefEdits,
   BriefRecord,
   BuildResult,
-  CanonClaim,
   CrewSize,
   CriticPanel,
   DesignMeta,
@@ -35,14 +34,12 @@ import type {
   OrderSpec,
   OrderState,
   PathGlob,
-  PlaytestResult,
   ProjectPath,
   ProjectRef,
   ProofResult,
   ProviderId,
   QuestionRound,
   Sha256,
-  Slot,
   StringsReport,
   StudioAnswer,
   TesterVerdict,
@@ -50,9 +47,6 @@ import type {
   WaitReason,
 } from "@ce/contracts";
 import type { CanonV2Report } from "../checks/canon-v2";
-
-/** A tester's verdict as the workbench records it (the tester itself is injected, not imported). */
-export type TestResult = { ok: boolean; reasons: string[] };
 
 /**
  * An engine event before the emitter stamps `buildId`, `seq` and `at` onto it: every `EngineEvent` variant
@@ -78,17 +72,6 @@ export interface ResourceSnapshot {
   cpus: number;
 }
 
-/** The kind part of a `Slot`: `dialogue/<id>` → `"dialogue"`, `art/<id>` → `"art"`. Parse with `slotKind`. */
-export type SlotKind =
-  | "lore"
-  | "case"
-  | "board"
-  | "dialogue"
-  | "art"
-  | "blueprint"
-  | "report"
-  | "tuning";
-
 /**
  * The dataset lookup `validate.ts` needs (refs must exist). Structural: canon-v2's `DatasetIndex`
  * (from `indexDataset`) satisfies it as-is.
@@ -98,36 +81,7 @@ export interface DatasetIndex {
   readonly bySlug: ReadonlyMap<string, unknown>;
 }
 
-/** One change to one field of a slot's value. @public */
-export type FieldOp =
-  | { op: "set"; field: string; value: unknown }
-  /** Append items to a list field; items whose `id` is already present are skipped (dedupe by id). */
-  | { op: "append"; field: string; items: { id: string }[] }
-  | { op: "remove"; field: string; ids: string[] };
-
-/** A bot's result: field ops on its one write slot, plus the canon claims its text makes. @public */
-export interface Patch {
-  slot: Slot;
-  ops: FieldOp[];
-  claims?: CanonClaim[];
-}
-
-/** `owned`: a scalar that conflicts when changed since the order read it; `append`: a list that merges. @public */
-export type MergeRule = "owned" | "append";
-
-/** @public */
-export interface SlotEntry {
-  value: Record<string, unknown>;
-  /** The `Workbench.version` of the last write to this slot. */
-  version: number;
-  /** Per field: the `Workbench.version` of its last write. */
-  fieldVersions: Record<string, number>;
-  by: OrderId | "engine";
-  /** Locked by the engine (e.g. the validated case file). */
-  locked?: boolean;
-}
-
-// ── Studio building blocks (Phase N §2.2) ───────────────────────────────────────────────────────
+// ── Building blocks (Phase N §2.2) ───────────────────────────────────────────────────────
 
 /** A committed project file: its entry plus the path as first spelled. `Workbench.files` keys it by `foldKey(path)`. @public */
 export type FileRecord = FileEntry & { path: ProjectPath };
@@ -205,35 +159,27 @@ export interface OrderRecord {
   botId: BotId;
   botType: MakerBotType;
   origin: OrderOrigin;
-  /** The engine-derived write slot; `null` for orders that write none (critics). */
-  slot: Slot | null;
-  reads: Slot[];
   state: OrderState;
   attempt: number;
   createdSeq: number;
   queuedAt: number;
   startedAt?: number;
   endedAt?: number;
-  /** Slot → `SlotEntry.version` when the run started. */
-  readVersions?: Record<string, number>;
   waitReason?: WaitReason;
   /** Set by the duplicate-work guard: this order rides on another one's result. */
   attachedTo?: OrderId;
   noop?: string;
   reason?: string;
-  /** Its inputs changed before it completed; the result was applied and the Director is told. */
-  stale?: boolean;
   costUsd: number;
   memoKey?: string;
   /** Prompt-cache prefix key: same-prefix siblings wait for the first run's first stream event. */
   prefixKey: string;
-  // Studio (absent on mystery orders):
   /** The globs the order may write (its spec's `writes`, else its module's paths), leased at admission. */
   writes?: PathGlob[];
   /** The design module the order builds (coder, artist, sound and scribe orders). */
   module?: ModuleId;
-  /** What the committed run read (`reads` above stays the slot list until D1e). */
-  readSet?: ReadEntry[];
+  /** What the committed run read (its read set, §2.2). */
+  reads?: ReadEntry[];
   /** The committed run's report. */
   report?: BotReport;
   /** Re-runs on fresh files after a stale read set (not failures; past 3 the order fails and escalates). */
@@ -252,30 +198,8 @@ export interface BotRecord {
   ordersIssued: number;
 }
 
-/**
- * Engine-held write leases: Slot → holder. Read leases never block writers (decision 2). Studio orders lease path
- * globs instead (`held`, absent until one does): by slot or by glob during the migration, by glob only after D1e.
- * @public
- */
-export interface LeaseTable extends Partial<PathLeases> {
-  writers: Readonly<Record<string, OrderId>>;
-}
-
-/**
- * Mystery gates (`tester`, `completeness` and `playtest` go at D1d) and the studio ones (§2.4: brief → build →
- * proof → fuzz → strings/canon → inspector → critics). @public
- */
-export type GateId =
-  | "canon"
-  | "inspector"
-  | "tester"
-  | "completeness"
-  | "playtest"
-  | "critics"
-  | "brief"
-  | "build"
-  | "proof"
-  | "fuzz";
+/** The finish gates (§2.4: brief → build → proof → fuzz → strings/canon → inspector → critics). @public */
+export type GateId = "canon" | "inspector" | "critics" | "brief" | "build" | "proof" | "fuzz";
 
 /** @public */
 export interface GateRecord {
@@ -283,7 +207,7 @@ export interface GateRecord {
   atVersion: number;
   passed: boolean;
   detail?: unknown;
-  /** Studio: the input key the record was computed for (§2.4); it passes only while that is the current key. */
+  /** The input key the record was computed for (§2.4); it passes only while that is the current key. */
   key?: Sha256;
 }
 
@@ -318,41 +242,37 @@ export interface LogMessage {
 /** The whole state of one build. Derived only by `reduce` over `BurrowAction`s (decision 1). */
 export interface Workbench {
   buildId: string;
-  /** Counts accepted content writes only (decision 3); `report` and gate records don't bump it. */
+  /** Counts committed content changes (file commits); UI and staleness only. */
   version: number;
   /** The `seq` of the last journal record applied. */
   seq: number;
   status: "running" | "finished" | "failed";
   request: { prompt: string; answers: { questionId: string; answer: string }[] };
   config: BurrowConfig;
-  /** Slot → entry. */
-  slots: Record<string, SlotEntry>;
   orders: Record<OrderId, OrderRecord>;
   bots: Record<BotId, BotRecord>;
-  leases: LeaseTable;
+  /** Write leases on path globs, taken at admission (§2.2). */
+  leases: PathLeases;
   gates: Partial<Record<GateId, GateRecord>>;
-  /** `key`: the studio canon key (§2.4) the report was computed for. */
-  canon?: { atVersion: number; key?: Sha256; report: CanonV2Report };
-  tester?: { atVersion: number; result: TestResult };
-  playtest?: { atVersion: number; result: PlaytestResult };
+  /** `key`: the canon key (§2.4) the report was computed for. */
+  /** `seq`: the journal seq the report arrived at (an Inspector ordered before it can't pass it). */
+  canon?: { atVersion: number; key?: Sha256; seq?: number; report: CanonV2Report };
   /** Critic findings: an engine-owned store, never a slot (decision 6). */
   findings: FindingRecord[];
   waivers: { findingId: string; reason: string }[];
   messages: LogMessage[];
   mutes: MuteSpec[];
   turns: TurnRecord[];
-  questionCards: { used: number; open: boolean };
   /** Customer messages not yet shown to the Director. */
   pendingCustomer: string[];
   crew: {
     paused?: { reason: PauseReason; resumesAt?: number; waits: number };
   };
   costUsd: number;
+  /** The stall counter's progress mark (file commits, the customer's answers and approvals, role reports). */
   appliedWrites: number;
-  /** Slot → failures and bounces so far (decision 5: the duplicate-work key is the slot). */
-  failuresBySlot: Record<string, number>;
 
-  // ── Studio records (Phase N §2.2): absent until a studio action writes them ──
+  // ── Records (Phase N §2.2): absent until an action writes them ──
   /** `foldKey(path)` → file; a deletion stays as a tombstone (`deleted: true`). */
   files?: Record<string, FileRecord>;
   questions?: { rounds: QuestionRound[] };
@@ -380,13 +300,35 @@ export interface Workbench {
   strings?: StringsRecord;
   /** The latest proof (a tester's, or a re-check of the last passed route). */
   proof?: ProofResult;
+  /**
+   * The last proof that passed with a route (WO12.B6): what a re-check replays on a new dist. Kept when a later proof
+   * or re-check fails (`proof` holds only the latest).
+   */
+  passedProof?: ProofResult;
   fuzz?: FuzzResult;
   /** Tester order → its report. */
   testerReports?: Record<OrderId, TesterReport>;
-  /** Work key (the module id, else the sorted folded writes) → failures and bounces (replaces `failuresBySlot`). */
+  /** Work key (the module id, else the sorted folded writes) → failures and bounces (decision 5). */
   failuresByWork?: Record<string, number>;
   /** A remix: the parent project `project.import` copied (absent for a new game). */
   importedFrom?: ProjectRef;
+  /**
+   * Provenance of the downloaded files (A4): one record per file, by folded path. A remix imports the parent's; the
+   * credits files are rendered from it.
+   */
+  provenance?: AssetProvenance[];
+  /**
+   * The budget limits in force once a "continue" or a host `budget.raise` lifted one (WO12.B9b); absent = the
+   * config's hard cap and the constants. Read through `budgetLimits(wb)`.
+   */
+  limits?: BudgetLimits;
+}
+
+/** The limits a budget pause is about, and that a "continue" or a `budget.raise` lifts (§2.5). @public */
+export interface BudgetLimits {
+  hardCapUsd: number;
+  maxOrders: number;
+  maxDirectorTurns: number;
 }
 
 export interface BurrowConfig {
@@ -394,26 +336,20 @@ export interface BurrowConfig {
   critics: CriticPanel;
   softCapUsd: number;
   hardCapUsd: number;
-  /** Required through Phase B: budgets.ts and engine.ts read it until B9; D1e drops it (§2.5). */
-  wallClockMs: number;
-  /** A studio build (Phase N). Absent or false = the mystery path; C4 makes studio the default, D1e drops the flag. */
-  studio?: boolean;
   /** Pinned on start so a resume can tell whether prompts or the CLI changed. */
   pins: {
     promptHashes: Record<string, string>;
-    /** The Claude CLI version; equals `cliVersions.claude` when both are set. D1c moves its readers, D1e drops it. */
-    cliVersion: string;
-    /** CLI version per provider, frozen at `build.start` (B9). Every bot runs on Claude: no per-role provider pin. */
-    cliVersions?: Partial<Record<ProviderId, string>>;
+    /** CLI version per provider (`claude` at least), frozen at `build.start`. Every bot runs on Claude. */
+    cliVersions: Partial<Record<ProviderId, string>>;
   };
 }
 
 /** Everything that changes a `Workbench`. The journal stores these; `reduce` applies them. */
 export type BurrowAction =
   | { t: "build.start"; buildId: string; prompt: string; config: BurrowConfig }
-  /** Legacy (mystery) answers; stays beside the studio variant until Phase R. */
+  /** Legacy answers (the desktop's `submitAnswers`); stays beside the round variant until Phase R. */
   | { t: "answers"; answers: Workbench["request"]["answers"] }
-  /** Studio: the answers to question round `round` (B2 applies them). */
+  /** The answers to question round `round` (B2 applies them). */
   | { t: "answers"; round: number; answers: StudioAnswer[] }
   | { t: "customer.message"; text: string }
   | {
@@ -428,25 +364,24 @@ export type BurrowAction =
   | { t: "bot.spawn"; bot: BotRecord }
   | { t: "bot.retire"; botId: BotId; reason?: string }
   | { t: "order.create"; order: OrderRecord }
-  /** Acquires the write lease. */
+  /** Acquires the write leases. */
   | { t: "order.admit"; orderId: OrderId }
-  | { t: "order.start"; orderId: OrderId; attempt: number; readVersions: Record<string, number> }
+  /** `readVersions`: a field of older journals; nothing reads it. */
+  | { t: "order.start"; orderId: OrderId; attempt: number; readVersions?: Record<string, number> }
   | { t: "order.wait"; orderId: OrderId; reason: WaitReason }
   | {
       t: "order.complete";
       orderId: OrderId;
-      /** Mystery only (goes at D1e). */
-      patch?: Patch;
-      /** Studio: the run's staged files (≤ 200), committed all or nothing. */
+      /** The run's staged files (≤ 200), committed all or nothing. */
       writes?: FileWrite[];
-      /** Studio: the run's read set (≤ 2000); a moved entry refuses the commit (→ `order.rerun`). */
+      /** The run's read set (≤ 2000); a moved entry refuses the commit (→ `order.rerun`). */
       reads?: ReadEntry[];
       report?: BotReport;
       noop?: string;
       costUsd: number;
       memoKey?: string;
     }
-  /** Studio: the order's read set went stale before its commit; it runs again on fresh files. */
+  /** The order's read set went stale before its commit; it runs again on fresh files. */
   | { t: "order.rerun"; orderId: OrderId; stalePaths: ProjectPath[] }
   | {
       t: "order.end";
@@ -457,7 +392,7 @@ export type BurrowAction =
   | { t: "order.retry"; orderId: OrderId; kind: RetryKind; delayMs: number }
   /** interrupted → queued (resume only). */
   | { t: "order.requeue"; orderId: OrderId }
-  /** `key` (studio, §2.4): the input key the result was computed for; the reducer stores it from B1b on. */
+  /** `key` (§2.4): the input key the result was computed for. */
   | {
       t: "gate.result";
       gate: GateId;
@@ -467,18 +402,12 @@ export type BurrowAction =
       key?: Sha256;
     }
   | { t: "canon.result"; atVersion: number; key?: Sha256; report: CanonV2Report }
-  /**
-   * Engine-only (never from a bot or the Director): lock or unlock an existing slot. Locking doesn't
-   * bump the version. Unlocking a locked slot bumps the version, stamps the slot with it and marks the
-   * live orders that read the slot stale (spec §4.7). Setting the state a slot already has is a no-op.
-   */
-  | { t: "slot.lock"; slot: Slot; locked: boolean; reason?: string }
   | { t: "message"; msg: Omit<LogMessage, "seq"> }
   | { t: "crew.pause"; reason: PauseReason; resumesAt?: number }
   | { t: "crew.resume" }
   | { t: "build.finish"; title: string; pitch: string }
   | { t: "build.fail"; reason: string }
-  // ── Studio (Phase N §2.2) ──
+  // ── Files and records (Phase N §2.2) ──
   /** A question round as built (the Director's free questions + the engine's cards), so replay never rebuilds it. */
   | { t: "questions.ask"; round: QuestionRound }
   | { t: "brief.propose"; brief: Brief; by: "director" | "engine" }
@@ -495,7 +424,8 @@ export type BurrowAction =
   | { t: "tester.report"; orderId: OrderId; report: TesterReport }
   /**
    * Remix: the first action after `build.start`. The parent's blobs are copied (never hard-linked) before it is
-   * journaled; never the parent's journal.
+   * journaled; never the parent's journal. `provenance`: the parent's records for its downloaded files (A4), each
+   * naming an imported file by path and hash.
    */
   | {
       t: "project.import";
@@ -504,6 +434,7 @@ export type BurrowAction =
       brief: BriefRecord;
       design?: DesignMeta;
       game: GameJson;
+      provenance?: AssetProvenance[];
     }
   /**
    * Engine file writes (≤ 200): the template, world SDK data, `brief.md`, rendered lore, credits. The only action
@@ -560,9 +491,7 @@ export interface BotRunRequest {
 export type BotRunOutcome =
   | {
       kind: "done";
-      /** Mystery only (goes at D1e). */
-      patch?: Patch;
-      /** Studio: the files the run staged and what it read (→ `order.complete`). */
+      /** The files the run staged and what it read (→ `order.complete`). */
       writes?: FileWrite[];
       reads?: ReadEntry[];
       report?: BotReport;
@@ -579,7 +508,7 @@ export interface BotExecutor {
    * How runs of `type` behave (WO11.B4-1). `usesTools`: the run calls tools (Skill, Read, MCP…), so
    * the watchdog allows the longer idle (`WATCHDOG_IDLE_MS.tools`) instead of the no-tool one;
    * `usesMcp`: the run also starts an MCP server, so admission counts the extra MCP memory. Absent →
-   * the engine's default rule (critics and Inspectors use tools; no run uses MCP).
+   * the engine's default rule (every role uses tools and the MCP server).
    */
   profile?(type: MakerBotType): { usesTools: boolean; usesMcp: boolean };
 }
@@ -587,10 +516,9 @@ export interface BotExecutor {
 /** Runs one Director turn from its summary. */
 export type DirectorRunner = (s: DirectorSummary, signal: AbortSignal) => Promise<DirectorTurn>;
 
-/** The part of the workbench a bot run sees. @public */
+/** The part of the workbench a bot run is handed: the project version and its order's dataset refs. @public */
 export interface WorkbenchSlice {
   version: number;
-  slots: Record<string, SlotEntry["value"]>;
   refs: string[];
 }
 

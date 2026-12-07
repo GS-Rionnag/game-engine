@@ -17,7 +17,6 @@ import {
   drawerOpened,
   needsYouCount,
   notesAfter,
-  openQuestion,
   pauseView,
   peekFor,
   phaseOrders,
@@ -43,11 +42,23 @@ const queued = (orderId: string, botId: string, extra: Record<string, unknown> =
 const progress = (orderId: string, fieldPath: string, textDelta: string) =>
   ev({ type: "order.progress", orderId, fieldPath, textDelta });
 
-const QUESTIONS = [
-  { id: "tone", text: "Which tone?", options: ["cosy", "eerie"], default: "cosy" },
-  { id: "len", text: "How long?", options: ["short", "long"], default: "short" },
-  { id: "who", text: "Who dunnit?", options: ["a", "b"], default: "a" },
-];
+const ROUND_QUESTION = {
+  id: "q1",
+  text: "How should it feel to play?",
+  topic: "core-loop",
+  kind: "free",
+  options: [],
+  multi: null,
+  allowText: true,
+  allowYouDecide: true,
+};
+const asked = (round = 1) => ev({ type: "questions.asked", round, questions: [ROUND_QUESTION] });
+const answered = (round = 1) =>
+  ev({
+    type: "questions.answered",
+    round,
+    answers: [{ questionId: "q1", answer: { kind: "you-decide" } }],
+  });
 const FINDING = {
   id: "f-1",
   severity: "major",
@@ -66,7 +77,7 @@ function cp1(): EngineEvent[] {
   return [
 
 
-    spawn("planner-1", "planner", "Quill Thorneby"),
+    spawn("designer-1", "designer", "Quill Thorneby"),
 
     ev({ type: "director.said", text: "Hello! Let's build." }),
     ev({
@@ -77,9 +88,9 @@ function cp1(): EngineEvent[] {
       text: "Fetch the lore",
       orderId: "o-lore",
     }),
-    queued("o-lore", "archivist-1", { slot: "lore" }),
-    queued("o-case", "planner-1", { slot: "case", waitReason: "dependency" }),
-
+    queued("o-lore", "archivist-1"),
+    queued("o-case", "designer-1", { writes: ["design.md"], waitReason: "dependency" }),
+    queued("o-words", "scribe-1", { writes: ["src/text/**"], waitReason: "quota" }),
   ];
 }
 function cp2(): EngineEvent[] {
@@ -105,7 +116,6 @@ describe("burrow reducer: the mini build", () => {
     expect(crowdBots(initialBurrowState)).toEqual([]);
     expect(crowdStrip(initialBurrowState).segments).toEqual([]);
     expect(chatMessages(initialBurrowState)).toEqual([]);
-    expect(openQuestion(initialBurrowState)).toBeNull();
     expect(drawerOpened(initialBurrowState)).toBeUndefined();
     expect(pauseView(initialBurrowState)).toBeNull();
   });
@@ -115,7 +125,7 @@ describe("burrow reducer: the mini build", () => {
     const bots = crowdBots(s);
     expect(bots.map((b) => [b.id, b.type, b.name, b.variant, b.lead])).toEqual([
 
-      ["planner-1", "planner", "Quill Thorneby", 0, false],
+      ["designer-1", "designer", "Quill Thorneby", 0, false],
 
     ]);
     expect(bots.every((b) => b.state === "queued")).toBe(true);
@@ -205,22 +215,21 @@ describe("burrow reducer: the mini build", () => {
     expect(peekFor(s, "archivist-1")?.order?.attempt).toBe(2);
   });
 
-  it("an open question card makes the Director need you; the strip says so first", () => {
+  it("an open question round makes the Director need you; the strip says so first", () => {
     let s = s2();
-    s = run([ev({ type: "build.awaiting-answers", questions: QUESTIONS })], s);
-    expect(openQuestion(s)?.questions).toHaveLength(3);
+    s = run([asked()], s);
     expect(directorView(s).state).toBe("needs-you");
     expect(needsYouCount(s)).toBe(1);
     expect(crowdStrip(s).segments[0]?.text).toBe("waiting on you 1");
+    s = run([answered()], s);
+    expect(directorView(s).state).not.toBe("needs-you");
+    expect(needsYouCount(s)).toBe(0);
   });
 
-  it("a customer message sent while the card is open waits, then is released with the answer", () => {
+  it("a customer message sent while a round is open waits, then is released with the answers", () => {
     let s = run(cp1());
     s = run(
-      [
-        ev({ type: "build.awaiting-answers", questions: QUESTIONS }),
-        ev({ type: "customer.message", text: "make it shorter", botId: "scribe-1" }),
-      ],
+      [asked(), ev({ type: "customer.message", text: "make it shorter", botId: "scribe-1" })],
       s,
     );
     expect(chatMessages(s).at(-1)).toMatchObject({
@@ -228,11 +237,10 @@ describe("burrow reducer: the mini build", () => {
       text: "make it shorter",
       queued: true,
     });
-    s = run([{ type: "ui.answered" }], s);
-    expect(openQuestion(s)).toBeNull();
+    s = run([answered()], s);
     expect(needsYouCount(s)).toBe(0);
     expect(chatMessages(s).at(-1)?.queued).toBeFalsy();
-    // with no card open a message is simply sent
+    // with no round open a message is simply sent
     s = run([ev({ type: "customer.message", text: "thanks" })], s);
     expect(chatMessages(s).at(-1)?.queued).toBeFalsy();
   });
@@ -291,39 +299,6 @@ describe("burrow reducer: the mini build", () => {
     expect({ ...after, studio: before.studio, lastSeq: before.lastSeq }).toEqual(before);
     expect(after.studio).not.toBe(before.studio);
     expect(Object.keys(after.studio.files)).toEqual(["src/game/a.ts"]);
-  });
-
-  it("a Tinker's blueprint patches show as a patch for its peek", () => {
-    let s = run(cp1());
-    s = run(
-      [
-        spawn("tinker-1", "tinker", "Cog Whistler"),
-        queued("o-asm", "tinker-1", { slot: "blueprint" }),
-        ev({
-          type: "blueprint.patched",
-          stage: "builder",
-          path: "rooms.kitchen",
-          value: { name: "Kitchen" },
-          op: "add",
-        }),
-        ev({
-          type: "blueprint.patched",
-          stage: "builder",
-          path: "rooms.cellar",
-          value: null,
-          op: "remove",
-        }),
-      ],
-      s,
-    );
-    expect(peekFor(s, "tinker-1")?.patch).toEqual({
-      slot: "blueprint",
-      ops: [
-        { op: "set", field: "rooms.kitchen", value: { name: "Kitchen" } },
-        { op: "remove", field: "rooms", ids: ["cellar"] },
-      ],
-    });
-    expect(peekFor(s, "scribe-1")?.patch).toBeUndefined();
   });
 
   it("critics: a finding, votes and the critique summary; fixed findings drain the grumbles", () => {
@@ -413,7 +388,7 @@ describe("burrow reducer: the mini build", () => {
     ]);
   });
 
-  it("lore check, playtest, workbench version and gates land in the critics/check slice", () => {
+  it("lore check and workbench version land in the critics/check slice", () => {
     const s = run([
       ev({ type: "workbench.versioned", version: 3 }),
       ev({
@@ -424,11 +399,9 @@ describe("burrow reducer: the mini build", () => {
         warnings: 0,
         issues: [{ issueId: "i1", severity: "error", code: "c", message: "m" }],
       }),
-      ev({ type: "playtest.result", version: 3, result: { passed: true, failures: [] } }),
     ]);
     const c = criticsView(s);
     expect(c.lore).toMatchObject({ version: 3, passed: false, errors: 1 });
-    expect(c.playtest).toMatchObject({ version: 3, result: { passed: true } });
     expect(c.workbenchVersion).toBe(3);
   });
 
@@ -453,7 +426,7 @@ describe("burrow reducer: the mini build", () => {
 
   it("cost: spentUsd sums the per-call costs of usage.updated, once per seq", () => {
     expect(costView(initialBurrowState).spentUsd).toBe(0);
-    const first = ev({ type: "usage.updated", status: "allowed", costUsd: 0.25, stage: "writer" });
+    const first = ev({ type: "usage.updated", status: "allowed", costUsd: 0.25 });
     let s = run([
       first,
       ev({ type: "usage.updated", status: "allowed", utilization: 0.1 }), // no cost on this one
@@ -467,9 +440,9 @@ describe("burrow reducer: the mini build", () => {
   it("the phase rail input has one entry per non-Director order, with each bot's type", () => {
     const s = run([...cp1(), ev({ type: "order.admitted", orderId: "o-lore" })]);
     expect(phaseOrders(s)).toEqual([
-      { botType: "archivist", slot: "lore", state: "admitted" },
-      { botType: "planner", slot: "case", state: "queued" },
-
+      { botType: "archivist", state: "admitted" },
+      { botType: "designer", state: "queued" },
+      { botType: "scribe", state: "queued" },
     ]);
   });
 
@@ -479,14 +452,14 @@ describe("burrow reducer: the mini build", () => {
       ev({
         type: "message.sent",
         from: "scribe-1",
-        to: "planner-1",
+        to: "designer-1",
         kind: "heads-up",
         text: "fyi",
       }),
       ev({
         type: "message.sent",
         from: "scribe-1",
-        to: "planner-1",
+        to: "designer-1",
         kind: "ask",
         text: "who?",
         threadId: "t-1",
@@ -495,8 +468,8 @@ describe("burrow reducer: the mini build", () => {
     const all = notesAfter(s, -1);
     expect(all.map((n) => [n.kind, n.flight, n.from, n.to])).toEqual([
       ["task", "note", "director", "archivist-1"],
-      ["heads-up", "envelope", "scribe-1", "planner-1"],
-      ["ask", "plane", "scribe-1", "planner-1"],
+      ["heads-up", "envelope", "scribe-1", "designer-1"],
+      ["ask", "plane", "scribe-1", "designer-1"],
     ]);
     const last = all.at(-1);
     expect(notesAfter(s, last?.seq ?? 0)).toEqual([]);
@@ -505,10 +478,10 @@ describe("burrow reducer: the mini build", () => {
 
   it("retiring bots keep a flag until the screen clears them", () => {
     let s = run(cp1());
-    s = run([ev({ type: "bot.retired", botId: "planner-1", reason: "done" })], s);
-    expect(crowdBots(s).find((b) => b.id === "planner-1")?.retiring).toBe(true);
-    expect(crowdBots(s).find((b) => b.id === "planner-1")?.state).toBe("retiring");
-    s = run([{ type: "ui.bot-left", botId: "planner-1" }], s);
+    s = run([ev({ type: "bot.retired", botId: "designer-1", reason: "done" })], s);
+    expect(crowdBots(s).find((b) => b.id === "designer-1")?.retiring).toBe(true);
+    expect(crowdBots(s).find((b) => b.id === "designer-1")?.state).toBe("retiring");
+    s = run([{ type: "ui.bot-left", botId: "designer-1" }], s);
     expect(crowdBots(s).map((b) => b.id)).toEqual(["archivist-1", "scribe-1"]);
     // clearing an unknown bot is a no-op
     expect(run([{ type: "ui.bot-left", botId: "ghost" }], s)).toBe(s);
@@ -541,12 +514,13 @@ describe("burrow reducer: the mini build", () => {
       [
         ev({ type: "order.started", orderId: "o-case", attempt: 1 }),
         ev({ type: "order.failed", orderId: "o-case", reason: "bad output" }),
-        ev({ type: "order.stale", orderId: "o-lore", version: 5 }),
       ],
       s,
     );
-    expect(peekFor(s, "planner-1")?.order).toMatchObject({ state: "failed", reason: "bad output" });
-    expect(peekFor(s, "archivist-1")?.order?.stale).toBe(true);
+    expect(peekFor(s, "designer-1")?.order).toMatchObject({
+      state: "failed",
+      reason: "bad output",
+    });
   });
 });
 

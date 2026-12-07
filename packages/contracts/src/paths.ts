@@ -22,8 +22,18 @@ export type ProjectRoot = (typeof PROJECT_ROOTS)[number];
 const ROOT_FILES: ReadonlySet<string> = new Set(["game.json", "brief.md", "design.md"]);
 const ROOTS: ReadonlySet<string> = new Set(PROJECT_ROOTS);
 
+/** The credits files: the engine renders them from each downloaded file's provenance (A4). */
+export const CREDITS_FILES = ["assets/CREDITS.json", "sounds/CREDITS.json"] as const;
+
 /** Paths only the engine writes. */
-export const ENGINE_OWNED = ["game.json", "brief.md", "dist/**", "src/ce/**", "lore/**"] as const;
+export const ENGINE_OWNED = [
+  "game.json",
+  "brief.md",
+  "dist/**",
+  "src/ce/**",
+  "lore/**",
+  ...CREDITS_FILES,
+] as const;
 
 /** Paths no bot may write; uploads are written by the customer only. */
 export const READ_ONLY_FOR_BOTS = [

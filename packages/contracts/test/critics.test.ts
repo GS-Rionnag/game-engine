@@ -7,19 +7,18 @@ import {
   EvidenceRef,
   Finding,
   FindingRecord,
-  PlaytestResult,
   SEVERITY_RANK,
   VoteBallot,
 } from "../src/critics";
 
 const finding = {
   severity: "major",
-  category: "clues",
+  category: "difficulty",
   claim: "The key clue appears only after the door that needs it.",
   evidence: [
-    { kind: "step", stepId: "s-4" },
+    { kind: "frame", frame: 40 },
     { kind: "shot", shotId: "shot-2", region: { x: 0, y: 10, w: 100, h: 50 } },
-    { kind: "line", lineId: "l-9" },
+    { kind: "file", path: "src/text/rooms.ts", line: 9 },
 
   ],
   repro: ["s-1", "press-e", "s-4"],
@@ -41,7 +40,7 @@ describe("critic contracts", () => {
         {
           findingId: "f-1",
           stance: "disagree",
-          newEvidence: [{ kind: "step", stepId: "s-2" }],
+          newEvidence: [{ kind: "frame", frame: 12 }],
           note: "Clue is visible here.",
         },
       ],
@@ -54,19 +53,13 @@ describe("critic contracts", () => {
           priority: 2.5,
           severity: "major",
           summary: "Reorder the clue.",
-          route: "planner",
+          route: "designer",
           personas: ["speedrunner"],
         },
       ],
       dissent: ["Art critic disagreed."],
     };
     expect(Critique.parse(k)).toEqual(k);
-    const p = {
-      passed: false,
-      failures: [{ kind: "softlock", detail: "Stuck in room 2", repro: ["s-1"], shotId: "x" }],
-      stats: { states: 10, sequences: 3, shortestWin: 7 },
-    };
-    expect(PlaytestResult.parse(p)).toEqual(p);
     const rec = {
       ...finding,
       id: "f-12",
@@ -92,7 +85,7 @@ describe("critic contracts", () => {
       priority: 1,
       severity: "nit",
       summary: "s",
-      route: "planner",
+      route: "coder",
       personas: ["speedrunner"],
     };
     expect(Critique.safeParse({ items: [{ ...item, route: "director" }] }).success).toBe(false);
@@ -115,17 +108,24 @@ describe("critic contracts", () => {
   });
 });
 
-// ── A1a: studio categories and evidence (additive; legacy values stay until D3) ──
+// ── studio categories and evidence (the mystery values went at D3) ──
 
-describe("studio critic additions", () => {
-  it("adds the studio finding categories and keeps the legacy ones", () => {
+describe("studio critic categories and evidence", () => {
+  it("takes the studio finding categories and refuses the mystery ones", () => {
     for (const c of ["feel", "controls", "readability", "sound", "bug", "performance"]) {
       expect(Finding.safeParse({ ...finding, category: c }).success).toBe(true);
     }
-    for (const c of ["dialogue", "clues", "layout", "structure", "difficulty", "lore", "other"]) {
+    for (const c of ["difficulty", "lore", "visuals", "accessibility", "other"]) {
       expect(Finding.safeParse({ ...finding, category: c }).success).toBe(true);
     }
-    expect(Finding.safeParse({ ...finding, category: "vibes" }).success).toBe(false);
+    for (const c of ["vibes", "dialogue", "clues", "layout", "structure"]) {
+      expect(Finding.safeParse({ ...finding, category: c }).success).toBe(false);
+    }
+  });
+
+  it("refuses the mystery evidence kinds", () => {
+    expect(EvidenceRef.safeParse({ kind: "step", stepId: "s-1" }).success).toBe(false);
+    expect(EvidenceRef.safeParse({ kind: "line", lineId: "l-1" }).success).toBe(false);
   });
 
   it("accepts every new evidence kind", () => {

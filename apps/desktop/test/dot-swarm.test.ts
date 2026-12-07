@@ -1,4 +1,4 @@
-import { STUDIO_ROLES } from "@ce/contracts";
+import { type BotType, STUDIO_ROLES } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_DOT_DETAIL,
@@ -98,8 +98,8 @@ describe("dot looks", () => {
     for (const r of STUDIO_ROLES) expect(DOT_LOOKS[r]).toBeDefined();
     const colours = STUDIO_ROLES.map((r) => DOT_LOOKS[r]?.light);
     expect(new Set(colours).size).toBe(colours.length);
-    expect(dotLookOf("planner").label).toBe("Planner");
-    expect(dotLookOf("planner").work).toBe("ellipsis");
+    expect(dotLookOf("planner" as BotType).label).toBe("Planner");
+    expect(dotLookOf("planner" as BotType).work).toBe("ellipsis");
   });
 
   it("keeps amber for needs-you only", () => {

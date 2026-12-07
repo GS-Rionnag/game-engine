@@ -3,14 +3,7 @@
  * mystery build keeps its slot leases exactly as before (Phase N §2.2, §2.6).
  */
 import { readFileSync } from "node:fs";
-import {
-  Brief,
-  type BuildResult,
-  DesignMeta,
-  GameJson,
-  type OrderSpec,
-  type PathGlob,
-} from "@ce/contracts";
+import { Brief, type BuildResult, DesignMeta, GameJson, type OrderSpec } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
   type BurrowAction,
@@ -67,14 +60,13 @@ function queued(
     id,
     botType,
     botId,
-    slot: null,
     spec: { id, to: botId, task: "work", ...spec },
   });
 }
 
 function studio(orders: OrderRecord[], wb: Partial<Workbench> = {}): Workbench {
   return makeWb({
-    config: makeConfig({ studio: true }),
+    config: makeConfig(),
     design,
     orders: Object.fromEntries(orders.map((o) => [o.id, o])),
     ...wb,
@@ -116,7 +108,6 @@ describe("glob leases at admission (studio)", () => {
       "o-s:assets/sprites/**",
       "o-s:src/assets/**",
     ]);
-    expect(wb.leases.writers).toEqual({});
   });
 
   it("a module order without writes leases its module's paths", () => {
@@ -187,7 +178,6 @@ describe("glob leases at admission (studio)", () => {
     const o = makeOrder({
       id: "o-a",
       botType: "coder",
-      slot: null,
       state: "admitted",
       writes: ["src/game/**"],
       module: "game-core",
@@ -307,7 +297,7 @@ const heldOrders = (wb: Workbench): string[] => (wb.leases.held ?? []).map((l) =
 describe("replay", () => {
   it("is deterministic: live reduce and fold agree, twice", () => {
     const actions: BurrowAction[] = [
-      { t: "build.start", buildId: "b-s", prompt: "a game", config: makeConfig({ studio: true }) },
+      { t: "build.start", buildId: "b-s", prompt: "a game", config: makeConfig() },
       // A remix: the parent's approved brief opens the brief gate (WO12.B4-fix) for the coder orders below.
       {
         t: "project.import",
@@ -326,10 +316,6 @@ describe("replay", () => {
       { t: "design.set", design },
       { t: "order.create", order: queued("o-a", "coder", { module: "game-core" }) },
       { t: "order.create", order: queued("o-h", "coder", { module: "hud" }) },
-      {
-        t: "order.create",
-        order: queued("o-b", "coder", { module: "game-core", writes: ["src/main.ts"] }),
-      },
       admit("o-a"),
       admit("o-h"),
       start("o-a"),
@@ -339,6 +325,11 @@ describe("replay", () => {
         writes: [put("src/main.ts")],
         reads: [],
         costUsd: 0.1,
+      },
+      // Created after o-a ended: while o-a was live the same module would attach to it (dupGuard).
+      {
+        t: "order.create",
+        order: queued("o-b", "coder", { module: "game-core", writes: ["src/main.ts"] }),
       },
       admit("o-b"),
       { t: "order.end", orderId: "o-h", to: "canceled" },
@@ -357,43 +348,7 @@ describe("replay", () => {
     expect(once).toStrictEqual(live);
     expect(fold(records)).toStrictEqual(once);
     expect(once.leases).toStrictEqual({
-      writers: {},
       held: [{ glob: "src/main.ts", order: "o-b" }],
-    });
-  });
-});
-
-describe("mystery slot leases are unchanged", () => {
-  it("admission takes the slot only (no held list, no globs), every end releases it", () => {
-    const o = makeOrder({
-      id: "o-lore",
-      slot: "lore",
-      writes: ["src/game/**"] as PathGlob[],
-    });
-    const wb = run(makeWb({ orders: { "o-lore": o } }), admit("o-lore"));
-    expect(wb.leases).toStrictEqual({ writers: { lore: "o-lore" } });
-    expect(wb.orders["o-lore"]?.writes).toEqual(["src/game/**"]);
-    const ended = run(wb, { t: "order.end", orderId: "o-lore", to: "canceled" });
-    expect(ended.leases).toStrictEqual({ writers: {} });
-  });
-
-  it("a held slot still blocks a second writer", () => {
-    const one = makeOrder({ id: "o-1", slot: "lore" });
-    const two = makeOrder({ id: "o-2", slot: "lore" });
-    const wb = run(makeWb({ orders: { "o-1": one, "o-2": two } }), admit("o-1"));
-    expect(() => reduce(wb, admit("o-2"))).toThrow(/held by order o-1/);
-  });
-
-  it("a studio order with a slot leases both", () => {
-    const o = { ...queued("o-a", "coder", { module: "hud" }), slot: "board" };
-    const wb = run(studio([o]), admit("o-a"));
-    expect(wb.leases).toStrictEqual({
-      writers: { board: "o-a" },
-      held: [{ glob: "src/hud/**", order: "o-a" }],
-    });
-    expect(run(wb, { t: "order.end", orderId: "o-a", to: "canceled" }).leases).toStrictEqual({
-      writers: {},
-      held: [],
     });
   });
 });

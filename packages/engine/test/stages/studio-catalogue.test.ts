@@ -1,4 +1,4 @@
-/** WO12.B5: the catalogue entries of the studio roles. The mystery entries are covered by bot-catalogue.test.ts. */
+/** WO12.B5: the catalogue entries of the studio roles. Generic catalogue checks are in bot-catalogue.test.ts. */
 import { ROLE_WRITE_ROOTS, STUDIO_ROLES } from "@ce/contracts";
 import { describe, expect, it } from "vitest";
 import {
@@ -10,13 +10,12 @@ import {
   promptPin,
   promptPins,
   resolveRun,
-  studioRun,
 } from "../../src/stages/bots/catalogue";
 import { ROLE_REPORT_SCHEMAS, STUDIO_SCHEMAS } from "../../src/stages/bots/role-schemas";
 
 const cat = loadCatalogue();
+const studioRun = (role: (typeof STUDIO_ROLES)[number]) => resolveRun(entryOf(cat, role));
 const NEW = ["designer", "coder", "sound", "builder", "tester"] as const;
-const OVERLAP = ["archivist", "scribe", "artist", "inspector"] as const;
 const SCHEMA_OF = {
   archivist: "ArchivistReport",
   designer: "DesignerReport",
@@ -36,20 +35,20 @@ describe("studio catalogue", () => {
 
   it("gives every studio role a run that names its report schema", () => {
     for (const [role, schema] of Object.entries(SCHEMA_OF)) {
-      const run = studioRun(cat, role as keyof typeof SCHEMA_OF);
+      const run = studioRun(role as keyof typeof SCHEMA_OF);
       expect(run.schema, role).toBe(schema);
       expect(CATALOGUE_SCHEMAS[run.schema], role).toBe(STUDIO_SCHEMAS[schema]);
       expect(ROLE_REPORT_SCHEMAS[role as keyof typeof ROLE_REPORT_SCHEMAS]).toBe(
         STUDIO_SCHEMAS[schema],
       );
     }
-    expect(studioRun(cat, "director").schema).toBe("DirectorTurn");
-    expect(studioRun(cat, "critic").schema).toBe("CriticReport");
+    expect(studioRun("director").schema).toBe("DirectorTurn");
+    expect(studioRun("critic").schema).toBe("CriticReport");
   });
 
   it("lists writes as globs equal to the role's ROLE_WRITE_ROOTS, in every studio run", () => {
     for (const role of STUDIO_ROLES) {
-      const run = studioRun(cat, role);
+      const run = studioRun(role);
       expect(run.writes, role).toEqual([...ROLE_WRITE_ROOTS[role]]);
     }
   });
@@ -64,30 +63,21 @@ describe("studio catalogue", () => {
     }
   });
 
-  it("gives the four overlapping roles a studio variant and leaves their mystery run as it was", () => {
-    for (const role of OVERLAP) {
-      const e = entryOf(cat, role);
-      expect(e.variants?.studio, role).toBeDefined();
-      expect(resolveRun(e).schema).not.toBe(SCHEMA_OF[role]);
-      expect(resolveRun(e).writes).toEqual([]); // mystery writes are slot kinds
-    }
-  });
-
   it("gives code-writing roles the fs server and the tester the play server", () => {
     for (const role of ["designer", "coder", "sound", "builder", "artist", "scribe"] as const) {
-      expect(studioRun(cat, role).mcp, role).toContain("fs");
+      expect(studioRun(role).mcp, role).toContain("fs");
     }
-    expect(studioRun(cat, "tester").mcp).toEqual(["play"]);
-    expect(studioRun(cat, "scribe").mcp).toEqual(["fs", "consult"]);
-    expect(studioRun(cat, "archivist").mcp).toEqual([]);
+    expect(studioRun("tester").mcp).toEqual(["play"]);
+    expect(studioRun("scribe").mcp).toEqual(["fs", "consult"]);
+    expect(studioRun("archivist").mcp).toEqual([]);
     for (const role of STUDIO_ROLES) {
-      for (const m of studioRun(cat, role).mcp) expect(MCP_SERVERS).toContain(m);
+      for (const m of studioRun(role).mcp) expect(MCP_SERVERS).toContain(m);
     }
   });
 
   it("runs every studio run on a Claude alias with tools from the enum, no plugin without tools", () => {
     for (const role of STUDIO_ROLES) {
-      const run = studioRun(cat, role);
+      const run = studioRun(role);
       expect(["sonnet", "haiku", "opus"]).toContain(run.model);
       expect(["", "Skill,Read"]).toContain(run.tools);
       if (run.tools === "") expect(run.plugin).toBeUndefined();
@@ -119,7 +109,7 @@ describe("studio catalogue", () => {
     it("vets a variant's globs against the roots too", () => {
       const art = entryOf(cat, "artist");
       const variant = (writes: string[]) =>
-        CatalogueEntry.safeParse({ ...art, variants: { studio: { writes } } });
+        CatalogueEntry.safeParse({ ...art, variants: { alt: { writes } } });
       expect(variant(["assets/**"]).success).toBe(true);
       expect(variant(["src/**"]).success).toBe(false);
       expect(variant(["assets/**", "assets/**"]).success).toBe(false);
@@ -152,7 +142,7 @@ describe("studio catalogue", () => {
 
     it("moves a pin when the required-unless-waived fields of its schema change", () => {
       const base = promptPin(cat, "designer", texts);
-      const looser = promptPin(cat, "designer", texts, CATALOGUE_SCHEMAS, undefined, {
+      const looser = promptPin(cat, "designer", texts, CATALOGUE_SCHEMAS, {
         DesignerReport: [],
       });
       expect(looser).not.toBe(base);

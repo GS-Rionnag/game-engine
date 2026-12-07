@@ -22,6 +22,8 @@ type UsageSegment = {
   accountId: string;
   label: string;
   leftPercent: number;
+  /** Same thresholds as the row's tone, for this account alone. */
+  tone: UsageTone;
   resetsIn?: Countdown;
   /** When this account's numbers were read (epoch ms) and a short "as of 12m ago" for the tooltip. */
   checkedAt: number;
@@ -209,6 +211,14 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function toneFor(leftPercent: number): UsageTone {
+  return leftPercent <= ERROR_AT_OR_BELOW
+    ? "error"
+    : leftPercent <= WARNING_AT_OR_BELOW
+      ? "warning"
+      : "ok";
+}
+
 /** `now` is null when the caller's clock is unusable: nothing time-relative is shown then. */
 function buildRow(id: string, members: Member[], now: number | null): UsageRowView {
   const first = members[0] as Member; // groups are never empty
@@ -221,12 +231,7 @@ function buildRow(id: string, members: Member[], now: number | null): UsageRowVi
   const pooledUsed =
     compensatedSum(members.map((m, i) => m.used * (weights[i] as number))) / totalWeight;
   const leftPercent = clamp(Math.round(100 - pooledUsed), 0, 100);
-  const tone: UsageTone =
-    leftPercent <= ERROR_AT_OR_BELOW
-      ? "error"
-      : leftPercent <= WARNING_AT_OR_BELOW
-        ? "warning"
-        : "ok";
+  const tone = toneFor(leftPercent);
 
   // Elapsed share of the window, weighted like the numbers; members without a reset time or length are skipped.
   const elapsedParts: { elapsed: number; weight: number }[] = [];
@@ -286,17 +291,21 @@ function buildRow(id: string, members: Member[], now: number | null): UsageRowVi
     paceTickPercent,
     resetsIn,
     recovery,
-    segments: members.map((m, i) => ({
-      accountId: m.accountId,
-      label: m.accountLabel,
-      leftPercent: clamp(Math.round(100 - m.used), 0, 100),
-      ...(m.resetsAt === undefined || now === null
-        ? {}
-        : { resetsIn: countdown(m.resetsAt - now) }),
-      checkedAt: m.checkedAt,
-      asOfText: asOf(m.checkedAt, now),
-      weight: weights[i] as number,
-    })),
+    segments: members.map((m, i) => {
+      const segmentLeft = clamp(Math.round(100 - m.used), 0, 100);
+      return {
+        accountId: m.accountId,
+        label: m.accountLabel,
+        leftPercent: segmentLeft,
+        tone: toneFor(segmentLeft),
+        ...(m.resetsAt === undefined || now === null
+          ? {}
+          : { resetsIn: countdown(m.resetsAt - now) }),
+        checkedAt: m.checkedAt,
+        asOfText: asOf(m.checkedAt, now),
+        weight: weights[i] as number,
+      };
+    }),
     stale: members.some((m) => m.stale),
   };
 }

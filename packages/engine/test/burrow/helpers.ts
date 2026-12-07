@@ -9,7 +9,6 @@ import {
   type Clock,
   DEFAULT_HARD_CAP_USD,
   DEFAULT_SOFT_CAP_USD,
-  DEFAULT_WALL_CLOCK_MS,
   type DirectorRunner,
   type DirectorSummary,
   type OrderRecord,
@@ -82,13 +81,12 @@ export function makeConfig(overrides: Partial<BurrowConfig> = {}): BurrowConfig 
     critics: "full",
     softCapUsd: DEFAULT_SOFT_CAP_USD,
     hardCapUsd: DEFAULT_HARD_CAP_USD,
-    wallClockMs: DEFAULT_WALL_CLOCK_MS,
-    pins: { promptHashes: {}, cliVersion: "test" },
+    pins: { promptHashes: {}, cliVersions: { claude: "test" } },
     ...overrides,
   };
 }
 
-/** A valid empty workbench (version 0, no slots, orders, bots or leases), fresh on every call. */
+/** A valid empty workbench (version 0, no orders, bots or leases), fresh on every call. */
 export function makeWb(overrides: Partial<Workbench> = {}): Workbench {
   return {
     buildId: "b-test",
@@ -97,22 +95,19 @@ export function makeWb(overrides: Partial<Workbench> = {}): Workbench {
     status: "running",
     request: { prompt: "test prompt", answers: [] },
     config: makeConfig(),
-    slots: {},
     orders: {},
     bots: {},
-    leases: { writers: {} },
+    leases: { held: [] },
     gates: {},
     findings: [],
     waivers: [],
     messages: [],
     mutes: [],
     turns: [],
-    questionCards: { used: 0, open: false },
     pendingCustomer: [],
     crew: {},
     costUsd: 0,
     appliedWrites: 0,
-    failuresBySlot: {},
     ...overrides,
   };
 }
@@ -132,7 +127,7 @@ export function makeBot(overrides: Partial<BotRecord> = {}): BotRecord {
   };
 }
 
-/** A queued archivist `lore` order; `spec.id`/`spec.to` follow `id`/`botId` unless `spec` is given. */
+/** A queued archivist order; `spec.id`/`spec.to` follow `id`/`botId` unless `spec` is given. */
 export function makeOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
   const id = overrides.id ?? "o-1";
   const botType = overrides.botType ?? "archivist";
@@ -143,8 +138,6 @@ export function makeOrder(overrides: Partial<OrderRecord> = {}): OrderRecord {
     botId,
     botType,
     origin: "director",
-    slot: "lore",
-    reads: [],
     state: "queued",
     attempt: 0,
     createdSeq: 0,
@@ -163,7 +156,7 @@ export function makeRunRequest(
   return {
     order,
     bot: makeBot({ id: order.botId, type: order.botType }),
-    slice: { version: 0, slots: {}, refs: [] },
+    slice: { version: 0, refs: [] },
     mail: [],
     signal: new AbortController().signal,
     onActivity() {},
