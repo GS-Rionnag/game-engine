@@ -233,6 +233,8 @@ function stallOf(wb: Workbench): StallCount {
   for (let i = wb.turns.length - 1; i >= 0 && stall < STALL_FORCE_FINAL_TURNS; i--) {
     // A brief-phase turn can't write by design: it is no stall, and it ends the run of stalled turns (Z-L1).
     if (wb.turns[i]?.briefPhase) break;
+    // Work was under way (a maker's or the engine's checks): waiting for it is no stall (Z-L1b).
+    if (wb.turns[i]?.busy) break;
     const before = wb.turns[i]?.appliedWritesBefore ?? 0;
     if (after > before) break;
     stall++;

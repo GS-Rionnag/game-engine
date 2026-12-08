@@ -165,6 +165,26 @@ test("the host's PlayPort drives a hidden pool window on the seeded starter; not
   expect(r?.png?.width).toBeLessThanOrEqual(640);
   expect(r?.png?.markerOk).toBe(true);
 
+  // The engine starts its own checks on the clean build (Z-L1b): a tester, the fuzz and the critics open pool windows
+  // of their own and close them. Wait until only the pool check's held window is left, for 5 s in a row.
+  const shells = () =>
+    app?.evaluate(
+      ({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().filter((w) =>
+          w.webContents.getURL().startsWith("ce-game://shell/"),
+        ).length,
+    );
+  let calm = 0;
+  await expect
+    .poll(
+      async () => {
+        calm = (await shells()) === 1 ? calm + 1 : 0;
+        return calm;
+      },
+      { timeout: 150_000, intervals: [1000] },
+    )
+    .toBeGreaterThanOrEqual(5);
+
   // Every window, the pool's included, is invisible and unfocused; the main window's focus is unchanged.
   const during = await windows(app);
   expect(during.length).toBeGreaterThanOrEqual(2);

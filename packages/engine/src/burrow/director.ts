@@ -54,8 +54,9 @@ import {
 } from "@ce/contracts";
 import { approvedBrief, buildRound, canPropose, stampDecided } from "./brief-gate";
 import { checkBudgets } from "./budgets";
+import { CHECK_ROLES, checkOrderedAtDist, makersDone } from "./checks-runner";
 import { MIN_RUN_BUDGET_USD } from "./constants";
-import { evaluateFinish, type GateKeys, ledgerKeys } from "./gates";
+import { evaluateFinish, type GateKeys, ledgerKeys, studioMissingChecks } from "./gates";
 import { buildDirectorSummary } from "./ledger";
 import { isTerminal } from "./order-machine";
 import { reduce } from "./state";
@@ -165,6 +166,8 @@ export async function runDirectorTurn(
     ...(deps.staticRules !== undefined ? { staticRules: deps.staticRules } : {}),
     // Studio: records computed for other input keys show as stale in the ledger (§2.4, §8 B8 review).
     ...(deps.keys !== undefined ? { keys: ledgerKeys(deps.keys) } : {}),
+    // What is pending, who runs it, and the next required step (Z-L1b).
+    next: nextStep(wb, deps.keys),
   });
   // The ledger never drops customer messages: the summary holds every one pending right now.
   const consumedCustomer = wb.pendingCustomer.length;
@@ -476,6 +479,68 @@ function answersOf(rounds: readonly QuestionRound[]): Map<string, Answer> {
     }
   }
   return out;
+}
+
+const LIVE: ReadonlySet<string> = new Set(["queued", "admitted", "running"]);
+
+/**
+ * The ledger's `## Next` section (Z-L1b): after the brief is approved, the gates still missing, then the one next
+ * required step and whose it is. The engine owns the checks (R/Q plan D33): it orders the tester, the Inspector and
+ * the critic panel and runs the build, proof re-checks, fuzz, strings and canon by itself once the makers are done,
+ * so the Director waits for those; its own steps are making the modules, routing failures, and finishing.
+ */
+function nextStep(wb: Workbench, keys: GateKeys | undefined): string[] {
+  if (wb.status !== "running" || approvedBrief(wb) === undefined || keys === undefined) return [];
+  const verdict = evaluateFinish(wb, keys);
+  if (verdict.ok) {
+    return ["NEXT REQUIRED STEP (you): finish — every gate passes; finish the game now."];
+  }
+  const lines = verdict.missing.map((m) => `- gate ${m.gate}: ${clip(m.reason, 200)}`);
+  const live = Object.values(wb.orders).filter((o) => LIVE.has(o.state));
+  const makers = live.filter((o) => !CHECK_ROLES.has(o.botType));
+  const checks = live.filter((o) => CHECK_ROLES.has(o.botType));
+  const ids = (os: readonly OrderRecord[]) => os.map((o) => `${o.id} (${o.botType})`).join(", ");
+  const test = wb.build?.test;
+  const engineNext = studioMissingChecks(wb, keys)[0];
+  if (makers.length > 0) {
+    lines.push(
+      `NEXT REQUIRED STEP (wait): maker orders are running: ${ids(makers)}. When they are done the engine builds and starts its checks itself.`,
+    );
+  } else if (checks.length > 0) {
+    lines.push(
+      `NEXT REQUIRED STEP (wait): the engine's checks are running: ${ids(checks)}. Never order a tester, the Inspector or a critic yourself.`,
+    );
+  } else if (wb.design === undefined) {
+    lines.push("NEXT REQUIRED STEP (you): order the Designer.");
+  } else if (!makersDone(wb)) {
+    const missing = wb.design.modules.filter((m) => !moduleHasFiles(wb, m.paths));
+    lines.push(
+      `NEXT REQUIRED STEP (you): order the modules that have no files yet from their owners${
+        missing.length > 0 ? `: ${missing.map((m) => `${m.id} (${m.owner})`).join(", ")}` : ""
+      }.`,
+    );
+  } else if (test !== undefined && !test.ok && test.key === keys.project) {
+    lines.push(
+      "NEXT REQUIRED STEP (you): the test build fails: route its errors (a fix order to the file's owner, or the Builder).",
+    );
+  } else if (
+    engineNext !== undefined &&
+    !(engineNext.via === "order" && checkOrderedAtDist(wb, engineNext.check))
+  ) {
+    lines.push(
+      `NEXT REQUIRED STEP (wait): the engine starts ${engineNext.check} next (${clip(engineNext.reason, 160)}).`,
+    );
+  } else if (engineNext !== undefined) {
+    lines.push(
+      `NEXT REQUIRED STEP (you): the engine's ${engineNext.check} order already ran on this build and left its gate unmet (${clip(engineNext.reason, 160)}) — read its result and route a fix; the engine runs the checks again on the next build.`,
+    );
+  } else {
+    const first = verdict.missing[0];
+    lines.push(
+      `NEXT REQUIRED STEP (you): ${first ? `${first.gate}: ${clip(first.reason, 200)}` : "a gate is missing"} — route it with a fix order to the module's owner; the engine re-runs the checks after the fix.`,
+    );
+  }
+  return lines;
 }
 
 /** Refused Director proposals in a row (this turn's included) after which the engine proposes its own brief. */

@@ -121,8 +121,12 @@ order needs a `styleNote` (≤ 600). Keep the crew small; retire bots that are d
 3. When the ledger shows the design (its modules, owners and dependencies): **one order per module**, to a bot of the
    module's owner, with `module` set and `dependsOn` naming the orders that build the modules it depends on. At most four
    coders run at once; artist, sound and scribe modules can run beside them.
-4. The engine itself orders the Builder (when the build fails), the testers (when the build is clean), the Inspector
-   (when text is captured) and the critics (when the proof passes). Do not order them yourself.
+4. Once every module has files and no maker runs, the engine starts its checks itself, one after another: the test
+   build, a tester (the proof), fuzz, canon, the Inspector, the critic panel. Never order a tester, the Inspector or a
+   critic. Build errors in a bot's file bounce to that bot; errors the engine escalates to you (in files no bot wrote)
+   are yours to route: a Builder order, or a fix order to the module's owner.
+5. The ledger's `## Next` section lists the gates still missing and ends with `NEXT REQUIRED STEP (wait|you): …`.
+   "wait" means work is running (yours or the engine's): send only `assessment`. "you" names your step: do it now.
 
 ## Phase 4: steering
 
@@ -145,9 +149,9 @@ order needs a `styleNote` (≤ 600). Keep the crew small; retire bots that are d
 
 ## Phase 5: finish
 
-Send `finish { title, pitch }` (title ≤ 80, pitch ≤ 400) when the ledger shows: the brief approved, the build clean,
-the proof passed on the current build, canon clean with every warning ruled on, and no open critic blocker. The engine
-checks all of that and refuses a finish that is early (the delta says why). `say` a short, honest goodbye.
+Send `finish { title, pitch }` (title ≤ 80, pitch ≤ 400) when `## Next` says `NEXT REQUIRED STEP (you): finish` (the
+brief approved, the build clean, the proof passed on the current build, canon clean with every warning ruled on, no
+open critic blocker). The engine refuses a finish that is early (the delta says why). `say` a short, honest goodbye.
 
 ## Remixes
 

@@ -11,6 +11,12 @@
  *   build then re-checks the last passed route at once (`replayProof` → `proof.result { recheckOf }`). Every
  *   completed tester order → `proof.result { testerOrder }` (`testerProof`; without it an unproven, not-passed
  *   result at the dist key) (WO12.B10).
+ * - **The engine drives the checks (Z-L1b; R/Q plan D33: "the engine orders the Builder, testers, Inspector and
+ *   critics … the Director doesn't").** `drive(wb)`, which the order loop calls after every settled order: once no
+ *   maker order is live and the test build is clean at the current files, the same check pipeline as a refused
+ *   finish (`driveChecks`): the tester order for the first proof, the re-check, fuzz, strings, canon, the Inspector
+ *   order, the critic panel — one step at a time, each completion driving the next. Before, only a Director finish
+ *   attempt started them, and a Director that waited for the engine (as its prompt told it) stalled the build.
  * - `onFinishRefused` runs `studioMissingChecks` at fresh keys after every run: build; the re-check of the last
  *   passed route (`replayProof` → `proof.result { recheckOf }`) or, only after a failed re-check, a tester order;
  *   `fuzz`; `extractStrings` paired with the proof's captured text; `canon(strings, captured)` (canon requires the
@@ -72,6 +78,8 @@ export interface ChecksRunner {
     missing?: readonly GateMiss[],
     directorHint?: string,
   ): Promise<BurrowAction[]>;
+  /** The engine's own next check, once no maker order is live (Z-L1b); the loop calls it after every settled order. */
+  drive?(wb: Workbench): Promise<BurrowAction[]>;
 }
 
 /** Where escalations go when no live Director bot is on the workbench. */
@@ -84,6 +92,51 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 // ── Engine orders and bots ──────────────────────────────────────────────────────────────────────
 
 const LIVE_STATES = (o: OrderRecord) => !isTerminal(o.state);
+
+/** The roles whose orders are the engine's checks (D33); every other role makes the game. @public */
+export const CHECK_ROLES: ReadonlySet<string> = new Set(["tester", "inspector", "critic"]);
+
+/** A maker order (anything but a check) is still queued, admitted or running: the files may still change. */
+const makersLive = (wb: Workbench): boolean =>
+  Object.values(wb.orders).some((o) => !CHECK_ROLES.has(o.botType) && LIVE_STATES(o));
+
+/**
+ * An engine order for `check` (the tester, Inspector or critic order of a studio check) was already made on the
+ * current test dist, in any state (Z-L1b): the engine's own drive orders each at most once per build.
+ */
+export function checkOrderedAtDist(wb: Workbench, check: string): boolean {
+  const tag = wb.build?.test?.dist?.key.slice(0, 8) ?? "build";
+  const base =
+    check === "proof"
+      ? `test-${tag}`
+      : check === "inspector"
+        ? `inspect-${tag}`
+        : `critique-${tag}`;
+  return Object.values(wb.orders).some((o) => o.origin === "engine" && o.id.startsWith(base));
+}
+
+/**
+ * The makers are done (Z-L1b): a design exists, every one of its modules has a file a bot wrote (the seeded starter
+ * doesn't count), and no maker order is live. Only then does the engine start its checks by itself.
+ */
+export function makersDone(wb: Workbench): boolean {
+  const design = wb.design;
+  if (!design || makersLive(wb)) return false;
+  const botFiles = Object.values(wb.files ?? {}).filter(
+    (f) => !f.deleted && f.by !== "engine" && f.by !== "customer",
+  );
+  return design.modules.every((m) =>
+    botFiles.some((f) =>
+      m.paths.some((g) => {
+        try {
+          return globCovers(g, f.path);
+        } catch {
+          return false;
+        }
+      }),
+    ),
+  );
+}
 
 /** A fresh order id from `base` (lowercase, dashes, ≤ 64 chars), suffixed until it is unused. */
 function freshId(wb: Workbench, base: string, taken: ReadonlySet<string> = new Set()): OrderId {
@@ -508,6 +561,14 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     return out;
   }
 
+  /**
+   * The engine drives its checks (Z-L1b): once no maker order is live, whatever check is next at the current files
+   * (nothing while makers work, or before an approved brief, or while the test build is not clean).
+   */
+  function drive(wb: Workbench): Promise<BurrowAction[]> {
+    return makersDone(wb) ? driveChecks(wb, undefined, undefined, true) : Promise.resolve([]);
+  }
+
   /** One live bot of `type` gets an engine order (none while an order of that type is live). */
   function orderOne(
     wb: Workbench,
@@ -628,11 +689,29 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     ];
   }
 
-  /** `studioMissingChecks` at fresh keys after every run, until nothing new runs. */
-  async function onFinishRefused(
+  /** `studioMissingChecks` at fresh keys after every run, until nothing new runs (a refused finish's safety net). */
+  function onFinishRefused(
     wb: Workbench,
     missing?: readonly GateMiss[],
     hint?: string,
+  ): Promise<BurrowAction[]> {
+    return driveChecks(wb, missing, hint);
+  }
+
+  /**
+   * The check pipeline: `studioMissingChecks` at fresh keys after every run (a run check reduces and re-plans), the
+   * order checks (tester, Inspector, critics) ordered once each, until nothing new runs. With `missing`, only those
+   * gates' checks.
+   */
+  async function driveChecks(
+    wb: Workbench,
+    missing?: readonly GateMiss[],
+    hint?: string,
+    /**
+     * The engine's own drive (Z-L1b): each check order at most once per build (dist): a check order that already ran
+     * there and left its gate unmet is the Director's to route, never re-ordered in a loop.
+     */
+    oncePerDist = false,
   ): Promise<BurrowAction[]> {
     if (wb.status !== "running" || !build) return [];
     const allowed = missing ? new Set<string>(missing.map((m) => m.gate)) : undefined;
@@ -649,6 +728,7 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
         const key = `${c.check}/${c.via}@${JSON.stringify(keys)}`;
         if (done.has(key)) continue;
         done.add(key);
+        if (oncePerDist && c.via === "order" && checkOrderedAtDist(cur, c.check)) continue;
         const acts =
           c.via === "run"
             ? await runStudioCheck(cur, c, keys, now)
@@ -665,5 +745,5 @@ export function createChecksRunner(deps: ChecksRunnerDeps): ChecksRunner {
     return out;
   }
 
-  return { afterOrder, onFinishRefused };
+  return { afterOrder, onFinishRefused, drive };
 }

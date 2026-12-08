@@ -86,7 +86,7 @@ export interface LoopHost {
   resources: ResourceProbe;
   memo: ResultMemo;
   pidLedger: Pick<PidLedger, "record" | "remove">;
-  checks: Pick<ChecksRunner, "afterOrder">;
+  checks: Pick<ChecksRunner, "afterOrder" | "drive">;
   /** The live workbench. */
   wb(): Workbench;
   /** The build is running and not ending. */
@@ -579,6 +579,13 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     } else if (outcome && outcome.kind !== "done") onOutcome(o, outcome, spent);
     else onError(o, error, spent);
     release();
+    // The engine owns the checks (Z-L1b, D33): with the makers done and the build clean, it starts the next one.
+    if (host.live() && host.checks.drive) {
+      for (const a of await host.checks.drive(host.wb())) {
+        if (!host.live()) break;
+        host.commit(a);
+      }
+    }
     host.kick();
     const drained = !Object.values(host.wb().orders).some((x) => LIVE_STATES.includes(x.state));
     if (drained && host.live()) host.trigger("drain");

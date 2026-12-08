@@ -233,6 +233,11 @@ function directorTurn(d: Draft, a: Extract<BurrowAction, { t: "director.turn" }>
       appliedWritesBefore: d.wb.appliedWrites,
       rejections: a.rejections,
       ...(d.wb.brief?.approved === undefined ? { briefPhase: true as const } : {}),
+      ...(Object.values(d.wb.orders).some(
+        (o) => o.state === "queued" || o.state === "admitted" || o.state === "running",
+      )
+        ? { busy: true as const }
+        : {}),
     },
   ];
   // Only what the turn's summary contained: a message that arrived mid-turn stays for the next one.

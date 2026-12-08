@@ -37,6 +37,11 @@ export interface DirectorSummaryOpts {
    * given nothing is called stale.
    */
   keys?: StudioKeys;
+  /**
+   * The `## Next` section (Z-L1b, `nextStep` in director.ts): the gates still missing, who runs each piece of pending
+   * work, and the one next required step. Never dropped.
+   */
+  next?: readonly string[];
 }
 
 /**
@@ -388,7 +393,12 @@ function briefSection(wb: Workbench, short: boolean): string[] {
   return out;
 }
 
-function renderLedger(wb: Workbench, shape: LedgerShape, keys: StudioKeys | undefined): string {
+function renderLedger(
+  wb: Workbench,
+  shape: LedgerShape,
+  keys: StudioKeys | undefined,
+  next: readonly string[] = [],
+): string {
   const prompt = shape.short ? oneLine(wb.request.prompt, 400) : wb.request.prompt;
   return [
     "# LEDGER",
@@ -407,6 +417,7 @@ function renderLedger(wb: Workbench, shape: LedgerShape, keys: StudioKeys | unde
     ...openIssues(wb, keys),
     "## Budgets",
     ...budgets(wb),
+    ...(next.length > 0 ? ["## Next", ...next] : []),
   ].join("\n");
 }
 
@@ -563,7 +574,7 @@ export function buildDirectorSummary(wb: Workbench, opts: DirectorSummaryOpts): 
       all.filter((i) => !gone.has(i)),
       omitted,
     );
-    const ledger = renderLedger(wb, shape, opts.keys);
+    const ledger = renderLedger(wb, shape, opts.keys, opts.next);
     return {
       static: staticText,
       ledger,

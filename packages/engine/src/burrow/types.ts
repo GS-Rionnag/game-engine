@@ -227,6 +227,11 @@ export interface TurnRecord {
    * toward the stall counter (and never force a final turn); the brief phase has its own repair loop.
    */
   briefPhase?: true;
+  /**
+   * An order was queued, admitted or running when the turn was taken (Z-L1b): work (a maker's, or the engine's own
+   * checks) was under way, so a turn that waits for it is no stall. Only waiting with nothing live counts.
+   */
+  busy?: true;
 }
 
 /** A rejected part of a Director turn: `path` into the turn (e.g. `orders[2]`) and why. @public */

@@ -81,7 +81,7 @@ import { emptyWorkbench } from "./workbench";
  * The engine-run checks: the checks after an order's commit (`afterOrder`: builds, bounces, the tester's proof,
  * re-checks, the Inspector's gate), and the checks a refused finish needs. @public
  */
-export type GateChecks = Pick<ChecksRunner, "afterOrder" | "onFinishRefused">;
+export type GateChecks = Pick<ChecksRunner, "afterOrder" | "onFinishRefused" | "drive">;
 
 /**
  * What a studio build needs from the host besides the checks (Phase N 2.3, 2.4): the project's current input keys
@@ -656,6 +656,9 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
         }
         return deps.checks.afterOrder(current(), id, changed);
       },
+      ...(deps.checks.drive
+        ? { drive: (w: Workbench) => deps.checks.drive?.(w) ?? Promise.resolve([]) }
+        : {}),
     },
     wb: current,
     live,

@@ -321,7 +321,29 @@ test("a studio build runs from the prompt to build.finish and the finished game 
 
     .split("\n")
     .filter((l) => l !== "")
-    .map((l) => JSON.parse(l) as { a?: { t: string; key?: string; panel?: string } });
+    .map(
+      (l) =>
+        JSON.parse(l) as {
+          a?: {
+            t: string;
+            key?: string;
+            panel?: string;
+            order?: { botType: string; origin: string };
+          };
+        },
+    );
+  // The engine started its own checks after the clean build (Z-L1b, D33): every tester, Inspector and critic order
+  // is engine-origin, never the (fallback) Director's.
+  const checkOrders = journal.flatMap((r) =>
+    r.a?.t === "order.create" &&
+    ["tester", "inspector", "critic"].includes(r.a.order?.botType ?? "")
+      ? [r.a.order]
+      : [],
+  );
+  expect(new Set(checkOrders.map((o) => o?.botType))).toEqual(
+    new Set(["tester", "inspector", "critic"]),
+  );
+  expect(checkOrders.every((o) => o?.origin === "engine")).toBe(true);
   const panels = journal.flatMap((r) => (r.a?.t === "critics.result" ? [r.a] : []));
   expect(panels.length).toBeGreaterThanOrEqual(1);
   expect(panels.at(-1)).toMatchObject({ key: proof?.key, panel: "quick" });

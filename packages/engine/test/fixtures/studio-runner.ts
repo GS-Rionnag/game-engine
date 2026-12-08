@@ -24,6 +24,7 @@ import {
   type BuildResult,
   type CardContext,
   DesignMeta,
+  type DirectorTurn,
   type EngineEvent,
   type FuzzResult,
   foldKey,
@@ -47,6 +48,7 @@ import {
   type BurrowEngine,
   createBurrowEngine,
   createChecksRunner,
+  type DirectorSummary,
   fallbackTurn,
   type GateKeys,
   type JournalRecord,
@@ -393,6 +395,8 @@ export async function createStudioBuild(
     report?: ReportOverride;
     /** The engine-file hook (R2), when a test needs one. */
     derive?: StudioHost["derive"];
+    /** A Director in place of the fallback playbook (given the live workbench and the turn's summary). */
+    director?: (wb: Workbench, summary: DirectorSummary) => DirectorTurn;
   } = {},
 ): Promise<StudioBuild> {
   const mini = (await loadDataset(MINI_DATASET)).world;
@@ -412,10 +416,10 @@ export async function createStudioBuild(
   const build = fakeBuildChecks(wbOf, checksLog);
   engine = createBurrowEngine({
     executor,
-    director: async () => {
+    director: async (summary) => {
       const wb = wbOf();
       if (!wb) throw new Error("studio-runner: the Director ran before the build");
-      return fallbackTurn(wb, studioKeys(wb));
+      return opts.director ? opts.director(wb, summary) : fallbackTurn(wb, studioKeys(wb));
     },
     journal: {
       append: async (r) => {
