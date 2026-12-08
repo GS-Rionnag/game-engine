@@ -111,8 +111,13 @@ export interface LoopHost {
 
 export interface OrderLoop {
   pump(): void;
-  /** Aborts the runs of orders that ended (canceled by the Director or the engine). */
-  afterCommit(): void;
+  /**
+   * After every commit: aborts the runs of orders that ended (canceled by the Director or the engine), and, when the
+   * action can unblock the engine's checks, schedules a drive (Z-L1e).
+   */
+  afterCommit(a?: BurrowAction): void;
+  /** Runs the engine's next check now if one can start (Z-L1e); resolves how many actions it committed. */
+  driveNow(): Promise<number>;
   /** Arms the quota resume timer (also used on resume). */
   armResume(at: number): void;
   /** Aborts every run and cancels every timer. */
@@ -615,13 +620,6 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     } else if (outcome && outcome.kind !== "done") onOutcome(o, outcome, spent);
     else onError(o, error, spent);
     release();
-    // The engine owns the checks (Z-L1b, D33): with the makers done and the build clean, it starts the next one.
-    if (host.live() && host.checks.drive) {
-      for (const a of await host.checks.drive(host.wb())) {
-        if (!host.live()) break;
-        host.commit(a);
-      }
-    }
     host.kick();
     const drained = !Object.values(host.wb().orders).some((x) => LIVE_STATES.includes(x.state));
     if (drained && host.live()) host.trigger("drain");
@@ -830,7 +828,53 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     });
   }
 
-  function afterCommit(): void {
+  /**
+   * The actions after which the engine's checks may be startable (Z-L1e): a build result (test or play), any order
+   * end (completed, failed, refused at admission, canceled, retried, its cost recorded), a check's own result. L1
+   * run 5: the last maker settled while a Builder order still waited, so the drive after that settle saw a live maker;
+   * the Builder was then refused at admission (no settle, no drive), and nothing started the tester.
+   */
+  const DRIVE_ON: ReadonlySet<BurrowAction["t"]> = new Set([
+    "build.result",
+    "order.complete",
+    "order.end",
+    "order.retry",
+    "order.cost",
+    "order.rerun",
+    "proof.result",
+    "fuzz.result",
+    "strings.result",
+    "canon.result",
+    "gate.result",
+    "critics.result",
+    "brief.approve",
+    "design.set",
+  ]);
+  let driveQueued = false;
+
+  /** Runs the engine's next check, if any can start, on the serial queue; commits what it answers. */
+  async function driveNow(): Promise<number> {
+    if (!host.live() || !host.checks.drive) return 0;
+    let n = 0;
+    for (const a of await host.checks.drive(host.wb())) {
+      if (!host.live()) break;
+      if (host.commit(a)) n += 1;
+    }
+    if (n > 0) host.kick();
+    return n;
+  }
+
+  function scheduleDrive(): void {
+    if (driveQueued || !host.checks.drive) return;
+    driveQueued = true;
+    void host.serial(async () => {
+      driveQueued = false;
+      await driveNow();
+    });
+  }
+
+  function afterCommit(a?: BurrowAction): void {
+    if (a !== undefined && DRIVE_ON.has(a.t)) scheduleDrive();
     if (runs.size === 0) return;
     const wb = host.wb();
     for (const [id, run] of runs) {
@@ -855,5 +899,5 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     cancelResume = undefined;
   }
 
-  return { pump, afterCommit, armResume, stop };
+  return { pump, afterCommit, driveNow, armResume, stop };
 }

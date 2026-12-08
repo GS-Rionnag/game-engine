@@ -224,6 +224,8 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
   /** Live runs' reservations under the hard cap (order runs and Director turns), by run key (Z-fix2). */
   const reserved = new Map<string, number>();
   let directorSeq = 0;
+  /** The journal seq the engine last tried to drive its checks at before a Director turn (Z-L1e). */
+  let driveTriedAt = -1;
   let cancelDirectorTimer: (() => void) | undefined;
   let flagSeq = 0;
   /** The soft-cap notice went to the Director. */
@@ -284,7 +286,7 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
       emit(ev);
       wakeOn(ev);
     }
-    loop.afterCommit();
+    loop.afterCommit(a);
     return true;
   }
 
@@ -401,6 +403,15 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     if (!live() || awaitingCustomer(w) || w.crew.paused?.reason === "budget" || !due(ws, now)) {
       return;
     }
+    // Before any Director turn (Z-L1e): when the engine can start its next check at this state, it does, and no turn
+    // is spent waiting for it. One attempt per journal state; with nothing to start the turn runs as usual.
+    if (deps.checks.drive && driveTriedAt !== w.seq && !directorCtl) {
+      driveTriedAt = w.seq;
+      void serial(async () => {
+        await loop.driveNow();
+      }).then(() => kick());
+      return;
+    }
     // The hard cap is hard for the Director too (Z-fix2): its turn reserves a share first, or waits for one.
     let budget: RunBudget | undefined;
     const turnKey = `director:${++directorSeq}`;
@@ -415,7 +426,12 @@ export function createBurrowEngine(deps: BurrowEngineDeps): BurrowEngine {
     }
     const spent = () => (budget !== undefined && budget.spentUsd > 0 ? budget.spentUsd : 0);
     ws = onTurnStart(ws, now);
-    const forced = checkBudgets(w, now, startedAt).forceFinal;
+    // Never a forced final turn while work runs (Z-L1e): an order the engine just started (its own check) is progress.
+    const forced =
+      checkBudgets(w, now, startedAt).forceFinal &&
+      !Object.values(w.orders).some(
+        (o) => o.state === "queued" || o.state === "admitted" || o.state === "running",
+      );
     const ctl = new AbortController();
     directorCtl = ctl;
     const cards = deps.studio?.cards(w);

@@ -157,7 +157,13 @@ function passingProof(dist: Sha256): ProofResult {
 export type CheckLog = string[];
 
 /** The fake `BuildChecks` over the live workbench (`wbOf`). */
-export function fakeBuildChecks(wbOf: () => Workbench | undefined, log: CheckLog): BuildChecks {
+export function fakeBuildChecks(
+  wbOf: () => Workbench | undefined,
+  log: CheckLog,
+  /** Whether the n-th test build (1-based) is clean (default: every one). */
+  testBuildOk: (n: number) => boolean = () => true,
+): BuildChecks {
+  let testBuilds = 0;
   const keysNow = (): GateKeys => {
     const wb = wbOf();
     if (!wb) throw new Error("studio-runner: the checks ran before the build");
@@ -170,6 +176,19 @@ export function fakeBuildChecks(wbOf: () => Workbench | undefined, log: CheckLog
     async buildCheck(mode): Promise<BuildResult> {
       const { project, dist } = keysNow();
       log.push(`build ${mode}`);
+      if (mode === "test" && !testBuildOk(++testBuilds)) {
+        return {
+          mode,
+          key: project as Sha256,
+          ok: false,
+          diagnostics: [
+            { source: "tsc", severity: "error", file: "src/render/view.ts", line: 1, col: 1, message: "Property 'goal' does not exist" },
+          ],
+          counts: { errors: 1, warnings: 0 },
+          truncated: false,
+          durationMs: 5,
+        } as BuildResult;
+      }
       return {
         mode,
         key: project as Sha256,
@@ -404,6 +423,8 @@ export async function createStudioBuild(
     director?: (wb: Workbench, summary: DirectorSummary) => DirectorTurn;
     /** Extra files a run writes (`studioExecutor`'s `files`). */
     files?: (req: BotRunRequest) => Record<string, string> | undefined;
+    /** Whether the n-th test build is clean (`fakeBuildChecks`). */
+    testBuildOk?: (n: number) => boolean;
   } = {},
 ): Promise<StudioBuild> {
   const mini = (await loadDataset(MINI_DATASET)).world;
@@ -421,7 +442,7 @@ export async function createStudioBuild(
     ...(opts.report ? { report: opts.report } : {}),
     ...(opts.files ? { files: opts.files } : {}),
   });
-  const build = fakeBuildChecks(wbOf, checksLog);
+  const build = fakeBuildChecks(wbOf, checksLog, opts.testBuildOk);
   engine = createBurrowEngine({
     executor,
     director: async (summary) => {
