@@ -366,6 +366,13 @@ export async function runBot(prompt, argv = process.argv.slice(2)) {
   const tools = [];
   const toolServer = new Map(); // full tool name → { server, name }
   for (const [name, client] of clients) {
+    // Like the real CLI (Z-L1c, measured on 2.1.337): one tool whose input schema is not a plain object at the top
+    // (a top-level oneOf/anyOf/allOf, or no `type: "object"`) and NONE of that server's tools are listed.
+    const badSchema = client.tools.some((t) => {
+      const s = t.inputSchema;
+      return !s || s.type !== "object" || "oneOf" in s || "anyOf" in s || "allOf" in s;
+    });
+    if (badSchema) continue;
     for (const t of client.tools) {
       const full = `mcp__${name}__${t.name}`;
       tools.push(full);

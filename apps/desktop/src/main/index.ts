@@ -27,6 +27,11 @@ import { resolveKitPaths } from "./kit-paths";
 import { createPassageService } from "./passage-service";
 import { createPlayBridge } from "./play-bridge";
 import { PLAYER_HOST, PLAYER_SCHEME, playerCsp, resolvePlayerAsset } from "./player-scheme";
+import {
+  quitsWhenAllWindowsClosed,
+  STUDIO_CLI_QUIT_GRACE_MS,
+  studioCliQuitLine,
+} from "./quit-policy";
 import { createRenderPool, electronPool } from "./render-pool";
 import { createSecretsStore, safeStorageCipher } from "./secrets";
 import { createSettingsStore } from "./settings-store";
@@ -347,7 +352,24 @@ function registerIpc(): void {
 }
 
 let shuttingDown = false;
+/** The studio CLI's engine host while it runs (Z-L1c). */
+let cliHost: HostHandle | undefined;
+let cliQuitting = false;
 app.on("before-quit", (event) => {
+  // Studio CLI: a quit (Ctrl+C, the OS) stops the build first, so the host still writes its summary line; if it
+  // can't within the grace, main writes a "quit" summary itself. The host's exit then ends the app.
+  if (studioCli !== undefined && cliHost !== undefined) {
+    event.preventDefault();
+    if (cliQuitting) return;
+    cliQuitting = true;
+    cliHost.postMessage({ kind: "shutdown" });
+    setTimeout(() => {
+      console.log(studioCliQuitLine("the app quit before the build ended"));
+      pool.destroyAll();
+      app.exit(1);
+    }, STUDIO_CLI_QUIT_GRACE_MS).unref();
+    return;
+  }
   // Before the host goes away: a probe still running must not fork it again.
   usage.dispose();
   // No pool window outlives the app (nor waits for the host's shutdown).
@@ -563,7 +585,12 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
   });
 
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
+    // Never in the studio CLI: its only windows are the play pool's, and the host's exit ends the app (Z-L1c).
+    if (
+      quitsWhenAllWindowsClosed({ platform: process.platform, studioCli: studioCli !== undefined })
+    ) {
+      app.quit();
+    }
   });
 
   app.on("activate", () => {
@@ -575,9 +602,11 @@ if (forbiddenSwitch || !app.requestSingleInstanceLock()) {
     if (studioCli) {
       // Dev CLI: no window, no IPC; the host runs the script and exits, and the app quits with its code.
       const h = forkEngineHost();
+      cliHost = h;
       postPlayResult = (m) => h.postMessage(m);
       h.onMessage((raw) => playBridge.handle(raw));
       h.onExit((code) => {
+        cliHost = undefined;
         playBridge.hostExited();
         app.exit(code);
       });

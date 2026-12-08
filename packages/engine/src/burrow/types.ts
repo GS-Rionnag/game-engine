@@ -422,6 +422,8 @@ export type BurrowAction =
       costUsd?: number;
       /** The run's share is settled by this end (Z-fix3): the order holds no unsettled `budgetUsd` any more. */
       settled?: true;
+      /** Why the run failed, redacted (Z-L1c): name, message, exit code/signal, stderr tail. Journal only. */
+      detail?: string;
     }
   | {
       t: "order.retry";
@@ -430,6 +432,8 @@ export type BurrowAction =
       delayMs: number;
       /** What the failed attempt spent (Z-fix). */
       costUsd?: number;
+      /** Why the attempt failed, redacted (Z-L1c): name, message, exit code/signal, stderr tail. Journal only. */
+      detail?: string;
     }
   /** interrupted → queued (resume only). */
   | { t: "order.requeue"; orderId: OrderId }

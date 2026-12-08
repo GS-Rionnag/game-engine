@@ -7,6 +7,7 @@
 import { ActionId, ShotRegion, TESTER_LIMITS } from "@ce/contracts";
 import { z } from "zod";
 import { type PlaySession, PlaySessionError } from "../../play";
+import type { InvIn } from "../../play/session";
 import {
   defineTool,
   type McpTool,
@@ -139,19 +140,50 @@ export function createPlayTools(contexts: RunContexts): McpTool[] {
     description:
       "Debug moves to explore: teleport an entity, give an item, set a flag. After one, no win counts until " +
       "game_reset.",
-    input: z.discriminatedUnion("kind", [
-      z.strictObject({ kind: z.literal("teleport"), id: Name, x: z.number(), y: z.number() }),
-      z.strictObject({
-        kind: z.literal("give"),
-        item: Name,
-        n: z.int().min(-1_000_000).max(1_000_000),
+    // One flat object, not a union (Z-L1c): an MCP tool's input schema must be `type: "object"` at the top. The real
+    // CLI drops EVERY tool of a server whose list holds a top-level `oneOf`, so a tester saw no game tools at all.
+    input: z
+      .strictObject({
+        kind: z.enum(["teleport", "give", "setFlag"]),
+        id: Name.optional().describe("teleport: the entity id"),
+        x: z.number().optional().describe("teleport: the new x"),
+        y: z.number().optional().describe("teleport: the new y"),
+        item: Name.optional().describe("give: the item"),
+        n: z
+          .int()
+          .min(-1_000_000)
+          .max(1_000_000)
+          .optional()
+          .describe("give: how many (negative takes)"),
+        name: Name.optional().describe("setFlag: the flag"),
+        value: z
+          .union([z.boolean(), z.number(), z.string().max(80)])
+          .optional()
+          .describe("setFlag: the value"),
+      })
+      .superRefine((v, ctx) => {
+        const needs: Record<typeof v.kind, readonly (keyof typeof v)[]> = {
+          teleport: ["id", "x", "y"],
+          give: ["item", "n"],
+          setFlag: ["name", "value"],
+        };
+        for (const f of needs[v.kind]) {
+          if (v[f] === undefined)
+            ctx.addIssue({ code: "custom", path: [f], message: `${v.kind} needs ${f}` });
+        }
+        const allowed = new Set<string>(["kind", ...needs[v.kind]]);
+        for (const f of Object.keys(v)) {
+          if (!allowed.has(f) && v[f as keyof typeof v] !== undefined) {
+            ctx.addIssue({ code: "custom", path: [f], message: `${v.kind} takes no ${f}` });
+          }
+        }
+      })
+      .transform((v): InvIn => {
+        if (v.kind === "teleport")
+          return { kind: "teleport", id: v.id ?? "", x: v.x ?? 0, y: v.y ?? 0 };
+        if (v.kind === "give") return { kind: "give", item: v.item ?? "", n: v.n ?? 0 };
+        return { kind: "setFlag", name: v.name ?? "", value: v.value ?? false };
       }),
-      z.strictObject({
-        kind: z.literal("setFlag"),
-        name: Name,
-        value: z.union([z.boolean(), z.number(), z.string().max(80)]),
-      }),
-    ]),
     timeoutMs: TOOL_TIMEOUTS.play,
     run: (i, ctx) => withSession(ctx, async (s) => ({ text: await s.investigate(i) })),
   });

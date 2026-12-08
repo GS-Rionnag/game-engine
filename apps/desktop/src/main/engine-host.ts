@@ -234,8 +234,18 @@ const host = createHostController({
 
 port.on("message", (event) => {
   if (playClient.handle(event.data)) return;
+  // The studio CLI's build is not one of the controller's: a quit stops it here, so it still writes its summary.
+  if (cliQuit !== undefined && isShutdown(event.data)) {
+    cliQuit();
+    return;
+  }
   host.handle(event.data);
 });
+
+/** The studio CLI's stop on a quit (Z-L1c), while its build runs. */
+let cliQuit: (() => void) | undefined;
+const isShutdown = (m: unknown): boolean =>
+  typeof m === "object" && m !== null && (m as { kind?: unknown }).kind === "shutdown";
 
 // ── The dev CLI (`npm run studio:make -- <script.json>`, B20) ─────────────────────────────────────
 // Main strips CE_STUDIO_CLI from a packaged app. One scripted build, its events as JSONL, then the host exits (main
@@ -253,6 +263,11 @@ async function runStudioCli(file: string): Promise<void> {
     const cliWorlds = studioCliWorldsDir(process.env, worldsDir);
     const world = await createDatasetLoader(cliWorlds)(script.worldId);
     const controller = new AbortController();
+    let quit = false;
+    cliQuit = () => {
+      quit = true;
+      controller.abort();
+    };
     let outError: Error | undefined;
     // A write error stops the run (the events log is its record) and is reported in the summary.
     const out = await openStudioCliOut(file, script.out, (e) => {
@@ -293,6 +308,8 @@ async function runStudioCli(file: string): Promise<void> {
       spentUsd: wb ? Math.round(wb.costUsd * 100) / 100 : 0,
       spendByRole: wb ? spendByRole(wb) : {},
       ...(stop ? { stopped: stop } : {}),
+      // The app was asked to quit mid-build (Z-L1c): the run stopped; it did not finish or fail on its own.
+      ...(quit ? { quit: true } : {}),
     };
     if (outError) summary = { ...summary, ok: false, error: `events log: ${outError.message}` };
     else out.write(`${JSON.stringify({ summary })}\n`);
@@ -301,6 +318,7 @@ async function runStudioCli(file: string): Promise<void> {
   } catch (e) {
     summary = { ok: false, error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) };
   }
+  cliQuit = undefined;
   console.log(JSON.stringify({ studioMake: summary }));
   void closeWorker().finally(() => process.exit(code));
 }

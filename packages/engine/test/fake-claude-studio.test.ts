@@ -26,6 +26,7 @@ import type { KitSource } from "../src/build/kit";
 import { createTypechecker } from "../src/build/typecheck";
 import type { FileRecord } from "../src/burrow/types";
 import { checkMcpInit } from "../src/mcp/init-check";
+import { defineTool, type McpTool } from "../src/mcp/registry";
 import { type McpHost, startMcpHost } from "../src/mcp/sessions";
 import { buildTools } from "../src/mcp/tools/build-tools";
 import { FS_READ_TOOLS } from "../src/mcp/tools/fs-read";
@@ -333,6 +334,61 @@ describe("the handshake and the init report", () => {
     );
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("Append system prompt file not found");
+  });
+});
+
+describe("a tool with a top-level union in its input schema (Z-L1c)", () => {
+  it("like the real CLI, the server's tools are not listed at all, and the startup check fails the run", async () => {
+    useFake();
+    const p = await seeded();
+    // fs_read with a union at the top, built by hand: `defineTool` refuses such a schema now (the game_investigate
+    // bug); the coder's other tools are fine, and they go missing too.
+    const [fsRead, ...others] = FS_READ_TOOLS;
+    const union = {
+      ...fsRead,
+      inputSchema: { oneOf: [{ type: "object", properties: {} }] },
+    } as McpTool;
+    const bad = await startMcpHost({ tools: [union, ...others] });
+    const port = p.port({ role: "coder", orderId: `o-${++seq}` });
+    const session = bad.sessions.open({ runId: `run-${seq}`, role: "coder", port });
+    const init: ProviderInit[] = [];
+    try {
+      await new ClaudeProvider().run({
+        stage: "bot",
+        systemPrompt: "You are a scripted studio bot.",
+        prompt: `[[bot:coder]]
+${TASK}`,
+        output: ROLE_REPORT_SCHEMAS.coder,
+        workKey: "bot-coder",
+        tools: [],
+        ...session.runOptions(),
+        onInit: (i) => init.push(i),
+      } as Parameters<ClaudeProvider["run"]>[0]);
+    } finally {
+      session.close();
+      await bad.close();
+    }
+    expect(init[0]?.tools).toEqual(["StructuredOutput"]);
+    const check = checkMcpInit(init[0] as ProviderInit, session, ["StructuredOutput"]);
+    expect(check).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/^MCP tools not loaded/),
+    });
+  });
+
+  it("defineTool refuses a tool whose input is a union at the top", () => {
+    expect(() =>
+      defineTool({
+        name: "bad_union",
+        description: "x",
+        input: z.discriminatedUnion("kind", [
+          z.strictObject({ kind: z.literal("a") }),
+          z.strictObject({ kind: z.literal("b") }),
+        ]),
+        timeoutMs: 1000,
+        run: async () => ({ text: "" }),
+      }),
+    ).toThrow(/one plain object at the top/);
   });
 });
 

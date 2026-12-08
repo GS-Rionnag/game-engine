@@ -597,3 +597,36 @@ describe("write-ahead before a spawn (Z-fix4)", () => {
     await stopped;
   });
 });
+
+describe("a failed run's reason is journaled (Z-L1c)", () => {
+  it("order.retry carries the error's message, exit code and stderr tail, redacted", async () => {
+    const h = harness({
+      hardCapUsd: 2,
+      roleBudget: 0.5,
+      plan: {
+        "o-1": {
+          kind: "fail",
+          error: () =>
+            new ProviderError(
+              "exited",
+              "Claude exited with code 3, signal SIGTERM",
+              "fatal: boom (key sk-ant-abcdefghijklmnop at C:\\Users\\someone\\.claude_work)",
+            ),
+        },
+      },
+    });
+    await h.run(15_000);
+    h.releaseAll();
+    await h.run(2_000);
+    const retry = actions(h.records).find((a) => a.t === "order.retry");
+    expect(retry).toMatchObject({ kind: "crash" });
+    const detail = retry && retry.t === "order.retry" ? (retry.detail ?? "") : "";
+    expect(detail).toContain("ProviderError: Claude exited with code 3, signal SIGTERM");
+    expect(detail).toContain("fatal: boom");
+    expect(detail).not.toContain("sk-ant-");
+    expect(detail).not.toContain("someone");
+    expect(detail).toContain("<home>");
+    expect(fold(h.records)).toEqual(h.wb());
+    await h.stop();
+  });
+});

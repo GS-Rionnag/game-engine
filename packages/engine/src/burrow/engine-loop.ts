@@ -128,6 +128,28 @@ const ended = (o: OrderRecord, usd: number): { costUsd?: number; settled?: true 
   ...(o.budgetUsd !== undefined ? { settled: true as const } : {}),
 });
 
+/** Things in an error's text that must never reach the journal: keys, bearer tokens, long opaque strings, home dirs. */
+const REDACT: readonly [RegExp, string][] = [
+  [/sk-[A-Za-z0-9_-]{8,}/g, "[key]"],
+  [/Bearer\s+\S+/gi, "Bearer [token]"],
+  [/[A-Za-z0-9+/_=-]{40,}/g, "[redacted]"],
+  [/[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+/gi, "<home>"],
+  [/\/(?:home|Users)\/[^/\s"']+/g, "<home>"],
+];
+
+/**
+ * Why a run failed, for the journal (Z-L1c: a live run's crash must be diagnosable): the error's name, message and
+ * detail (the adapter puts the exit code, signal and stderr tail there), on one line, redacted, at most 600 chars.
+ */
+function detailOf(error: unknown): { detail?: string } {
+  if (!(error instanceof Error)) return {};
+  const d = (error as { detail?: unknown }).detail;
+  let t = `${error.name}: ${error.message}${typeof d === "string" && d !== "" ? ` | ${d}` : ""}`;
+  for (const [re, to] of REDACT) t = t.replace(re, to);
+  t = t.replace(/\s+/g, " ").trim();
+  return { detail: t.length <= 600 ? t : `${t.slice(0, 599)}…` };
+}
+
 /** The cost a provider error carries (every attempt's, `ProviderError.withCost`), else 0. */
 function costOf(error: unknown): number {
   const c = (error as { costUsd?: unknown } | null)?.costUsd;
@@ -702,7 +724,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           kind: d.kind,
           delayMs: d.delayMs,
         } as const;
-        if (!host.commit({ ...retry, ...paid(spent) })) {
+        if (!host.commit({ ...retry, ...paid(spent), ...detailOf(error) })) {
           return;
         }
         if (d.delayMs > 0) {
@@ -763,6 +785,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           to: "failed",
           reason: d.reason,
           ...ended(o, spent),
+          ...detailOf(error),
         });
         return;
       case "fail":
@@ -776,6 +799,7 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
           to: "failed",
           reason: d.reason,
           ...ended(o, spent),
+          ...detailOf(error),
         });
         return;
     }

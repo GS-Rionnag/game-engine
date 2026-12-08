@@ -88,6 +88,13 @@ export function defineTool<I>(t: {
   }
   const schema = z.toJSONSchema(t.input, { io: "input" }) as Record<string, unknown>;
   delete schema.$schema;
+  // The real CLI drops every tool of a server whose list holds one top-level union, or one that isn't an object
+  // (Z-L1c: a tester saw no game tools at all). Refuse such a tool where it is defined.
+  if (schema.type !== "object" || "oneOf" in schema || "anyOf" in schema || "allOf" in schema) {
+    throw new Error(
+      `tool ${t.name}: its input schema must be one plain object at the top (no oneOf/anyOf/allOf)`,
+    );
+  }
   return {
     name: t.name,
     description: t.description,

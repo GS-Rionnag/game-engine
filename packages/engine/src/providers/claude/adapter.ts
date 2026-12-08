@@ -556,7 +556,16 @@ function execute(
       return;
     }
 
-    const closed = new Promise<number | null>((r) => child.once("close", (code) => r(code)));
+    let exitSignal: NodeJS.Signals | null = null;
+    const closed = new Promise<number | null>((r) =>
+      child.once("close", (code, signal) => {
+        exitSignal = signal;
+        r(code);
+      }),
+    );
+    /** How the process ended, for a crash's message (Z-L1c: a live run's crash must be diagnosable). */
+    const ended = (code: number | null) =>
+      `code ${code ?? "unknown"}${exitSignal ? `, signal ${exitSignal}` : ""}`;
     let stderrTail = "";
     const tail = () => stderrTail.trim() || undefined;
     const describe = (...parts: (string | undefined)[]) =>
@@ -664,7 +673,7 @@ function execute(
       ) {
         fail(
           charged(
-            new ProviderError("exited", `Claude exited with code ${code ?? "unknown"}`, tail()),
+            new ProviderError("exited", `Claude exited with ${ended(code)}`, tail()),
             req.maxBudgetUsd,
           ),
         );
