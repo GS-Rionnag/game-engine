@@ -396,3 +396,9 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   designer + 2 coders + sound + scribe → clean test and play builds; then nobody started proof/tester/Inspector/critics
   (the Director believed the engine would) → forced turn failed the build. A pipeline bug, not a genre limit, so it is
   fixed first (Z-L1b) and L1 reruns before L1b (deviation from the H46 ladder, noted; total live spend $1.16).
+- 2026-12-08 — Z-L1b (781a4af) and Z-L1c (7cb751d: tester MCP tool schema, studio CLI quit) merged. L1 run 3: NO-GO
+  (~$2, tester crashed: the real CLI dropped all `mcp__ce__*` tools over a top-level-union schema; then the CLI app quit
+  on window-all-closed). **L1 run 4: NO-GO at $11.37 (the hard cap held)** — brief first try, clean build, **proof
+  passed** (replay 9/9, control lost), fuzz + lore.check passed; the Inspector failed once on an "unconfirmed" relation,
+  its reason never reached the Director, it was never re-ordered on new dists, and the Director paid for 9 blind
+  rewrites. `build-sim-1` alone cost $7.73 (> the $3 coder limit). Fix order Z-L1d running. Live spend so far ≈ $15.
