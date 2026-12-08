@@ -1,5 +1,11 @@
 # Character Engine — agent instructions
 
+> **PAUSED (owner, 2026-12-08).** All current work happens in the sibling repo **a private successor repo**
+> (`a private successor repo`, GitHub `a private successor repo`): a Claude Code workspace where a Director
+> agent and the agents it spawns make games from a story world. This desktop app comes **later** and will drive that
+> workspace. Do not continue the plans, work orders or orchestration below unless the owner explicitly asks to resume
+> the app; open the successor repo and read its `AGENTS.md` and `README.md` instead.
+
 Shared instructions for every coding agent in this repo (Codex reads this file; Claude Code reads it via `CLAUDE.md`).
 
 ## What this project is
