@@ -316,21 +316,83 @@ describe("afterOrder: the Inspector's ruling is a gate record at the inspector k
         gate: "inspector",
         atVersion: 1,
         passed: true,
-        detail: { verdict: "pass" },
+        detail: { verdict: "pass", summary: "ok" },
         key: I,
+      },
+      // The ruling reaches the Director as a message too (Z-L1d).
+      {
+        t: "message",
+        msg: {
+          from: "engine",
+          to: "director-1",
+          kind: "result",
+          text: "Inspector ruling (o-insp): PASS — ok",
+          orderId: "o-insp",
+        },
       },
     ]);
   });
 
-  it("a fail verdict, a report without a verdict, and a noop never pass", async () => {
+  it("an upheld warning, a report without a verdict, and a noop never pass", async () => {
     for (const o of [
-      inspector({ report: { verdict: "fail" } }),
+      inspector({
+        report: {
+          verdict: "fail",
+          rulings: [
+            { issueId: "w-1", ruling: "uphold", reason: "invents a sister", route: "scribe" },
+          ],
+        },
+      }),
       inspector({ report: { summary: "hm" } }),
       inspector({ noop: "nothing to rule on", report: { verdict: "pass" } }),
     ]) {
       const [gate] = await runner(checks()).afterOrder(at(o), "o-insp", []);
       expect(gate).toMatchObject({ t: "gate.result", gate: "inspector", passed: false });
     }
+  });
+
+  it("an unconfirmed claim is a warning, not a blocker; every reason reaches the detail with file:line (Z-L1d)", async () => {
+    // L1 run 4's ruling: no warnings, one claim the Inspector could not confirm, verdict fail.
+    const o = inspector({
+      report: {
+        summary: "The one asserted relationship is unconfirmed.",
+        asks: ["Does the dataset hold wren-ostle-character located_in canal-district-location?"],
+        verdict: "fail",
+        claims: [
+          {
+            subject: "wren-ostle-character",
+            relation: "located_in",
+            object: "canal-district-location",
+            at: { path: "src/text/strings.ts", line: 32 },
+          },
+        ],
+        rulings: [],
+      },
+    });
+    const [gate] = await runner(checks()).afterOrder(at(o), "o-insp", []);
+    expect(gate).toMatchObject({ t: "gate.result", gate: "inspector", passed: true });
+    const detail = JSON.stringify(gate && "detail" in gate ? gate.detail : {});
+    expect(detail).toContain("The one asserted relationship is unconfirmed.");
+    expect(detail).toContain(
+      "claim wren-ostle-character located_in canal-district-location at src/text/strings.ts:32",
+    );
+    expect(detail).toContain("ask: Does the dataset hold");
+    expect(detail).toContain("upheld no warning");
+
+    // An upheld warning fails, and its ruling (with the route) is in the detail.
+    const fail = inspector({
+      report: {
+        summary: "Invents a sister.",
+        verdict: "fail",
+        claims: [],
+        rulings: [
+          { issueId: "w-1", ruling: "uphold", reason: "invents a sister", route: "scribe" },
+        ],
+      },
+    });
+    const [g2] = await runner(checks()).afterOrder(at(fail), "o-insp", []);
+    expect(g2).toMatchObject({ passed: false });
+    expect(JSON.stringify(g2)).toContain("upheld w-1: invents a sister (fix: scribe)");
   });
 });
 

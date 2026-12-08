@@ -4,7 +4,8 @@
  * - **`keys(wb)`** (N §2.4): `project` from the live files, `game.json` and the baked kit manifest (`projectKey`);
  *   `dist` = the test build's dist while that build is at the project key; `canon` over the extracted strings' key, the
  *   proof's captured-text hash and the dataset hash, once the strings were paired with the current capture; `inspector`
- *   = the canon report's hash while it is at the canon key. No `game.json` record → no keys (nothing can pass).
+ *   = the canon key and the canon report, while the report is at the canon key (Z-L1d: the report alone was the same
+ *   empty report for every text, so a stale fail kept ruling on every new text and no Inspector was ever re-ordered). No `game.json` record → no keys (nothing can pass).
  * - **`buildCheck(mode)`** builds the live workbench's committed files through the worker (a gate build) and writes a
  *   passing build's dist to `dist/<distKey>/` (a temp folder in `tmp/`, renamed into place; an existing dist of the same
  *   key is content-addressed, so it is kept).
@@ -99,7 +100,7 @@ export function createStudioBuildChecks(o: {
         : undefined;
     const inspector =
       canon !== undefined && wb.canon?.key === canon
-        ? hashOf("ce-inspector-key-1", wb.canon.report)
+        ? hashOf("ce-inspector-key-2", { canon, report: wb.canon.report })
         : undefined;
     return {
       project,

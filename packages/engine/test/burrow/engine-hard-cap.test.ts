@@ -630,3 +630,27 @@ describe("a failed run's reason is journaled (Z-L1c)", () => {
     await h.stop();
   });
 });
+
+describe("the role's budget is per order, across its runs (Z-L1d)", () => {
+  it("a retry draws from what the order's earlier runs left; a spent order fails with the reason", async () => {
+    const h = harness({
+      hardCapUsd: 10,
+      roleBudget: 1,
+      plan: { "o-1": { kind: "crash", spend: 0.6 } },
+    });
+    await h.run(15_000);
+    expect(h.started.map((s) => s.capUsd)).toEqual([1]);
+    h.releaseAll();
+    await h.run(15_000);
+    // The retry gets only the $0.40 the first run left of the order's $1, not a fresh $1.
+    expect(h.started.map((s) => s.capUsd)).toEqual([1, expect.closeTo(0.4, 9)]);
+    h.releaseAll();
+    await h.run(30_000);
+    const o = h.wb().orders["o-1"];
+    expect(o?.state).toBe("failed");
+    expect(o?.reason).toMatch(/the order spent its whole budget \(\$1\.20 of \$1\.00\)/);
+    expect(h.started).toHaveLength(2);
+    expect(fold(h.records)).toEqual(h.wb());
+    await h.stop();
+  });
+});

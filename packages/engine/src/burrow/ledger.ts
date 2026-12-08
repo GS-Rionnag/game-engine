@@ -81,7 +81,7 @@ function detailLines(detail: unknown, depth = 0): string[] {
   const o = detail as Record<string, unknown>;
   const own = str(o.message) ?? str(o.reason);
   if (own) return [own];
-  return ["issues", "errors", "reasons"].flatMap((k) => detailLines(o[k], depth + 1));
+  return ["summary", "issues", "errors", "reasons"].flatMap((k) => detailLines(o[k], depth + 1));
 }
 
 // ── Ledger ──────────────────────────────────────────────────────────────────────────────────────
@@ -264,6 +264,9 @@ function openIssues(wb: Workbench, keys: StudioKeys | undefined): string[] {
     for (const m of msgs) lines.push(`- [inspector] ${m}`);
   } else if (inspector && inspectorStale) {
     lines.push("- inspector ruling is for other inputs than the project has now: stale");
+  } else if (inspector?.passed) {
+    // A pass can still carry notes (unconfirmed claims, asks, Z-L1d): warnings, not blockers.
+    for (const m of detailLines(inspector.detail)) lines.push(`- [inspector note] ${m}`);
   }
   const waived = new Set(wb.waivers.map((w) => w.findingId));
   for (const f of wb.findings) {
@@ -432,7 +435,8 @@ interface DeltaItem {
 
 /** Where an order's last event sits in the journal: its latest message, else its creation. */
 function orderEventSeq(wb: Workbench, o: OrderRecord): number {
-  let seq = o.createdSeq;
+  // Its end too (Z-L1d): a failure (e.g. empty-without-noop) with no message after it must still reach the delta.
+  let seq = Math.max(o.createdSeq, o.endedSeq ?? 0);
   for (const m of wb.messages) if (m.orderId === o.id && m.seq > seq) seq = m.seq;
   return seq;
 }

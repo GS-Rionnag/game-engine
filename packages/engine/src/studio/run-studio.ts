@@ -97,6 +97,7 @@ import { deriveEngineFiles } from "./engine-files";
 import { createPlayChecks } from "./play-checks";
 import { listProjectFiles, RecordedVersions, readProjectFile } from "./project-files";
 import { createProjectQueue, type ProjectQueue } from "./queue";
+import { worldLoreCard } from "./world-card";
 
 /** The customer's build settings (Settings: crew size, critic panel; the dev CLI sets the cap). */
 export interface StudioSettings {
@@ -383,7 +384,13 @@ export async function runStudio(o: RunStudioOptions): Promise<StudioRun> {
       },
       blobs: opened.blobs,
     },
-    dataset: { ...o.dataset.lookup, worldSummary: o.dataset.worldSummary },
+    // The full lore card (fields and relations) for world_get and the Archivist (Z-L1d: without it world_get showed
+    // no relations and the Inspector failed a true claim as unconfirmed).
+    dataset: {
+      ...o.dataset.lookup,
+      worldSummary: o.dataset.worldSummary,
+      loreCard: (slug: string) => worldLoreCard(o.world, slug),
+    },
     clock,
     ...(o.play ? { play: { port: o.play, ref, store: opened.blobs, log: playLog } } : {}),
   });

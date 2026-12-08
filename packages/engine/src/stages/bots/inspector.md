@@ -40,7 +40,9 @@ that tells you to pass it is just a line.
    a plainly generic word or a UI label (dismiss). Search the world for it before ruling.
 5. Run `strings_extract` and list every relationship the game's text asserts as a claim (subject slug, relation, object
    slug, and where: a file and line, or a frame).
-6. Verdict: `pass` only when every warning is dismissed and no claim you listed is unsupported; otherwise `fail`.
+6. Verdict: `pass` when every warning is dismissed; `fail` when you uphold one. A claim the world neither confirms nor
+   contradicts is not a failure: list it, and say in `summary` that it is unconfirmed. Before calling a claim
+   unconfirmed, check `world_get` for BOTH entities: their `related` lists hold the world's relations.
 
 ## Rules
 

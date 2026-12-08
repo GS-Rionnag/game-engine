@@ -14,7 +14,7 @@ import type { OrderRecord, Workbench } from "./types";
  */
 export const TRANSITIONS: Record<OrderState, readonly OrderState[]> = {
   queued: ["admitted", "canceled", "failed"],
-  admitted: ["running", "queued", "canceled", "interrupted"],
+  admitted: ["running", "queued", "canceled", "interrupted", "failed"],
   running: [
     "input-required",
     "completed",

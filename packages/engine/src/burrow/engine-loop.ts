@@ -192,6 +192,7 @@ export const MAX_REPORT_RETRIES = 1;
 const LIVE_STATES: readonly OrderState[] = ["queued", "admitted", "running"];
 
 const clip = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
+const usd = (n: number): string => `$${n.toFixed(2)}`;
 const noop = (): void => {};
 
 const isAbort = (e: unknown): boolean =>
@@ -419,7 +420,20 @@ export function createOrderLoop(host: LoopHost): OrderLoop {
     let budget: RunBudget | undefined;
     const roleBudget = host.executor.budgetOf?.(o.botType);
     if (roleBudget !== undefined) {
-      const share = Math.min(roleBudget, spendableUsd(wb, reserved));
+      // The role's budget is per ORDER, across every run of it (Z-L1d: a stale-read rerun and a crash retry each got
+      // a fresh share, so one coder order was charged $7.73 against a $3 limit). What its earlier runs spent counts.
+      const orderLeft = roleBudget - o.costUsd;
+      if (!(orderLeft >= MIN_RUN_BUDGET_USD)) {
+        host.commit({
+          t: "order.end",
+          orderId: id,
+          to: "failed",
+          reason: `the order spent its whole budget (${usd(o.costUsd)} of ${usd(roleBudget)}) over its runs; narrow the task or split the work`,
+        });
+        host.trigger("order-budget");
+        return;
+      }
+      const share = Math.min(orderLeft, spendableUsd(wb, reserved));
       if (!(share >= MIN_RUN_BUDGET_USD)) return;
       budget = createRunBudget(share);
     }

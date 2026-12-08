@@ -119,7 +119,7 @@ export function studioKeys(wb: Workbench): GateKeys {
       : undefined;
   const inspector =
     canon !== undefined && wb.canon?.key === canon
-      ? sha(`inspector\n${JSON.stringify(wb.canon.report)}`)
+      ? sha(`inspector\n${canon}\n${JSON.stringify(wb.canon.report)}`)
       : undefined;
   return {
     project,
@@ -271,6 +271,8 @@ export function studioExecutor(opts: {
   wbOf: () => Workbench | undefined;
   afterStaging?: (req: BotRunRequest) => Promise<void> | void;
   report?: ReportOverride;
+  /** Extra files a run writes (path → text), e.g. a scribe's fix. */
+  files?: (req: BotRunRequest) => Record<string, string> | undefined;
 }): StudioExecutor {
   const calls: string[] = [];
   return {
@@ -297,6 +299,9 @@ export function studioExecutor(opts: {
         for (const [path, text] of Object.entries(CODER_FILES)) {
           await staged(port.write(path, text), path);
         }
+      }
+      for (const [path, text] of Object.entries(opts.files?.(req) ?? {})) {
+        await staged(port.write(path, text), path);
       }
       await opts.afterStaging?.(req);
       if (req.signal.aborted) throw abortError();
@@ -397,6 +402,8 @@ export async function createStudioBuild(
     derive?: StudioHost["derive"];
     /** A Director in place of the fallback playbook (given the live workbench and the turn's summary). */
     director?: (wb: Workbench, summary: DirectorSummary) => DirectorTurn;
+    /** Extra files a run writes (`studioExecutor`'s `files`). */
+    files?: (req: BotRunRequest) => Record<string, string> | undefined;
   } = {},
 ): Promise<StudioBuild> {
   const mini = (await loadDataset(MINI_DATASET)).world;
@@ -412,6 +419,7 @@ export async function createStudioBuild(
     wbOf,
     ...(opts.afterStaging ? { afterStaging: opts.afterStaging } : {}),
     ...(opts.report ? { report: opts.report } : {}),
+    ...(opts.files ? { files: opts.files } : {}),
   });
   const build = fakeBuildChecks(wbOf, checksLog);
   engine = createBurrowEngine({

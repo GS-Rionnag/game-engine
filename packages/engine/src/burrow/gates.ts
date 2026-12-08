@@ -355,7 +355,17 @@ function buildMiss(wb: Workbench, keys: GateKeys): string | null {
   if (!atKey(test.key, keys.project)) {
     return "the test build is for other files than the project has now; it must run again";
   }
-  if (!test.ok) return `the test build has ${plural(test.counts.errors, "error")}`;
+  if (!test.ok) {
+    // Never a miss without its reason (Z-L1d): the first errors, where they are.
+    const first = test.diagnostics
+      .filter((d) => d.severity === "error")
+      .slice(0, 3)
+      .map(
+        (d) =>
+          `${d.file ?? "?"}${d.line !== undefined ? `:${d.line}` : ""} ${oneLine(d.message, 100)}`,
+      );
+    return `the test build has ${plural(test.counts.errors, "error")}${first.length > 0 ? `: ${first.join("; ")}` : ""}`;
+  }
   return null;
 }
 
@@ -369,9 +379,29 @@ function proofMiss(wb: Workbench, keys: GateKeys): string | null {
       : "the proof ran on an older build; a tester must win this one";
   }
   if (p.passed) return null;
+  const why = proofWhy(p);
   return p.recheckOf !== undefined
-    ? `the re-check of route ${p.recheckOf} failed on this build; a tester must win it again`
-    : "the latest proof did not pass on this build";
+    ? `the re-check of route ${p.recheckOf} failed on this build (${why}); a tester must win it again`
+    : `the latest proof did not pass on this build: ${why}`;
+}
+
+/** Why a proof did not pass, in words (Z-L1d: a gate miss always carries its reason). */
+function proofWhy(p: ProofResult): string {
+  if (p.verdict !== "won") return `the tester's verdict was ${p.verdict}`;
+  if (!p.eligible) return "the tester's run used investigate moves (no win counts after one)";
+  if (p.guards.wonAtFrame0) return "the game was already won at frame 0";
+  if (p.guards.inputEvents < 1) return "the route has no input";
+  if (p.guards.foreignActions > 0)
+    return `the route used ${plural(p.guards.foreignActions, "action")} game.json doesn't define`;
+  if (!p.guards.engineSeed) return "the route was not on the engine's seed";
+  if (!p.replay) return "the replay did not run";
+  if (!p.replay.won) return "the replay in a fresh window did not win";
+  if (p.replay.checkpointsMatched < p.replay.checkpointsTotal) {
+    return `the replay diverged (${p.replay.checkpointsMatched}/${p.replay.checkpointsTotal} checkpoints matched): the game is not deterministic`;
+  }
+  if (p.control?.won !== false)
+    return "the no-input control run also won: the win check doesn't need the player";
+  return "it failed";
 }
 
 function fuzzMisses(wb: Workbench, keys: GateKeys): string[] {
@@ -380,8 +410,16 @@ function fuzzMisses(wb: Workbench, keys: GateKeys): string[] {
   if (!f) out.push("the fuzz has not run yet");
   else if (!atKey(f.key, distOf(wb, keys))) out.push("the fuzz ran on an older build");
   else if (!f.passed) {
+    const first = [
+      ...f.crashes
+        .slice(0, 2)
+        .map((c) => `crash at frame ${c.frame} (seed ${c.seed}): ${oneLine(c.message, 100)}`),
+      ...f.stuck
+        .slice(0, 2)
+        .map((s) => `stuck at frame ${s.frame} (seed ${s.seed}): ${oneLine(s.reason, 100)}`),
+    ];
     out.push(
-      `the fuzz found ${plural(f.crashes.length, "crash", "crashes")} and ${plural(f.stuck.length, "stuck run")}`,
+      `the fuzz found ${plural(f.crashes.length, "crash", "crashes")} and ${plural(f.stuck.length, "stuck run")}${first.length > 0 ? `: ${first.join("; ")}` : ""}`,
     );
   }
   for (const x of openFuzzFindings(wb)) {
@@ -403,7 +441,10 @@ function canonStudioMiss(wb: Workbench, keys: GateKeys): string | null {
   if (!atKey(c.key, keys.canon)) return "the canon report is for other text than the game has now";
   const errors = c.report.errors;
   if (errors.length === 0) return null;
-  return `canon found ${plural(errors.length, "error")} (${list(errors.map((e) => e.issueId))}); canon errors can't be waived, the text must be fixed`;
+  const first = errors
+    .slice(0, 3)
+    .map((e) => `${e.issueId} ${e.code} @ ${e.path}: ${oneLine(e.message, 100)}`);
+  return `canon found ${plural(errors.length, "error")} (${first.join("; ")}${errors.length > 3 ? "; …" : ""}); canon errors can't be waived, the text must be fixed`;
 }
 
 function inspectorStudioMiss(wb: Workbench, keys: GateKeys): string | null {
@@ -412,7 +453,22 @@ function inspectorStudioMiss(wb: Workbench, keys: GateKeys): string | null {
   if (!atKey(g.key, keys.inspector)) {
     return "the Inspector ruled on another canon report than the current one; it must rule again";
   }
-  return g.passed ? null : "the Inspector did not pass the game's text";
+  if (g.passed) return null;
+  const why = gateReasons(g.detail);
+  return `the Inspector did not pass the game's text${why.length > 0 ? `: ${why.slice(0, 4).join("; ")}` : ""}`;
+}
+
+/** The reasons a gate's detail carries (`summary`, then `reasons`), one line each (Z-L1d). */
+function gateReasons(detail: unknown): string[] {
+  if (typeof detail !== "object" || detail === null) return [];
+  const d = detail as { summary?: unknown; reasons?: unknown; noop?: unknown; stale?: unknown };
+  const out: string[] = [];
+  for (const v of [d.summary, d.noop, d.stale])
+    if (typeof v === "string" && v !== "") out.push(oneLine(v, 300));
+  if (Array.isArray(d.reasons)) {
+    for (const r of d.reasons) if (typeof r === "string" && r !== "") out.push(oneLine(r, 200));
+  }
+  return out;
 }
 
 function criticStudioMisses(wb: Workbench, keys: GateKeys): string[] {

@@ -196,6 +196,59 @@ describe("studio build checks (B13)", async () => {
   });
 });
 
+describe("the Inspector key follows the text, not only the canon report (Z-L1d)", async () => {
+  const world = (await loadDataset(MINI)).world;
+
+  it("a fixed text with the same (empty) canon report gets a new Inspector key, so the Inspector is ordered again", async () => {
+    const opened = await project();
+    const wb = await wbWith(opened, { "src/main.ts": "export const x = 1;\n" });
+    const checks = createStudioBuildChecks({
+      project: { opened, wb: () => wb },
+      worker: throwing,
+      manifest: fixtureManifest(),
+      dataset: world,
+      queue: createProjectQueue(),
+    });
+    const { project: key } = await checks.keys(wb);
+    if (key === undefined) throw new Error("no project key");
+    const empty = { errors: [], warnings: [] };
+    /** The workbench once canon ran on the text extracted as `stringsKey` (both texts give the same empty report). */
+    const ranOn = async (stringsKey: string): Promise<Workbench> => {
+      const at: Workbench = {
+        ...wb,
+        proof: { capturedText: { hash: "c".repeat(64), entries: 1 } } as Workbench["proof"],
+        strings: {
+          key,
+          capturedHash: "c".repeat(64),
+          extracted: { key: stringsKey },
+        } as unknown as Workbench["strings"],
+      };
+      const canon = (await checks.keys(at)).canon;
+      return { ...at, canon: { atVersion: 1, key: canon, report: empty } as Workbench["canon"] };
+    };
+    // Two different texts: the strings key differs only through the project key in real builds; here the strings key
+    // itself stands in for "the text changed".
+    const a = await checks.keys(await ranOn(key));
+    expect(a.inspector).toBeDefined();
+    const b = await checks.keys({
+      ...(await ranOn(key)),
+      strings: { key, capturedHash: "d".repeat(64) } as unknown as Workbench["strings"],
+      proof: { capturedText: { hash: "d".repeat(64), entries: 1 } } as Workbench["proof"],
+    });
+    // The canon key moved (other captured text); with the old canon record it has no Inspector key yet…
+    expect(b.canon).not.toBe(a.canon);
+    // …and once canon re-runs with the very same empty report, the Inspector key is new: a stale ruling can't stand.
+    const c = await checks.keys({
+      ...(await ranOn(key)),
+      strings: { key, capturedHash: "d".repeat(64) } as unknown as Workbench["strings"],
+      proof: { capturedText: { hash: "d".repeat(64), entries: 1 } } as Workbench["proof"],
+      canon: { atVersion: 2, key: b.canon, report: empty } as Workbench["canon"],
+    });
+    expect(c.inspector).toBeDefined();
+    expect(c.inspector).not.toBe(a.inspector);
+  });
+});
+
 describe("engine files (B14)", async () => {
   const world = (await loadDataset(MINI)).world;
   const kit = await canvasKit();

@@ -205,7 +205,9 @@ describe("evaluateFinish: critics, canon and the Inspector (ported from the myst
 
   it("canon errors block and name their issue ids", () => {
     expect(missesOf(canonWith(2, 1), "canon")).toEqual([
-      expect.stringMatching(/canon found 2 errors \(i-1, i-2\); canon errors can't be waived/),
+      expect.stringMatching(
+        /canon found 2 errors \(i-1 unknown-slug @ claims\[0\]: issue 1; i-2 unknown-slug @ claims\[0\]: issue 2\); canon errors can't be waived/,
+      ),
     ]);
   });
 

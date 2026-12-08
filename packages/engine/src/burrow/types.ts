@@ -184,6 +184,8 @@ export interface OrderRecord {
   report?: BotReport;
   /** Re-runs on fresh files after a stale read set (not failures; past 3 the order fails and escalates). */
   reruns?: number;
+  /** The journal seq of its last ending (Z-L1d): the ledger shows a failure in the delta after it. */
+  endedSeq?: number;
   /** The share of the hard cap its latest run started with (Z-fix2; absent without a reservation). */
   budgetUsd?: number;
 }
@@ -253,6 +255,12 @@ export interface LogMessage {
 
 /** The whole state of one build. Derived only by `reduce` over `BurrowAction`s (decision 1). */
 export interface Workbench {
+  /**
+   * The loop guard (Z-L1d): one gate failing on consecutive test dists (each a new build of fixed files). `dists` are
+   * the dists it failed on, oldest first; `asked` once the engine put the question to the customer. Cleared when the
+   * gate passes, replaced when another gate fails.
+   */
+  gateStreak?: { gate: string; reason: string; dists: string[]; asked?: true };
   /** The share of a Director turn that started and has not ended (`director.start`, Z-fix3). */
   directorShareUsd?: number;
   buildId: string;

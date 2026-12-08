@@ -205,6 +205,7 @@ function end(
     ...extra,
     ...(reason !== undefined ? { reason } : {}),
     ...(d.at !== undefined ? { endedAt: d.at } : {}),
+    endedSeq: d.wb.seq,
   };
   putOrder(d, next);
   d.wb.leases = releaseGlobs(d.wb.leases, o.id);
@@ -327,7 +328,42 @@ function startOrder(d: Draft, a: Extract<BurrowAction, { t: "order.start" }>): v
   d.events.push({ type: "order.started", orderId: o.id, attempt: a.attempt });
 }
 
+/** Gates whose failure the loop guard follows (Z-L1d), and the round id prefix of its question to the customer. */
+export const GATE_LOOP_ASK = "gate-loop-";
+
+/**
+ * The loop guard's record (Z-L1d): `gate` failed (`passed` false) on the current test dist, or passed. A failure on a
+ * dist not seen yet extends the streak of the same gate; another gate's failure starts a new one; a pass ends it.
+ */
+function noteGate(d: Draft, gate: string, passed: boolean, reason: string): void {
+  const dist = d.wb.build?.test?.dist?.key;
+  const cur = d.wb.gateStreak;
+  if (passed) {
+    if (cur?.gate === gate) {
+      const { gateStreak: _g, ...rest } = d.wb;
+      d.wb = rest;
+    }
+    return;
+  }
+  if (dist === undefined) return;
+  if (cur?.gate === gate) {
+    if (cur.dists.includes(dist)) return;
+    d.wb.gateStreak = { ...cur, reason, dists: [...cur.dists, dist].slice(-8) };
+    return;
+  }
+  d.wb.gateStreak = { gate, reason, dists: [dist] };
+}
+
 function gateResult(d: Draft, a: Extract<BurrowAction, { t: "gate.result" }>): void {
+  if (a.gate === "inspector") {
+    const detail = a.detail as { summary?: unknown } | undefined;
+    noteGate(
+      d,
+      "inspector",
+      a.passed,
+      typeof detail?.summary === "string" ? detail.summary : "the Inspector failed the text",
+    );
+  }
   d.wb.gates = {
     ...d.wb.gates,
     [a.gate]: {
@@ -342,6 +378,15 @@ function gateResult(d: Draft, a: Extract<BurrowAction, { t: "gate.result" }>): v
 
 function canonResult(d: Draft, a: Extract<BurrowAction, { t: "canon.result" }>): void {
   const { errors, warnings } = a.report;
+  noteGate(
+    d,
+    "canon",
+    errors.length === 0,
+    errors
+      .map((e) => `${e.code} @ ${e.path}: ${e.message}`)
+      .join("; ")
+      .slice(0, 300),
+  );
   d.wb.canon = {
     atVersion: a.atVersion,
     ...(a.key !== undefined ? { key: a.key } : {}),
@@ -1092,6 +1137,10 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
   switch (a.t) {
     case "questions.ask":
       askRound(d, a);
+      // The engine put the loop to the customer (Z-L1d): it asks once per streak.
+      if (d.wb.gateStreak && a.round.questions.some((q) => q.id.startsWith(GATE_LOOP_ASK))) {
+        d.wb.gateStreak = { ...d.wb.gateStreak, asked: true };
+      }
       return true;
     case "answers":
       answerRound(d, a);
@@ -1157,6 +1206,14 @@ function applyStudio(d: Draft, a: Exclude<BurrowAction, { t: "build.start" }>): 
     }
     case "proof.result": {
       d.wb.proof = a.result;
+      if (a.result.key === d.wb.build?.test?.dist?.key) {
+        noteGate(
+          d,
+          "proof",
+          a.result.passed,
+          `the proof did not pass (verdict ${a.result.verdict})`,
+        );
+      }
       // The last passed route survives a failed re-check: the next re-check replays it (WO12.B6, Q2's
       // `lastPassedRoute`).
       if (a.result.passed && a.result.route) d.wb.passedProof = a.result;

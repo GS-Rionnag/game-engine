@@ -15,7 +15,8 @@ describe("TRANSITIONS", () => {
   it("has the doc's table", () => {
     expect(TRANSITIONS).toEqual({
       queued: ["admitted", "canceled", "failed"],
-      admitted: ["running", "queued", "canceled", "interrupted"],
+      // admitted → failed: an order whose own budget is spent fails at its start (Z-L1d).
+      admitted: ["running", "queued", "canceled", "interrupted", "failed"],
       running: [
         "input-required",
         "completed",
