@@ -402,3 +402,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
   passed** (replay 9/9, control lost), fuzz + lore.check passed; the Inspector failed once on an "unconfirmed" relation,
   its reason never reached the Director, it was never re-ordered on new dists, and the Director paid for 9 blind
   rewrites. `build-sim-1` alone cost $7.73 (> the $3 coder limit). Fix order Z-L1d running. Live spend so far ≈ $15.
+- 2026-12-08 — Z-L1d merged (c1fc2c3). **L1 run 5 (owner OK'd): NO-GO at $3.19** — per-order cap worked (art order
+  failed at its $2 share, a smaller re-order succeeded); clean test + play build, but the engine's check drive never
+  re-ran after the clean build landed (only an order settle triggers it) → Director waited → forced turn. Fix order
+  Z-L1e (drive on build results, order ends and before Director turns). Live spend so far ≈ $18.
