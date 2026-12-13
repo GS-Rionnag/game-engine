@@ -7,7 +7,7 @@ Orchestrator-maintained. Plan: `docs/superpowers/plans/2026-12-05-m0-m1-foundati
 | # | Work order (plan task) | Model / effort | Skills | Depends on | Status |
 |---|---|---|---|---|---|
 | 1 | Workspace root + quality gates (T1) | Sonnet / medium | TDD, verification | — | done |
-| 2a | Tiny Tamsin fixture with verbatim Gutenberg quotes (T2 fixture) | Haiku / medium | verification | 1 | done |
+| 2a | Tiny Tamsin fixture with verbatim book quotes (T2 fixture) | Haiku / medium | verification | 1 | done |
 | 2b | World pack schemas + `validateWorldPack` (T2) | Sonnet / medium | TDD, verification | 1, 2a | done |
 | 3a | Blueprint schema + fixture (T3) | Sonnet / high | TDD, verification | 2b | done |
 | 3b | Events, provider, IPC contracts (T3) | Sonnet / medium | TDD, verification | 2b | done |
@@ -34,7 +34,7 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 - Security review of the shell (Opus): must-fix after WO7b lands — fuse GrantFileProtocolExtraPrivileges off; per-URL CSP (+ base-uri/form-action/object-src 'none', frame-ancestors 'none', frame-src ce-player://player); ce-app handler try/catch + nosniff; will-frame-navigate guard; deny device/HID/serial/USB/display-media/downloads. Later: drop corsEnabled if possible, webviewTag false, no DevTools in packaged builds, check event.senderFrame on IPC.
 - Requirements for WO8 `ce-player:` frame: scheme standard+secure only (no corsEnabled/bypassCSP/SW); handler serves a fixed allowlist of player build files; iframe `sandbox="allow-scripts"` (never allow-same-origin) + `allow=""`; frame CSP `default-src 'none'; script-src ce-player://player; img-src blob: data:; connect-src 'none'; frame-ancestors <app origin>`; Pixi via `pixi.js/unsafe-eval` import (no 'unsafe-eval'); data + assets via MessageChannel transferables (frame origin is null); zod-validate every message and check event.source both ways.
 - WO7c done: hardening applied; ce-player frame works in dev + packaged (MessageChannel, strict CSP, origin null). Open risk for WO9: packaged exe still honours a --remote-debugging-port switch — quit in main if app.isPackaged and that switch is present.
-- WO8 done: skeleton screen verified with real Claude (Director questions render, cancel works). Note for M3: Director currently invents suggestions beyond the world pack (e.g. Copper Heron) because the world summary is a placeholder — M2/M3 must feed the real pack and constrain options to world ids.
+- WO8 done: skeleton screen verified with real Claude (Director questions render, cancel works). Note for M3: Director currently invents suggestions beyond the world pack (e.g. a character from another story) because the world summary is a placeholder — M2/M3 must feed the real pack and constrain options to world ids.
 - WO9 done: 5/5 e2e pass against the fake CLI; Stop hook runs `npm run check`; packaged builds refuse debugger switches. M0–M1 implementation complete; milestone review next.
 - M0–M1 milestone review (Fable 5.2): READY FOR M2/M3; check + e2e green; security probes confirmed. Inputs for the M3 plan:
   1. Contracts/IPC stop at the Director: add worldId to StartBuildRequest, `ce:submit-answers` + HostCommand + `awaitingAnswers` machine state, blueprint delivery on completion; move DirectorOutput into contracts.
@@ -45,15 +45,15 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
   6. Security e2e (CSP, sender checks, nav guards, ce-app path) + host-crash e2e.
   Later: host crash orphans CLI grandchildren; CE_CLAUDE_PATH honoured when packaged; FAKE_CLAUDE_ in prod allowlist; `npx ce-engine` broken (npm script works); typed build.failed.reason; detect().signedIn; SVG-art spike.
 - Player view done; cosmetic: adjacent token labels overlap (fix in M7 visual pass).
-
+- 2026-12-05 M3 DONE: real app + real Claude built "The Clerk, the Storm, and the Missing Page" (3 rooms, 6 clues, culprit Wick Pollard) in ~80 s / $0.22, 0 repairs, 0 canon issues; won with real key presses. Screenshots: docs/demo/2026-12-05/. E2E stable (fake per-stage CLI); 536 unit tests.
 - UX issues from the live run (next wave): stage cards show raw streamed JSON; "New clue" toast overlaps the dialogue box; default white scrollbar in notebook; room renders small in the frame; some clue text clips; adjacent token labels overlap.
 - Still open from M2: World explorer screen (T6); Director options constrained to world ids (T7).
 - M7: tokens/theme done (localStorage persistence; swap to settings IPC in T7). Carry-forward: BrowserWindow.backgroundColor per theme to avoid flash; existing screens use neutral-* until T7.
 - M7 T4A done. Wiring notes: PromptInput maxLength must come from contracts (2000, not 1000); knip needs src/**/*.stories.tsx as desktop entry once screens consume components.
 - Tamsin pack hand-cleaned after curation (≈110 text fields, 34 quotes expanded, ≈75 sample lines verified). WARNING: re-running tools/world-builder/curate.mjs would overwrite these edits — treat worlds/quillbarrow/*.json as the source of truth now; future world-builder runs must merge, not overwrite.
-
+- Live Build (T5a/b) done. Found in replay: canon name-scan false positive ("Muttered the Mayor'd"); board labels crowd in busy rooms; Writer stage ~50 ms React work per event in dev (check in production build).
 - 2026-12-06 M7 DONE (Red Thread, light + dark): crew cards, cue lights, book pane with footnoted quotes, pencil→ink board with paced red threads, inspectable finished board + Play button, themed game (dialogue with real book quote, notebook, accuse, spoiler-free lose), in-app Motion setting (System/Full/Reduced), hidden test mode (CE_HIDDEN; agents never show/focus windows). 881 unit, 106 storybook, 10 e2e. Demo shots: docs/demo/2026-12-06/.
-
+- Backlog: M4 Explore game type; M5 art (engraved-ink art kit + Claude SVG props); M6 deeper canon judge (agent); live steering/annotation (stakeholder's "later version"); M8 shelf/onboarding polish; M9 packaging/signing; Codex adapter; per-world crew themes beyond Tamsin.
 
 ## M11 The Burrow + M10 Settings/accounts — dispatch table (execution session, 2026-12-06)
 

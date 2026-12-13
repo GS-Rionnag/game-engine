@@ -7,7 +7,7 @@ const NOW = new Date(2026, 11, 5, 14, 0, 0);
 
 const GAME: GameSummary = {
   id: "storm",
-
+  title: "The Missing Storm",
   logline:
     "The town's bottled storm is gone and the fair is tomorrow. Question the hill and name the thief before the rain is sold.",
   updatedAt: new Date(2026, 11, 2, 9, 30),
@@ -33,9 +33,9 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
   play: async ({ canvas, args }) => {
-
+    await expect(canvas.getByRole("heading", { name: "The Missing Storm" })).toBeVisible();
     await expect(canvas.getByText("3 days ago")).toBeVisible();
-
+    await userEvent.click(canvas.getByRole("button", { name: "Play The Missing Storm" }));
     await expect(args.onOpen).toHaveBeenCalledWith("storm");
     await expect(args.onOpen).toHaveBeenCalledTimes(1);
   },
@@ -44,11 +44,11 @@ export const Default: Story = {
 /** Clicking anywhere on the row opens it; the secondary actions do not. */
 export const RowClickAndActions: Story = {
   play: async ({ canvas, args }) => {
-
+    await userEvent.click(canvas.getByRole("heading", { name: "The Missing Storm" }));
     await expect(args.onOpen).toHaveBeenCalledTimes(1);
-
+    await userEvent.click(canvas.getByRole("button", { name: "Rename The Missing Storm" }));
     await expect(args.onRename).toHaveBeenCalledWith("storm");
-
+    await userEvent.click(canvas.getByRole("button", { name: "Delete The Missing Storm" }));
     await expect(args.onDelete).toHaveBeenCalledWith("storm");
     await expect(args.onOpen).toHaveBeenCalledTimes(1);
   },
@@ -58,10 +58,10 @@ export const RowClickAndActions: Story = {
 export const Keyboard: Story = {
   play: async ({ canvas, args }) => {
     await userEvent.tab();
-
+    await expect(canvas.getByRole("button", { name: "Rename The Missing Storm" })).toHaveFocus();
     await userEvent.tab();
     await userEvent.tab();
-
+    await expect(canvas.getByRole("button", { name: "Play The Missing Storm" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect(args.onOpen).toHaveBeenCalledWith("storm");
   },
@@ -76,7 +76,7 @@ export const Building: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Building")).toBeVisible();
     await expect(
-
+      canvas.getByRole("button", { name: "View build The Missing Storm" }),
     ).toBeVisible();
   },
 };
@@ -85,9 +85,7 @@ export const Failed: Story = {
   args: { game: { ...GAME, status: "failed", updatedAt: new Date(2026, 11, 4, 22, 10) } },
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Stopped")).toBeVisible();
-    await expect(
-
-    ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "See why The Missing Storm" })).toBeVisible();
   },
 };
 

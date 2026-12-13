@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-
+**Goal:** In the app, a prompt like "a detective game where someone stole the town's bottled storm" → setup questions → answers → agents build a Mystery from the Tamsin world → deterministic canon + solvability checks pass → the game plays in the frame: walk between rooms, talk to characters (dialogue in their voice), inspect objects, collect clues, accuse, win or lose.
 
 **Architecture:** Agents never write tile grids or whole blueprints. Each stage emits a small object-rooted JSON: Lorekeeper → a *selection* of world facts; Designer → an *abstract design* (rooms, who/what is where, the mystery logic); Writer → dialogue graphs. Deterministic code (Builder) turns these into a `Blueprint` (generating tile grids from room sizes), then the Tester (using the player's DOM-free core in Node) and the canon checker validate it; failures route back to the responsible stage once. The player splits into a pure core (state + reducer) and a Pixi/DOM view.
 

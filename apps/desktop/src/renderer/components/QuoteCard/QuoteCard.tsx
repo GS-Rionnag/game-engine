@@ -21,7 +21,7 @@ export interface QuoteSpan {
   footnote: number;
   /** untied = chosen but not yet used (dashed underline) · tied = wash · issue = canon issue (warning). */
   state?: QuoteSpanState;
-
+  /** What it became on the board, for screen readers: "the vault". */
   usedFor?: string;
   /** Plain words for a canon issue, shown under the passage with an icon. */
   issue?: string;

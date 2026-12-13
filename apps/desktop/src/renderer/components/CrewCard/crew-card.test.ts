@@ -29,8 +29,8 @@ describe("badgeFor", () => {
 
 describe("crewAriaLabel", () => {
   it("reads as the DESIGN.md example", () => {
-
-
+    expect(crewAriaLabel("Designer", "Working", "Seating twelve stallholders")).toBe(
+      "Designer, working: seating twelve stallholders",
     );
   });
   it("keeps proper nouns and acronyms capitalised", () => {

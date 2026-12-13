@@ -17,23 +17,18 @@ import { type CanonV2Issue, type DatasetIndex, indexDataset, nameForms, nameKey 
  * error and `canonStringsPass` is false. An empty capture is a capture (a game may draw no text).
  */
 
-/** Names from neighbouring stories that a model confuses with this one (the pre-X-3a default list). */
+/** Names from other stories that a model may borrow (invented examples; a world can pass its own list). */
 const OUT_OF_WORLD = [
-
-  "Red Knight",
-
-
-
-
-
-
-
-
-
-
-
-
-  "Haigha",
+  "Gloamwyrm",
+  "Moth Queen",
+  "Brass Admiral",
+  "Ember Witch",
+  "Hollow King",
+  "Tin Oracle",
+  "Glass Baron",
+  "Fog Duke",
+  "Ash Knight",
+  "Tide Wraith",
 ];
 
 /** Sentence openers and other common words that are capitalised without being names. */
@@ -45,7 +40,7 @@ const COMMON = new Set(
     "shall should can could may might must ask tell look come go let off my your our his their its " +
     "someone somebody nobody nothing something everyone everybody everything anyone anything perhaps " +
     "maybe indeed quite very one two three all any some many much more most never always ever once " +
-
+    "please thank thanks hello goodbye dear only just even still yet also too each every " +
     "another other such than though although because since while until unless whether either neither " +
     "both few little big old new first last next again after before about above below between into " +
     "through over under up down out away back take give make see say said think know want need find " +
@@ -80,9 +75,9 @@ const isTitleCase = (text: string) =>
     (w) => TITLE_SMALL.has(w.toLowerCase()) || /^\p{Lu}/u.test(w),
   );
 
-
+/** An all-capitals word of two or more letters ("GLOAMWYRM", "O'BRIEN"). */
 const CAPS_WORD = /(?<![\p{L}\p{N}'’])\p{Lu}[\p{Lu}'’]*\p{Lu}(?![\p{L}\p{N}])/gu;
-
+/** "GLOAMWYRM" -> "Gloamwyrm", "O'BRIEN" -> "O'Brien", "OF" (not first) -> "of". */
 const titleWord = (w: string, first: boolean) => {
   const lower = w.toLowerCase();
   if (!first && TITLE_SMALL.has(lower)) return lower;
@@ -94,8 +89,8 @@ const titleWord = (w: string, first: boolean) => {
 /**
  * Text in capitals reads as names case-insensitively: words in a run of two or more capitals, every word
  * of a text with no lower-case letter, a speaker label ("WREN: …") and a lone capital word that is a
-
-
+ * dataset name are title-cased first, so "THE GLOAMWYRM" and "SALTWORT MARKET" are checked like
+ * "The Gloamwyrm" and "Saltwort Market". Lone abbreviations ("Press OK", "HP") stay as they are.
  */
 function uncap(idx: DatasetIndex, text: string): string {
   const caps = [...text.matchAll(CAPS_WORD)];

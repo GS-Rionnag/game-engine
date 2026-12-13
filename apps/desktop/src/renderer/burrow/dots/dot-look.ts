@@ -183,7 +183,7 @@ const STATE_LABEL: Record<DotState, string> = {
   done: "done",
   failed: "failed",
 };
-
+/** "Pip Hollyworth, Coder, working" · "Wren Quillby, Scribe lead, queued: waiting on Pip". */
 export function dotLabel(o: {
   type: BotType;
   name: string;

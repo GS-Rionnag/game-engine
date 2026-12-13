@@ -41,7 +41,7 @@ function finding(over: Partial<FindingRecord> & { persona: string }): FindingRec
     severity: "minor",
     category: "other",
     claim: "Something is off.",
-
+    evidence: [{ kind: "slug", slug: "the-mayor" }],
     fixHint: "Look.",
     quip: `quip ${n}`,
     status: "verified",
@@ -379,7 +379,7 @@ describe("describeEvidence (studio evidence in plain words)", () => {
   });
   it("describes a screenshot and a dataset slug", () => {
     expect(describeEvidence({ kind: "shot", shotId: "x" }).caption).toBe("Screenshot");
-
+    expect(describeEvidence({ kind: "slug", slug: "the-mayor" }).caption).toBe("the-mayor");
   });
 });
 
@@ -462,7 +462,7 @@ describe("visiblePolaroids with studio evidence", () => {
     expect(p?.note.quote).toBe("Oops");
   });
   it("skips findings with only a slug or a missing shot", () => {
-
+    expect(visiblePolaroids([mk([{ kind: "slug", slug: "the-mayor" }])], SHOTS)).toEqual([]);
     expect(visiblePolaroids([mk([{ kind: "shot", shotId: "no-such-shot" }])], SHOTS)).toEqual([]);
   });
 });

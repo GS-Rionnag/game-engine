@@ -113,7 +113,7 @@ AGENTS.md (modify: commands + layout)
   - `validateWorldPack(pack: WorldPack): WorldIssue[]` — cross-reference check (every referenced FactId exists; ids unique; ids' prefix matches their collection). `WorldIssue = { factId: string; message: string }`.
 
 - [ ] **Step 1:** Tests: `tiny-world` parses with `WorldPack.parse`; `validateWorldPack` returns `[]` for it; a copy with `usualPlaces: ["place.nowhere"]` yields one issue mentioning `place.nowhere`; duplicate id yields an issue; a character id `place.tamsin` (wrong prefix) yields an issue; `sources: []` is rejected by the schema (min 1).
-
+- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. Fixture: 3 characters (Tamsin, Wick Pollard, Mayor Grange), 2 places, 2 objects (incl. `obj.lantern`), 1 event, 2 rules — quotes taken verbatim from a public-domain e-text.
 - [ ] **Step 4:** Run → PASS. **Step 5:** Commit `feat(contracts): world pack schema`.
 
 ### Task 3: Blueprint, events, provider and IPC contracts
@@ -151,7 +151,7 @@ AGENTS.md (modify: commands + layout)
 
 - [ ] **Step 1:** Tests:
   - args: contains, in order-independent form, `-p`, `--output-format stream-json`, `--verbose`, `--include-partial-messages`, `--json-schema <JSON.stringify(schema)>`, `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--no-session-persistence`, `--append-system-prompt <systemPrompt>`; never contains `--bare`; includes `--model x` only when given.
-
+  - stream: `success.jsonl` (copy of the 2026-12-05 spike output, trimmed) → `structured` equals `{"title":"The Case of the Bottled Storm","suspects":["Wick Pollard","Silas Thorne","Widow Fenn"]}` and emits one `rate-limit` event with `utilization: 0.09`; `malformed.jsonl` (truncated last line, no result) → `ProviderError` kind `bad-output`; a result with `is_error: true` → `exited`; `rate-limited.jsonl` (`status: "rejected"`) → `rate-limited`.
   - adapter (spawns `fake-claude.mjs`, which replays a fixture chosen by env `FAKE_CLAUDE_FIXTURE` and echoes stdin into a `text-delta`): runs from a temp directory **containing a space**; a prompt `He said "hi" & 100% ^ \n ünïcode` arrives byte-identical; `output` schema validation failure → `bad-output`; `CE_CLAUDE_PATH` to a missing file → `not-installed`; `not-signed-in.jsonl` (auth error text) → `not-signed-in`; aborting the signal mid-run (fake sleeps 5 s) rejects with `cancelled` within 2 s and the child pid no longer exists.
   - `detect()`: fake prints `2.1.330 (Claude Code)` for `--version` → `{ installed: true, version: "2.1.330" }`; missing → `{ installed: false }`.
 - [ ] **Step 2:** Run → FAIL.
@@ -175,7 +175,7 @@ AGENTS.md (modify: commands + layout)
 - [ ] **Step 1:** Tests with a fake `AgentProvider` (in-memory): events arrive in order `build.started → stage.started(director) → agent.thinking* → stage.completed(director) → build.completed`; every event passes `EngineEvent.parse`; provider throwing `ProviderError("rate-limited")` → `stage.failed` then `build.failed`; aborting → `build.failed { reason: "cancelled" }`; provider rate-limit events map to `usage.updated`.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement the XState v5 machine with states `idle → director → done | failed` (structure leaves room for later stages; one stage only now). `director.md`: role, the "invent freely, never contradict" contract (spec §2.1) in brief, task: infer game type (mystery/explore) and write 3–5 setup questions (type, length, who you play as, featured characters, art style) with defaults.
-
+- [ ] **Step 4:** Run → PASS. Then manual smoke (spends a little usage): `npx ce-engine make --prompt "a detective game where someone stole the town's bottled storm"` → JSON event lines ending in `build.completed`, with 3–5 questions.
 - [ ] **Step 5:** Commit `feat(engine): build pipeline skeleton and cli`.
 
 ### Task 6: Player package
@@ -219,7 +219,7 @@ AGENTS.md (modify: commands + layout)
 - Produces: `<PlayerFrame blueprint={Blueprint} />` — renders `<iframe sandbox="allow-scripts" src="ce-player://frame/index.html">` and posts `{ kind: "load"; blueprint }` after the frame posts `{ kind: "ready" }`; the frame accepts messages only from its parent and validates them with `Blueprint.parse`.
 
 - [ ] **Step 1:** Skeleton screen: Claude status line (from `getStatus`), prompt textarea + Build button, a live event list (each `EngineEvent` as one row; `agent.thinking` deltas concatenated into a single live line per stage), Cancel button while running, the Director's questions rendered when complete, and `<PlayerFrame>` showing the tiny blueprint. Functional, not styled beyond basic Tailwind — visual design is M7.
-
+- [ ] **Step 2:** Run `npm run dev`; type the storm prompt; observe live events and questions; player visible and arrow keys work inside the frame. Screenshot via `playwright-cli` attach to 9222.
 - [ ] **Step 3:** Commit `feat(desktop): skeleton screen with live events and player frame`.
 
 ### Task 9: End-to-end test and agent guardrails
@@ -231,7 +231,7 @@ AGENTS.md (modify: commands + layout)
 **Interfaces:**
 - Consumes: everything above; `fake-claude.mjs` (Task 4).
 
-
+- [ ] **Step 1:** E2E tests (`_electron.launch`, env `CE_CLAUDE_PATH=<fake-claude>`): (a) status shows version `2.1.330`; (b) entering the storm prompt and clicking Build shows `stage.started` row, then 3 questions, within 10 s; (c) Cancel during a slow fake run shows "cancelled"; (d) with `CE_CLAUDE_PATH` pointing to a missing file the status reads "Claude Code not found" and Build is disabled; (e) player frame reports `__GAME__.ready === true` (via `frame.evaluate`).
 - [ ] **Step 2:** Run `npm run e2e` → FAIL first if any wiring is missing; fix; → PASS.
 - [ ] **Step 3:** Add a Claude Code `Stop` hook running `npm run check` (exit 2 on failure with the failing output). Update `AGENTS.md`: commands (`dev`, `check`, `e2e`, `ce-engine make`), package map, the dependency rules, "never use `--bare`", and "show command output or screenshots as evidence before claiming done".
 - [ ] **Step 4:** Run `npm run check && npm run e2e` → PASS.

@@ -29,7 +29,7 @@ import { makeOrder } from "../burrow/helpers";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const h = (c: string): Sha256 => c.repeat(64);
-
+const ref: ProjectRef = { worldId: "quillbarrow", gameId: "harvest-fair-20261206-abc123" };
 
 let root: string;
 beforeEach(async () => {
@@ -54,7 +54,7 @@ describe("layout", () => {
 
   it("refuses ids that are not path segments", () => {
     expect(projectDirs(root, ref).journal).toBe(
-
+      join(root, "quillbarrow", "harvest-fair-20261206-abc123", "journal.jsonl"),
     );
     expect(() => projectDirs(root, { ...ref, gameId: "../x" })).toThrow();
     expect(() => projectDirs(root, { ...ref, worldId: "a\\b" })).toThrow();

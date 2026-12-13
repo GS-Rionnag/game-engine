@@ -20,7 +20,7 @@ dataset (`quillbarrow`) that must be the only source of truth.
   runs at least once per build**, and the Director's prompt states this rule.
 - **[D] Switch-over by eval.** The free Director replaces today's fixed pipeline only after an eval (20 prompts × 3
   runs, both systems). It must be no worse on finish rate and canon, and cost ≤ ~2.5× today.
-
+- **[D] Dataset only.** `quillbarrow` replaces the book-based pack. The book pane is retired. Dialogue is written
   in character from the dataset and checked against it.
 - **[D] Commit the dataset** to the private repo. It is never sent to external services and company names stay out of
   commit messages.
@@ -38,7 +38,7 @@ dataset (`quillbarrow`) that must be the only source of truth.
 Every bot type has a prompt file (`stages/bots/<type>.md`), an output schema, a whitelist of actions and a studio-kit
 plugin folder (§4.8). The catalogue is data (`stages/bots/catalogue.json`): adding a type means a prompt, a schema and an
 entry. Several bots of one type may exist (§4.6). The Director names each bot with a short, funny, task-related name
-
+("Pip Hollyworth, Clue Sniffer"), ≤ 32 chars and unique.
 
 **[C] Code-backed bots (R1 §5).** Where a job is deterministic, code does it and the LLM only chooses or repairs. The
 bot stays a visible, named character either way, which means fewer calls and fewer invented facts.
@@ -332,7 +332,7 @@ lore re-triggers canon. On refusal, the engine itself schedules the missing chec
 - The existing `blueprint.patched`, `usage.updated` and `build.*` events stay.
 
 ## 5. Dataset
-
+- Committed at `worlds/quillbarrow/data/*.json` + `README.md`, byte-for-byte (done, WO11.A1). The old book-based pack
   (`extract/`, `sources/`, `draft/`, old json) is deleted once nothing reads it.
 - `@ce/contracts` `DatasetWorld` (lenient) and `@ce/world` `loadDataset`, `bySlug`, `ofType`, `related`, `search`,
   `datasetSummary` exist (WO11.A1). Slugs equal `data.id`. Reference fields are `string | string[]`; `""` means unknown.

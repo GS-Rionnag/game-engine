@@ -71,12 +71,12 @@ describe("checkCanonV2 claims", () => {
     const r = checkCanonV2(mini, {
       claims: [
         claim("ghost-character", "knows", "pip-character"),
-
+        claim("pip-character", "owns", "obj.lantern"),
       ],
     });
     expect(r.errors.map((i) => [i.code, i.path, i.slugs])).toEqual([
       ["unknown-slug", "claims[0]", ["ghost-character"]],
-
+      ["legacy-id", "claims[1]", ["obj.lantern"]],
     ]);
   });
 
@@ -307,7 +307,7 @@ describe("checkCanonV2 determinism", () => {
   it("gives the same issues, ids and order on every run", () => {
     const claims = [
       claim("ghost-character", "knows", "pip-character"),
-
+      claim("pip-character", "owns", "obj.lantern"),
       claim("pip-character", "lives_in", "fern-hollow-landmark"),
       claim("pip-character", "knows", "moth-warden-character"),
     ];

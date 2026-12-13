@@ -199,7 +199,7 @@ const fixture = (name: string): unknown =>
 
 describe("studio ipc (contract only)", () => {
   const sha = "a".repeat(64);
-
+  const ref = { worldId: "quillbarrow", gameId: "harvest-fair" };
 
   it("channel names are unique across IpcChannels and UsageIpcChannels, all ce:-prefixed", () => {
     const values = [...Object.values(IpcChannels), ...Object.values(UsageIpcChannels)];
@@ -223,21 +223,25 @@ describe("studio ipc (contract only)", () => {
   });
 
   it("StudioStartBuildRequest adds an optional remixOf and is strict", () => {
-
+    const base = { prompt: "a harvest fair", worldId: "quillbarrow" };
     expect(StudioStartBuildRequest.safeParse(base).success).toBe(true);
-
-
+    expect(StudioStartBuildRequest.safeParse({ ...base, remixOf: "harvest-fair" }).success).toBe(
+      true,
+    );
+    expect(StudioStartBuildRequest.safeParse({ ...base, remixOf: "Harvest Fair" }).success).toBe(
+      false,
+    );
     expect(StudioStartBuildRequest.safeParse({ ...base, worldId: "../x" }).success).toBe(false);
     expect(StudioStartBuildRequest.safeParse({ ...base, accountId: "../x" }).success).toBe(false);
     expect(StudioStartBuildRequest.safeParse({ ...base, extra: 1 }).success).toBe(false);
     // R2 (A1c): the prompt is trimmed and a blank one refused.
-
-
+    expect(StudioStartBuildRequest.parse({ ...base, prompt: "  a harvest fair \n" }).prompt).toBe(
+      "a harvest fair",
     );
     expect(StudioStartBuildRequest.safeParse({ ...base, prompt: " \n\t " }).success).toBe(false);
-
+    expect(StudioStartBuildResponse.parse({ buildId: "b1", gameId: "harvest-fair" })).toEqual({
       buildId: "b1",
-
+      gameId: "harvest-fair",
     });
     expect(StudioStartBuildResponse.safeParse({ buildId: "b1" }).success).toBe(false);
   });

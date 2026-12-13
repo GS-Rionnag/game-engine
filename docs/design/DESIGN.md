@@ -65,7 +65,7 @@ the active theme without `dark:` variants. Keep the `dark` custom variant for ra
   --ce-shadow-3:0 24px 48px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.3);
   --ce-glass:rgba(30,37,58,.90);
 }
-/* World layer: set by <WorldThemeProvider> from the world pack (§3). Tamsin values shown as defaults. */
+/* World layer: set by <WorldThemeProvider> from the world pack (§3). Quillbarrow values shown as defaults. */
 :root {
   --w-thread:#C3242E; --w-thread-wash:rgba(195,36,46,.14); --w-thread-glow:transparent;
   --w-board-line:#2846A0; --w-piece:#FBFBF8; --w-piece-ink:#2846A0;
@@ -197,7 +197,7 @@ WorldTheme = {
 }
 ```
 
-**Tamsin (Quillbarrow):** text font Newsreader (the default). Thread `#C3242E` / `#F0525A`; glow `rgba(240,82,90,.55)`.
+**Quillbarrow:** text font Newsreader (the default). Thread `#C3242E` / `#F0525A`; glow `rgba(240,82,90,.55)`.
 Board: ground tile `#F7F8F4` with a cobalt diamond lattice / `#171D2E` with a `#8EA6F5` lattice at 8–16 %; line
 `#2846A0` / `#6A84D6`; piece `#FBFBF8` / `#EEEAE0`; piece ink `#2846A0`; labels `#464C5A` / `#B9BFCE`. Crew are
 `cards`: ranks rise along the pipeline (Director A♠, Lorekeeper 2♣, Designer 5♦, Writer 7♥, Builder 9♠, Checks 10♣).
@@ -266,7 +266,7 @@ and the thread vanishes instantly. Choices never stagger. The line never typewri
 
 **Clue gained (in frame).** The item glints once (ring scale 1 → 1.4, fade, 400 ms). A clue knot flies on an arc to
 the Notebook button (520 ms, ease-in-out-strong). The count ticks (180 ms). A toast slides from the notebook's edge:
-
+"Added to notebook: *the vault shelf is still cold*". This plays once per clue, so it is allowed delight.
 
 ### 4.2 Event pacing
 Events can burst (the Builder's ~20 patches arrive within ~30 ms). A **presentation queue**
@@ -300,9 +300,9 @@ settled ones rest as quiet knots behind a "Show all threads" toggle.
 ## 5. Components (states)
 | Component | States and notes |
 |---|---|
-
+| **Crew card** | `waiting` (face down) · `working` (face up, lifted, cue go) · `repairing` (face up, lifted, cue standby, badge "Fixing") · `done` (face up, flat, cue clear) · `failed` (face up, cue off, badge "Stopped" in danger). 52 × 74, radius sm. Name + state badge in sans, status line in serif (2 lines max, ellipsis). `aria-label` "Designer, working: seating twelve stallholders". |
 | **Cue light** | `off` · `standby` · `go` · `clear`. 9 px dot. Always paired with the badge text; colour is never the only signal. |
-
+| **Quote card** | The passage in the book pane: serif read, with the cited span carrying the wash and a superscript numeral (`fn`, micro, thread colour). States: `untied` (dashed underline, faint) · `tied` · `hovered` (its threads go to 1, other threads to .2) · `issue` (warning underline). Header: "Chapter XI, *The Empty Vault*". Click scrolls/zooms the board to the element. |
 | **Fact chip** | Compact reference: numeral disc + fact name (sans ui-sm), radius sm, `surface` + `line-soft`. Used in the notebook, issue cards, the world explorer and dialogue "From the book". States: default · hover · `missing` (danger outline: id not in pack). |
 | **Thread overlay** | One SVG over the build screen. Paths have `pathLength=1`; states are `drawing` · `fresh` (opacity 1, glow in dark) · `settled` (.42) · `dashed` (invented) · `issue` (warning colour, dashed) · `focus` (hover isolate). Knot: a 15 px disc in thread colour with a white numeral. `aria-hidden`; the book pane is the accessible equivalent. |
 | **Stage progress** | Lives inside the crew card: a 1 px line under the status. Indeterminate (no shimmer loop; a static 30 % segment) until `stage.progress` gives `done/total`, then determinate. The overall build time sits in the title bar (tabular). |
@@ -312,14 +312,14 @@ settled ones rest as quiet knots behind a "Show all threads" toggle.
 | **Inputs** | Prompt textarea: serif read 17 px, surface-raised, radius lg, 1 px line, focus ring. Text fields: sans ui, height 32. Errors are inline below the field, in danger with an icon, and say how to fix it. |
 | **Dialogue box** | Glass sheet, radius xl, max-width 560. Header: speaker piece + name (sans 600) + mood (muted). Line in serif title (23/1.32). "From the book" box (thread wash, fact chip numeral, chapter) shown only when the node `cites` facts. Choices: rows with kbd hints 1–4, `selected` = accent-wash + filled kbd. Docks top or bottom, away from the player. |
 | **Notebook** | Right sheet (sheet motion). A clue list, newest first; each clue has the text (serif read), where it was found (sans) and its fact chip. Empty state: "Talk to people and inspect things. Clues you find land here." |
-
+| **Accuse panel** | Suspect pieces in a row (ivory pieces with names). Select → "Accuse the clerk" primary button. A selected suspect shows its supporting clues as fact chips. Esc cancels. |
 | **Toast** | Bottom-centre in the shell, top-right in play (near the notebook). Glass, radius md, 400 ms `ease`; enters and exits on the same edge. Pauses while the window is hidden. One action at most ("Undo"). |
 | **Win / lose** | Win: "Case closed." (serif display). Every clue's thread converges on the culprit's piece (the one allowed flourish, 900 ms), then buttons: "Play again", "Back to shelf", "Make another". Lose: "That's not who did it." It names nothing new; it shows which clues were missed (count only) and offers "Try again". |
 
 ## 6. Screens (1280 × 800 baseline; minimum window 1100 × 720)
 **Studio prompt.** Canvas with one centred column (max 640). The world title in serif display; a one-line world
 summary (muted serif). The prompt textarea with a placeholder taken from the world ("A detective game where someone stole
-
+the town's bottled storm"). Three example prompts as quiet text buttons below. Primary "Continue" goes to Questions; the
 Director runs behind it with the crew strip showing only the Director card face up.
 
 **Questions.** Same column. The Director's card sits top-left with the cue go, then clear. 3–5 question pickers. The
@@ -340,7 +340,7 @@ footer has "Start building" (primary) and "Back" (quiet). The fields are a singl
   book pane's right edge at the quote's y; when the quote is scrolled out of view, the start clamps to the pane top or
   bottom edge with a chevron knot. Geometry and frame rules are in §4.4.
 - *Repairs and issues:* a `canon.issue` turns the affected thread dashed in warning colour and pins an issue card
-  ("The Thorne says the trial is on Tuesday; chapter XI never says so"). `canon.resolved` restores the thread and
+  ("Silas Thorne says the fair is on Tuesday; chapter VI never says so"). `canon.resolved` restores the thread and
   dismisses the card (exit).
 
 **Play.** The title bar keeps the world and title, plus "Restart" and "Back to shelf". The board sits in the
@@ -391,7 +391,7 @@ Errors never apologise and never say only "Something went wrong".
    (which `SourceRef` the pick relies on).
 3. **`stage.progress`** gains `focus?: { kind: "place" | "cast" | "object" | "clue" | "dialogue"; elementId?: string; factIds?: FactId[] }`
    and `done?: number; total?: number`. `message` must be plain user-facing words (≤ 80 chars, e.g. "Seating twelve
-
+stallholders on the green"), emitted on every element the stage starts. This replaces the UI's JSON-snippet heuristic
    (`latestSnippet`).
 4. **`canon.issue`** gains `elementId?: string` (the board element at fault). `canon.resolved` gains `byStage?: StageId`.
 5. **`test.result`** gains `check: "path" | "clues" | "culprit" | "win"`.
@@ -420,7 +420,7 @@ Replay: `build-log.jsonl` with these fields must replay the full live view (Stor
 - **Screen readers.**
   - A polite live region announces stage transitions ("Designer started", "Designer finished: 2 rooms, 4 clues").
     It is throttled to one message per 2 s, and never announces per-patch.
-
+  - Threads are `aria-hidden`; each quote card says "Used for: the vault" (from patches).
   - The crew strip is a list.
   - The dialogue is a `role="dialog"` with focus moved to the first choice.
 - **Never colour alone:** cue lights pair with badge text, threads with numerals, issues with an icon and words.

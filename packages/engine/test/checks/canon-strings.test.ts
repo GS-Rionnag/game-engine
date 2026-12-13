@@ -90,7 +90,7 @@ describe("checkCanonStrings", () => {
 
   it("flags an unknown name, and a name from another story as an error", () => {
     const r = checkCanonStrings(world, {
-
+      extracted: [str("Meet Captain Harrow by the canal.", 3), str("The Gloamwyrm is loose!", 4)],
       captured: [],
     });
     expect(r.warnings).toEqual([
@@ -121,10 +121,10 @@ describe("checkCanonStrings", () => {
     const r = checkCanonStrings(world, {
       extracted: [],
       captured: [
-
+        cap("THE GLOAMWYRM", 1),
         cap("SALTWORT MARKET", 2),
         cap("Find the TIDEKEY now", 3),
-
+        cap("Beware the MOTH QUEEN", 4),
       ],
     });
     expect(r.errors.map((e) => [e.code, e.at])).toEqual([
@@ -151,7 +151,7 @@ describe("checkCanonStrings", () => {
       "Captain Harrow",
     ];
     const r = checkCanonStrings(world, {
-
+      extracted: [...labels.map((t, i) => str(t, i + 1)), str("Fight The Gloamwyrm", 20)],
       captured: [],
     });
     expect(r.warnings).toEqual([]);
@@ -272,12 +272,12 @@ describe("checkCanonStrings", () => {
       str(`Ansel Vell meets Qor${letters(i)} and Brine Compass ${letters(i)}`, i + 1),
     );
     const captured = Array.from({ length: 3000 }, (_, i) =>
-
+      cap(`The Gloamwyrm eats Zed${letters(i)}`, i),
     );
     const r = checkCanonStrings(world, {
       extracted,
       captured,
-
+      outOfWorld: ["Gloamwyrm", ...Array.from({ length: 300 }, (_, i) => `Xu${letters(i)}`)],
     });
     expect(r.truncated).toBe(true);
     expect(r.warnings.length).toBe(CANON_STRING_LIMITS.warnings);

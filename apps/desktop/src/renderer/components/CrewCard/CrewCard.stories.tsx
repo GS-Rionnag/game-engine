@@ -9,7 +9,7 @@ const meta = {
   args: {
     role: QUILLBARROW_CREW.designer,
     state: "working",
-
+    status: "Seating twelve stallholders on the green",
   },
   argTypes: {
     state: {
@@ -62,7 +62,7 @@ export const Standby: Story = {
 export const Working: Story = {
   play: async ({ canvas }) => {
     const card = canvas.getByRole("group", {
-
+      name: "Designer, working: seating twelve stallholders on the green",
     });
     await expect(card).toHaveAttribute("data-cue", "go");
     await expect(canvas.getByTestId("crew-card-graphic")).toHaveAttribute("data-face", "up");
@@ -100,7 +100,7 @@ export const Failed: Story = {
   args: {
     role: QUILLBARROW_CREW.builder,
     state: "failed",
-
+    status: "The game wouldn't start: the vault has no way in",
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByTestId("crew-badge")).toHaveTextContent("Stopped");
@@ -193,7 +193,7 @@ export const Keyboard: Story = {
 const MID_BUILD: { id: keyof typeof QUILLBARROW_CREW; state: CrewState; status: string }[] = [
   { id: "director", state: "done", status: "A stolen-storm mystery, played as Tamsin" },
   { id: "lorekeeper", state: "done", status: "Chose 11 passages, chapters XI and XII" },
-
+  { id: "designer", state: "working", status: "Seating twelve stallholders on the green" },
   { id: "writer", state: "waiting", status: "Starts when the cast is placed" },
   { id: "builder", state: "waiting", status: "Assembles the playable game" },
   { id: "checks", state: "waiting", status: "Plays it through, checks it against the book" },

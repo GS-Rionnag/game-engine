@@ -119,14 +119,14 @@ describe("engine host: studio commands (R2)", () => {
       requestId: "r1",
       buildId: "b-1",
       worldId: "quillbarrow",
-
+      prompt: "  a harvest fair  ",
       criticPanel: "full",
     });
     await tick();
     expect(h.inputs[0]).toMatchObject({
       buildId: "b-1",
       worldId: "quillbarrow",
-
+      prompt: "a harvest fair",
       dataset: world,
       settings: { criticPanel: "full" },
     });

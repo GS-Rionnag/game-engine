@@ -656,7 +656,7 @@ const STATE_LABEL: Record<BotState, string> = {
   done: "done",
   failed: "failed",
 };
-
+/** "Pip Hollyworth, Scribe, working" · "Wren Quillby, Scribe lead, queued: waiting on Pip". */
 export function botLabel(o: {
   type: BotType;
   name: string;

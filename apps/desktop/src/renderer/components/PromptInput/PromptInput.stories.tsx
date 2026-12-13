@@ -110,7 +110,7 @@ export const LongText: Story = {
   args: {
     defaultValue: Array.from(
       { length: 14 },
-
+      (_, i) => `Line ${i + 1}: the Mayor has a clue and keeps it to herself.`,
     ).join("\n"),
   },
 };

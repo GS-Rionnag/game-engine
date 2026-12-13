@@ -201,7 +201,7 @@ export const BOT_TYPES: BotType[] = [
     prop: PROPS.magnifier,
     accessory: NONE,
     name: "Sage Lookwell, Lore Cop",
-
+    work: "Line 12 says the Mayor sneezed. Canon agrees.",
     wait: "memory",
   },
   {

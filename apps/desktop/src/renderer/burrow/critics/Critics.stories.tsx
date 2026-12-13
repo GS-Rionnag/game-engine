@@ -81,7 +81,7 @@ function finding(f: Partial<FindingRecord> & Pick<FindingRecord, "id" | "persona
     severity: "minor",
     category: "other",
     claim: "Something is off.",
-
+    evidence: [{ kind: "slug", slug: "the-mayor" }],
     fixHint: "Look at it.",
     quip: "Hm.",
     status: "verified",
@@ -115,7 +115,7 @@ const FINDINGS: FindingRecord[] = [
     category: "difficulty",
     severity: "minor",
     claim: "The shortest win is 7 steps; the accusation unlocks before any clue is read.",
-
+    evidence: [{ kind: "slug", slug: "the-harvest-fair" }],
     quip: "Won in 41 seconds. That is not a mystery, that is a coupon.",
   }),
   finding({
@@ -132,9 +132,9 @@ const FINDINGS: FindingRecord[] = [
     persona: "lore-pedant",
     category: "lore",
     severity: "nit",
-
-
-
+    claim: "The Mayor sneezes in line l-12, but canon has her allergic to pollen only.",
+    evidence: [{ kind: "slug", slug: "the-mayor" }],
+    quip: "Actually, the Mayor has never once sneezed in this register.",
   }),
   finding({
     id: "f-6",

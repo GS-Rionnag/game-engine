@@ -13,7 +13,7 @@ const meta = {
     type: "scribe",
     variant: 0,
     state: "idle",
-
+    name: "Pip Hollyworth",
     onActivate: fn(),
     onDone: fn(),
   },
@@ -42,7 +42,7 @@ const WORK: Partial<Record<BotType, string>> = {
   archivist: "Card 41: the vault, a drought summer, a jar gone missing.",
   scribe: "“I never touched the jar,” said the clerk, wiping his cuffs.",
   artist: "Painting the pear orchard a slightly guilty green.",
-
+  inspector: "Line 12 says the Mayor sneezed. Canon agrees.",
   critic: "Won in 41 seconds. That is not a mystery.",
 };
 /** Fallback rule: a role with no entry is named after its look's role label and gets a neutral line of work. */
@@ -291,7 +291,7 @@ export const KeyboardAndLabel: Story = {
     bubble: "“I never touched the jar,” said the clerk, wiping his cuffs.",
   },
   play: async ({ args, canvas, userEvent }) => {
-
+    const bot = canvas.getByRole("button", { name: "Pip Hollyworth, Scribe, working" });
     await expect(bot).toHaveAccessibleDescription(/I never touched the jar/);
     await userEvent.tab();
     await expect(bot).toHaveFocus();
@@ -308,7 +308,7 @@ export const Queued: Story = {
   args: { state: "queued", waitReason: "waiting on Wren" },
   play: async ({ canvas }) => {
     await expect(
-
+      canvas.getByRole("button", { name: "Pip Hollyworth, Scribe, queued: waiting on Wren" }),
     ).toBeVisible();
     await expect(canvas.getByText(/waiting on Wren/)).toBeVisible();
   },
@@ -395,7 +395,7 @@ const CROWD: CrowdBot[] = [
     type: "designer",
     variant: 0,
     state: "working",
-
+    name: "Pip Hollyworth",
     roleLabel: "Designer",
     bubble: "Drafting the jump arc. Three tiles, one coyote beat.",
   },

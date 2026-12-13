@@ -224,8 +224,8 @@ describe("face ink", () => {
 
 describe("labels", () => {
   it("reads name, role, state", () => {
-
-
+    expect(botLabel({ type: "scribe", name: "Pip Hollyworth", state: "working" })).toBe(
+      "Pip Hollyworth, Scribe, working",
     );
     expect(botLabel({ type: "director", name: "Marlo Threadwell", state: "needs-you" })).toBe(
       "Marlo Threadwell, Director, needs you",
@@ -251,7 +251,7 @@ describe("labels", () => {
 
 describe("blink", () => {
   it("is stable per bot and de-synchronised between bots", () => {
-
+    expect(blinkTiming("Pip Hollyworth")).toEqual(blinkTiming("Pip Hollyworth"));
     const names = ["Pip", "Wren", "Dot", "Bolt", "Sage", "Vi", "Knobs", "Grit"];
     expect(new Set(names.map((n) => blinkTiming(n).period)).size).toBe(names.length);
   });

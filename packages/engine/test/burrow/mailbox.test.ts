@@ -21,7 +21,7 @@ function crewWb(extra: Partial<Parameters<typeof makeWb>[0]> = {}) {
   const bots = [
     makeBot({ id: "archivist-1", type: "archivist", name: "Dusty" }),
     makeBot({ id: "designer-1", type: "designer", name: "Dez" }),
-
+    makeBot({ id: "scribe-1", type: "scribe", name: "Pip Hollyworth" }),
     makeBot({ id: "scribe-2", type: "scribe", name: "Quill Bill" }),
     makeBot({ id: "coder-1", type: "coder", name: "Cody" }),
   ];
@@ -473,7 +473,7 @@ describe("mailFor and formatMail", () => {
     const notes = mailFor(wb, "designer-1", 10);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ from: "scribe-1", text: "the key is brass", seq: 11 });
-
+    expect(notes[0]?.provenance).toContain("Pip Hollyworth");
     expect(notes[0]?.provenance).toContain("scribe");
     expect(notes[0]?.provenance).toContain("o-1");
     expect(mailFor(wb, "designer-1", 0)).toHaveLength(2);

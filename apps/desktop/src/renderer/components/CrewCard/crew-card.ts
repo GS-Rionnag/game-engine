@@ -61,7 +61,7 @@ function sentenceTail(text: string): string {
   return keep ? text : first.toLowerCase() + text.slice(1);
 }
 
-
+/** "Designer, working: seating twelve stallholders" (DESIGN.md 5). */
 export function crewAriaLabel(name: string, badge: string, status: string): string {
   const head = `${name}, ${badge.toLowerCase()}`;
   const tail = status.trim();

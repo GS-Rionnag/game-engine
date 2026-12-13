@@ -147,7 +147,7 @@ const CONVERSATION: ChatMessage[] = [
     from: "director",
     text: "Yes. I'll make him a witness and give the clerk his motive.",
   },
-
+  { id: "c2", from: "customer", text: "Love it. Keep the fair scene short." },
   {
     id: "d3",
     from: "director",

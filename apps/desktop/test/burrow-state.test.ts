@@ -76,9 +76,9 @@ const FINDING = {
 function cp1(): EngineEvent[] {
   return [
     ev({ type: "build.started", prompt: "a Quillbarrow mystery" }),
-
+    spawn("archivist-1", "archivist", "Pip Hollyworth", { variant: 2 }),
     spawn("designer-1", "designer", "Quill Pennyworth"),
-
+    spawn("scribe-1", "scribe", "Ink Sparrow", { lead: true }),
     ev({ type: "director.said", text: "Hello! Let's build." }),
     ev({
       type: "message.sent",
@@ -124,9 +124,9 @@ describe("burrow reducer: the mini build", () => {
     const s = run(cp1());
     const bots = crowdBots(s);
     expect(bots.map((b) => [b.id, b.type, b.name, b.variant, b.lead])).toEqual([
-
+      ["archivist-1", "archivist", "Pip Hollyworth", 2, false],
       ["designer-1", "designer", "Quill Pennyworth", 0, false],
-
+      ["scribe-1", "scribe", "Ink Sparrow", 0, true],
     ]);
     expect(bots.every((b) => b.state === "queued")).toBe(true);
     expect(bots.map((b) => b.waitReason)).toEqual([undefined, "waiting on others", "quota"]);
