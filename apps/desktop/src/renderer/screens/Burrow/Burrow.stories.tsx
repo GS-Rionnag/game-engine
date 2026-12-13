@@ -9,7 +9,7 @@ import { checkBurrowLayout } from "./layout-check";
 import { createReplay, studioScript } from "./replay";
 
 /* The Burrow playing the scripted studio build (test/fixtures/studio-events.jsonl: a synthetic world, never
-
+   the bundled worlds/quillbarrow/data), enriched with the Dots' commentary, one ask between two Dots and a critics' round. Stories jump
    into the build (`startAtSeq`) and may freeze it (`stopAtSeq`) so a moment can be looked at and captured. */
 
 const SCRIPT = studioScript(fixture);

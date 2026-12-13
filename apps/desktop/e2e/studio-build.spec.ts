@@ -263,7 +263,7 @@ test("a studio build runs from the prompt to build.finish and the finished game 
   await expect(frame).toBeVisible({ timeout: 60_000 });
   await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   const src = (await frame.getAttribute("src")) ?? "";
-
+  expect(src).toMatch(/^ce-game:\/\/game\/quillbarrow\/[a-z0-9-]+\/[0-9a-f]{64}\/index\.html$/);
   await expect
     .poll(
       async () => {
@@ -317,8 +317,8 @@ test("a studio build runs from the prompt to build.finish and the finished game 
   expect(fuzz).toMatchObject({ passed: true, wins: [] });
   expect(fuzz?.runs).toBeGreaterThanOrEqual(1);
   // The quick critic panel played the proved dist: its `critics.result` (journaled) is at the proof's dist key.
-
-
+  const gameId = /^ce-game:[/][/]game[/]quillbarrow[/]([a-z0-9-]+)[/]/.exec(src)?.[1] ?? "";
+  const journal = readFileSync(path.join(gamesDir, "quillbarrow", gameId, "journal.jsonl"), "utf8")
     .split("\n")
     .filter((l) => l !== "")
     .map(

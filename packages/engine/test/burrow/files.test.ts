@@ -548,7 +548,7 @@ describe("engine writes (files.engine)", () => {
     const e = applyEngineWrites({
       files: base,
       version: VERSION,
-
+      writes: [put("game.json"), put("brief.md"), put("lore/tamsin.md"), del("design.md")],
     });
     if (!e.ok) throw new Error(e.refusal.message);
     expect(e.changes.map((c) => c.entry.by)).toEqual(["engine", "engine", "engine", "engine"]);

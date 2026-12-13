@@ -170,7 +170,7 @@ export function signOutCopy(name: string): { title: string; body: string } {
 
 const MASK = "•••";
 
-/** `owner@example.com` → `g•••@f•••.com`: one letter of the name and of the domain, then the last label. */
+/** `owner@example.com` → `o•••@e•••.com`: one letter of the name and of the domain, then the last label. */
 export function maskEmail(email: string): string {
   const at = email.lastIndexOf("@");
   if (at < 0) return email ? `${email[0]}${MASK}` : "";

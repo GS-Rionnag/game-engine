@@ -68,7 +68,7 @@ function StatusLine({ text, live, reduced }: { text: string; live: boolean; redu
 }
 
 /**
-
+ * A crew member as the world casts it (DESIGN.md 1.2, 5). In Quillbarrow a playing card: face down while waiting,
  * turned over when the pipeline calls it, lifted while it works. The cue light and the badge say the state in light
  * and in words; the status line says what it is doing in plain words.
  */

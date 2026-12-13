@@ -59,7 +59,7 @@ describe("frameNavigationAllowed (main's will-frame-navigate)", () => {
     gameOrigin: "ce-game://game",
     shellUrl: "ce-game://shell/index.html",
   };
-
+  const game = "ce-game://game/quillbarrow/lantern/abc/index.html";
   const sub = (url: string, parentUrl: string, isTop = true) =>
     frameNavigationAllowed({ isMainFrame: false, url, parent: { url: parentUrl, isTop } }, policy);
 
@@ -80,7 +80,7 @@ describe("frameNavigationAllowed (main's will-frame-navigate)", () => {
     expect(sub(game, game, true)).toBe(false);
     expect(sub(game, `${app}/index.html`, false)).toBe(false);
     expect(sub("https://example.com/", `${app}/index.html`)).toBe(false);
-
+    expect(sub("ce-game://gamex/quillbarrow/x/abc/index.html", `${app}/index.html`)).toBe(false);
     expect(sub(policy.playerUrl, policy.shellUrl)).toBe(false);
     expect(frameNavigationAllowed({ isMainFrame: true, url: game, parent: null }, policy)).toBe(
       false,

@@ -34,8 +34,8 @@ describe("crewAriaLabel", () => {
     );
   });
   it("keeps proper nouns and acronyms capitalised", () => {
-
-
+    expect(crewAriaLabel("Writer", "Working", "Writing Pell")).toBe(
+      "Writer, working: writing Pell",
     );
     expect(crewAriaLabel("Checks", "Done", "AI checks passed")).toBe(
       "Checks, done: AI checks passed",

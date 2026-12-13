@@ -37,7 +37,7 @@ export interface QuoteCardHandle {
 
 export interface QuoteCardProps {
   chapter: number;
-
+  /** Rendered in italics after the chapter: "Chapter I, *The Empty Vault*". */
   chapterTitle?: string;
   citation?: Citation;
   /** full = serif heading (first chapter in the pane) · compact = small sans label · none. */

@@ -109,8 +109,8 @@ describe("ClaudeProvider.run", () => {
       onEvent: (e) => events.push(e),
     });
     expect(r.output).toEqual({
-
-
+      title: "The Case of the Bottled Storm",
+      suspects: ["Wick Pollard", "Silas Thorne", "Widow Fenn"],
     });
     expect(r.costUsd).toBeCloseTo(0.0161774);
     expect(r.durationMs).toBe(1672);
@@ -363,7 +363,7 @@ describe("ClaudeProvider.run", () => {
           throw new Error("boom");
         },
       });
-
+      expect(r.output.title).toBe("The Case of the Bottled Storm");
     });
 
     it("passes --max-turns and --max-budget-usd to the CLI only when set", async () => {
@@ -497,7 +497,7 @@ process.stdin.resume(); process.stdin.on("end", () => {
       },
     });
     expect(calls).toBeGreaterThan(1);
-
+    expect(r.output.title).toBe("The Case of the Bottled Storm");
   });
 
   it("attaches the stderr tail to an exited error reported by the result line", async () => {
@@ -733,7 +733,7 @@ describe("ClaudeProvider per account", () => {
     const provider = new ClaudeProvider({ executable: fake });
     expect(await provider.detect()).toMatchObject({ installed: true, path: fake });
     const r = await provider.run({ ...base, prompt: "x", output: Mystery });
-
+    expect(r.output.title).toBe("The Case of the Bottled Storm");
   });
 
   it("lets CE_CLAUDE_PATH win over the executable option (dev and e2e)", async () => {
@@ -741,7 +741,7 @@ describe("ClaudeProvider per account", () => {
     const provider = new ClaudeProvider({ executable: join(root, "nope", "claude.exe") });
     expect(await provider.detect()).toMatchObject({ installed: true, path: fake });
     const r = await provider.run({ ...base, prompt: "x", output: Mystery });
-
+    expect(r.output.title).toBe("The Case of the Bottled Storm");
   });
 
   it("names the executable option in not-installed when nothing overrides it", async () => {

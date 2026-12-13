@@ -1,5 +1,5 @@
 const plain = (s: string) => s.toLowerCase().replace(/’/g, "'");
-
+/** "The Mayor's" -> "mayor" ; "Wardens" -> "wardens". Possessive and leading article removed. */
 export const stem = (s: string) =>
   plain(s)
     .replace(/'s\b/g, "")

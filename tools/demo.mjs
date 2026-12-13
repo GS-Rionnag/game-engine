@@ -4,7 +4,7 @@
 // real Claude config, settings or games. Everything lives in a fresh temp folder, removed when the app exits:
 //   - a demo home with a signed-in `.claude_work` (first-run discovery makes it the default account),
 //   - fresh bot run numbers, user data and games folders,
-
+//   - the synthetic mystery world as the studio's world (never the bundled worlds/quillbarrow/data).
 // The Canvas game kit (engine-free, built offline from the workspace in about a second) is built first, so games build
 // without `npm run kit:install`. Extra env (e.g. CE_HIDDEN=1) passes through.
 import { spawn, spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** The one world the studio builds in (renderer `WORLD_ID`). */
-
+const WORLD_ID = "quillbarrow";
 
 const kit = spawnSync(
   process.execPath,

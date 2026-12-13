@@ -7,4 +7,4 @@
 {"type":"assistant","message":{"content":[{"type":"text","text":"Investigating"},{"type":"tool_use","name":"StructuredOutput","input":{}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{}}]}}
 {"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796507400,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.09,"resetsAt":1796507400}}}}
-
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1672,"total_cost_usd":0.0161774,"structured_output":{"title":"The Case of the Bottled Storm","suspects":["Wick Pollard","Silas Thorne","Widow Fenn"]}}

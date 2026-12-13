@@ -38,7 +38,7 @@ describe("strings.extract", () => {
         '  label.text = "go";',
         '  ce.ui.text("score", "Lives left");',
         '  const mode = "playing";',
-
+        '  if (mode === "playing") console.log("The Copper Heron waves at you");',
         "}",
       ].join("\n"),
     });
@@ -47,7 +47,7 @@ describe("strings.extract", () => {
       "src/render/hud.ts:7:24 literal<add.text> ok",
       "src/render/hud.ts:8:16 literal<text> go",
       "src/render/hud.ts:9:23 literal<ce.ui.text> Lives left",
-
+      "src/render/hud.ts:11:39 literal The Copper Heron waves at you",
       "src/text/strings.ts:2:10 literal Box Goal",
       "src/text/strings.ts:3:9 literal go",
     ]);
@@ -65,7 +65,7 @@ describe("strings.extract", () => {
         'export const m: Mood = "Very Happy";',
         'const o = { "Big Key": 1 } as Record<string, number>;',
         'o["Another Key"] = 2;',
-
+        'ce.world.name("Copper Heron");',
         'export const act = "move-right";',
         'export const keyed = "assets/sprites/hero.png";',
         'export const url = "https://example.com/a b";',
@@ -85,14 +85,14 @@ describe("strings.extract", () => {
       "src/render/view.ts": [
         "declare class Text { constructor(o: { text: string }) }",
         'export const t = new Text({ text: "ok" });',
-
+        'export const name = "Tamsin";',
         'export const id = "PlayerState";',
         'export const c = "#ff00aa";',
       ].join("\n"),
     });
     expect(brief(r)).toEqual([
       "src/render/view.ts:2:35 literal<new Text> ok",
-
+      "src/render/view.ts:3:21 literal Tamsin",
     ]);
   });
 
@@ -109,7 +109,7 @@ describe("strings.extract", () => {
   });
 
   it("prose: words or a capitalised word; not ids, constants or camelCase", () => {
-
+    for (const t of ["Game over", "Hello!", "Tamsin", "press space to start", "O’Brien"]) {
       expect(readsLikeProse(t), t).toBe(true);
     }
     for (const t of [

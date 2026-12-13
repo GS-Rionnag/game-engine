@@ -56,9 +56,9 @@ describe("message list", () => {
       text: "second",
       provisional: false,
     });
-
+    expect(lastDirectorLine([d("1", "Casting the Captain", { provisional: true })])).toEqual({
       id: "1",
-
+      text: "Casting the Captain",
       provisional: true,
     });
     // A stream that has not typed anything yet does not blank the pill.
@@ -81,7 +81,7 @@ describe("message list", () => {
 
   it("coalesces queued customer messages into one count per group", () => {
     const groups = groupMessages([
-
+      d("1", "Which Tamsin?"),
       c("2", "make it spooky", { queued: true }),
       c("3", "and short", { queued: true }),
       c("4", "already handled"),

@@ -1,0 +1,41 @@
+[
+  {
+    "type": "location",
+    "name": "Quillbarrow",
+    "slug": "quillbarrow-town-location",
+    "data": {
+      "id": "quillbarrow-town-location",
+      "locationOverview": {
+        "name": "Quillbarrow",
+        "summary": "The hill town itself: steep lanes, slate roofs, the tower at the top and the Fair Green in the middle.",
+        "worldContext": "Home of almost every character; where the story begins and ends."
+      }
+    }
+  },
+  {
+    "type": "location",
+    "name": "The Terraced Orchards",
+    "slug": "terraced-orchards-location",
+    "data": {
+      "id": "terraced-orchards-location",
+      "locationOverview": {
+        "name": "The Terraced Orchards",
+        "summary": "Stepped orchards and hives on the hill's south face, dying of thirst in the drought.",
+        "worldContext": "What the storm is meant to save."
+      }
+    }
+  },
+  {
+    "type": "location",
+    "name": "Millreach",
+    "slug": "millreach-location",
+    "data": {
+      "id": "millreach-location",
+      "locationOverview": {
+        "name": "Millreach",
+        "summary": "The lowland mill town where the river widens; its wheels stand still in dry races.",
+        "worldContext": "Where the stolen storm is taken to be shipped away."
+      }
+    }
+  }
+]

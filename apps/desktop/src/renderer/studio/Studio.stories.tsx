@@ -10,7 +10,7 @@ import { StudioStart } from "./StudioStart";
 import { checkStudioLayout } from "./studio-layout-check";
 
 /* The studio flow (R5) as the app shows it: the start screen with the account picker, then the Burrow on a scripted
-
+   build (test/fixtures/studio-events.jsonl: a synthetic world, never the bundled worlds/quillbarrow/data) with the round card, the brief
    sheet, the live game on the board, the needs-you cards and the unsupported card. Every story runs the layout checks
    (studio-layout-check.ts for the studio's own cards, layout-check.ts for the Burrow round them) at 1280 × 800 and
    1100 × 720, light and dark. The app's 52 px top bar is drawn so the space matches the real window. */
@@ -100,7 +100,7 @@ const ok = () => Promise.resolve();
 
 function fakeStudio(): BurrowStudio {
   return {
-
+    ref: { worldId: "quillbarrow", gameId: "lantern-run" },
     answerRound: fn(ok),
     approveBrief: fn(ok),
     crew: fn(ok),
@@ -150,7 +150,7 @@ interface Args {
 function TopBar() {
   return (
     <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line-soft bg-surface px-6">
-
+      <span className="font-text text-[17px] font-medium text-text">Quillbarrow</span>
       <span className="font-ui text-ui text-muted">Studio · World · Settings</span>
     </div>
   );

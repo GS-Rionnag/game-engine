@@ -7,7 +7,7 @@ const fixture = (name: string): unknown =>
 
 export const meta = DesignMeta.parse(fixture("design-meta.json"));
 export const head = { summary: "Done.", asks: ["Is the timer visible?"] };
-
+const claim = { subject: "tamsin", relation: "knows", object: "copper-heron" };
 export const finding = {
   severity: "major",
   category: "bug",
@@ -22,12 +22,12 @@ export const examples = {
     ...head,
     cards: [
       {
-
+        id: "tamsin",
         type: "character",
-
-        oneLiner: "A curious girl.",
-        fields: { occupation: "none" },
-
+        name: "Tamsin",
+        oneLiner: "A steady young beekeeper.",
+        fields: { occupation: "beekeeper" },
+        related: [{ relation: "knows", slug: "copper-heron" }],
       },
     ],
   },

@@ -25,7 +25,7 @@ const TEXT_PROPS: ReadonlySet<string> = new Set(["textContent", "innerText", "te
 
 type Candidate = Omit<ExtractedString, "id">;
 
-
+/** Prose: two or more words with letters, or one capitalised word ("Tamsin", "Hello!"). Ids and constants are not. */
 export function readsLikeProse(text: string): boolean {
   const t = text.trim();
   if (!/\p{L}/u.test(t)) return false;

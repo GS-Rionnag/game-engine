@@ -88,7 +88,7 @@ export function App() {
         <header className="sticky top-0 z-30 flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-line-soft bg-surface px-6">
           <div className="flex items-baseline gap-3">
             <span className="font-text text-[17px] font-medium tracking-[-0.005em] text-text">
-
+              Quillbarrow
             </span>
             <span className="text-ui-sm text-muted">Character Engine</span>
           </div>

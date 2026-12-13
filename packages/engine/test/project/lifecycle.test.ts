@@ -42,8 +42,8 @@ afterEach(async () => {
 describe("layout", () => {
   it("names a game <slug ≤ 40>-<yyyymmdd>-<6 base36>", () => {
     const now = new Date("2026-12-06T23:59:00Z");
-
-
+    expect(newGameId("The Clerk's Copper Jar!", now, () => "a1b2c3")).toBe(
+      "the-clerk-s-copper-jar-20261206-a1b2c3",
     );
     expect(newGameId("Ça, été — Ñ", now, () => "000000")).toBe("ca-ete-n-20261206-000000");
     expect(newGameId("!!!", now, () => "zzzzzz")).toBe("game-20261206-zzzzzz");

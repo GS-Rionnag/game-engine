@@ -5,12 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The synthetic world the studio hard-codes as its one world (renderer `WORLD_ID`/Studio). */
-
+const E2E_WORLD_ID = "quillbarrow";
 
 /**
  * Packages the app with the engine-free Canvas game kit (which also builds the main/preload/renderer bundles into
  * .vite), and lays out a synthetic worlds dir for the specs: `<tmp>/<world>/data` is a copy of the engine's
- * synthetic canal-town dataset, so the e2e never reads the private `worlds/` data.
+ * synthetic canal-town dataset, so the e2e never depends on the bundled `worlds/` data.
  * The path reaches the specs (workers inherit the env) as `CE_E2E_WORLDS_DIR`.
  */
 export default function globalSetup(): () => void {

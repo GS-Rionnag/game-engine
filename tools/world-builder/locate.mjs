@@ -122,8 +122,8 @@ function main() {
     return i === -1 ? null : args.splice(i, 2)[1];
   };
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-
-
+  const bookPath = opt("--book") ?? join(root, "worlds/quillbarrow/sources/book.txt");
+  const chaptersPath = opt("--chapters") ?? join(root, "worlds/quillbarrow/sources/chapters.json");
   const file = args[0];
   if (!file || !existsSync(file)) {
     console.error("usage: node locate.mjs <extract.json> [--book f] [--chapters f]");

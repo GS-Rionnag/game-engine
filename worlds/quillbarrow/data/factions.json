@@ -1,0 +1,80 @@
+[
+  {
+    "type": "faction",
+    "name": "The Cloudwrights' Guild",
+    "slug": "cloudwrights-guild-faction",
+    "data": {
+      "id": "cloudwrights-guild-faction",
+      "factionOverview": {
+        "name": "The Cloudwrights' Guild",
+        "origin": "Founded by weather-catchers who settled the hill after the great flood",
+        "summary": "A small, proud guild that measures, catches and stores weather in copper jars. Its tower and vault stand at the top of the town.",
+        "primaryTone": "Learned, stubborn, devoted"
+      },
+      "powerStructure": {
+        "keyLeaders": [
+          "Orrin Ashby"
+        ],
+        "territory": "Cloudwright Tower and the Weather Vault"
+      }
+    }
+  },
+  {
+    "type": "faction",
+    "name": "The Hill Wardens",
+    "slug": "hill-wardens-faction",
+    "data": {
+      "id": "hill-wardens-faction",
+      "factionOverview": {
+        "name": "The Hill Wardens",
+        "origin": "A town watch raised to guard the terraces at harvest",
+        "summary": "Quillbarrow's watch: six Wardens, one Captain, and a great deal of ceremony.",
+        "primaryTone": "Pompous, well-meaning"
+      },
+      "powerStructure": {
+        "keyLeaders": [
+          "Captain Bram Kettle"
+        ]
+      }
+    }
+  },
+  {
+    "type": "faction",
+    "name": "The Orchard Council",
+    "slug": "orchard-council-faction",
+    "data": {
+      "id": "orchard-council-faction",
+      "factionOverview": {
+        "name": "The Orchard Council",
+        "origin": "The meeting of terrace owners that elects the mayor",
+        "summary": "The town's governing council of orchard families, chaired by the Mayor.",
+        "primaryTone": "Quarrelsome, parochial"
+      },
+      "powerStructure": {
+        "keyLeaders": [
+          "Mayor Hester Grange"
+        ]
+      }
+    }
+  },
+  {
+    "type": "faction",
+    "name": "The Marchbank Mill Company",
+    "slug": "marchbank-mill-company-faction",
+    "data": {
+      "id": "marchbank-mill-company-faction",
+      "factionOverview": {
+        "name": "The Marchbank Mill Company",
+        "origin": "A lowland family firm grown rich on river trade",
+        "summary": "Owns most of the mills at Millreach and has spent the drought buying up the valley's water rights.",
+        "primaryTone": "Polished, acquisitive"
+      },
+      "powerStructure": {
+        "keyLeaders": [
+          "Odile Marchbank"
+        ],
+        "territory": "Millreach"
+      }
+    }
+  }
+]

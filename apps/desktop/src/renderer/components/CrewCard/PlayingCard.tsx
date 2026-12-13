@@ -43,7 +43,7 @@ function CornerIndex({ role, flipped }: { role: CrewRole; flipped?: boolean }) {
   );
 }
 
-
+/** A white 45° lattice on cobalt (Quillbarrow). The lattice colour is the card face, so it follows the world. */
 const BACK_LATTICE: CSSProperties = {
   backgroundImage: [45, -45]
     .map(

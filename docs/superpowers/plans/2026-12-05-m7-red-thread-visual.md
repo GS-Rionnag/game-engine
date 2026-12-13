@@ -6,7 +6,7 @@
 
 **Architecture:** Design tokens (light + dark + world theme) live in one CSS file consumed by Tailwind v4 `@theme` and by the player frame (theme passed over the frame protocol). Components are built and reviewed in Storybook 11 first, then composed into screens. The Live Build view is a pure function of the engine event stream (`build-state` reducer → view model), so it can be developed and demoed by replaying a recorded `build-log.jsonl`. Threads are an SVG overlay anchored to element refs (per DESIGN.md recommendation).
 
-**Spec:** `docs/design/DESIGN.md` (source of truth for tokens, motion, components, screens, event needs). Reference mockups: `docs/design/directions/direction-3-red-thread{,-dark}.html`.
+**Spec:** `docs/design/DESIGN.md` (source of truth for tokens, motion, components, screens, event needs). Reference mockups are not included in this public copy.
 
 ## Global Constraints
 - Everything in DESIGN.md is binding: tokens, type, motion durations/easings, reduced-motion rules, contrast targets, focus rings, keyboard access.
@@ -28,7 +28,7 @@
 Per DESIGN.md "event stream" section: emit `blueprint.patched` per element (op, element {kind,id,placeId,tile}, provenance); `fact.selected` per pick with `why` and `source {chapter,start,end}`; `stage.progress` with `focus {kind, elementId, factIds}`, `done/total`, plain-words `message`; `canon.issue.elementId`; `canon.resolved.byStage`; `test.result.check`. Player protocol: `theme` in, `clue-gained` out. IPC `getPassage(worldId, chapter, start, end, context)`. Split: **1a** contracts + tests; **1b** engine emission (Builder emits per-element patches; Lorekeeper emits picks with sources; stages emit progress) + tests; **1c** desktop IPC getPassage + protocol messages.
 
 ### Task 2: Tokens, fonts, theme system
-
+`apps/desktop/src/renderer/theme/{tokens.css,themes.ts,ThemeProvider.tsx}`: light/dark token sets from DESIGN.md into Tailwind `@theme`; world theme layer (Tamsin values from DESIGN.md, later read from the world pack); bundled fonts; Light/Dark/System toggle persisted (main-process settings file via IPC, additive contract), `prefers-color-scheme` listener. Storybook decorator for theme switching.
 
 ### Task 3: Storybook 11
 Install Storybook 11 for the renderer (Vite builder), its agent skills via `npx storybook automigrate skills` (vet before keeping), Vitest addon for interaction tests, theme toolbar (light/dark). Add `npm run storybook` and `npm run build-storybook` (not part of `check`). Update AGENTS.md tooling section.

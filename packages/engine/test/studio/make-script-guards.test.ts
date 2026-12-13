@@ -1,5 +1,5 @@
 /**
- * R2 fix: a scripted run (`npm run studio:make`) never names the owner's world and never runs on the default
+ * R2 fix: a scripted run (`npm run studio:make`) never names the bundled world and never runs on the default
  * `~/.claude` account.
  */
 import { describe, expect, it } from "vitest";
@@ -19,9 +19,9 @@ const parses = (over: Record<string, unknown>) =>
   StudioMakeScript.safeParse({ ...SCRIPT, ...over }).success;
 
 describe("studio:make script guards", () => {
-  it("refuses the owner's world", () => {
+  it("refuses the bundled world", () => {
     expect(parses({})).toBe(true);
-
+    expect(parses({ worldId: "quillbarrow" })).toBe(false);
   });
 
   it("refuses the default ~/.claude account, however it is spelled", () => {

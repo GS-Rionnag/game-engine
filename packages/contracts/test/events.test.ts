@@ -170,7 +170,7 @@ describe("Burrow events", () => {
     { type: "order.stalled", orderId: "o-1", attempt: 1 },
     { type: "order.retrying", orderId: "o-1", kind: "watchdog", delayMs: 0 },
     { type: "workbench.versioned", version: 3 },
-
+    { type: "dataset.opened", botId: "scribe-1", slug: "quillbarrow", field: "entities" },
     {
       type: "lore.check",
       version: 1,
@@ -234,7 +234,7 @@ describe("Burrow events", () => {
   });
   it("order.completed carries the validated output per field path, bounded", () => {
     const b = { ...base, seq: 1, type: "order.completed", orderId: "o-1", version: 2 };
-
+    const output = { "/cards": "Tamsin; the copper heron", "/summary": "A tale" };
     expect(EngineEvent.parse({ ...b, output })).toEqual({ ...b, output });
     expect(EngineEvent.safeParse(b).success).toBe(true);
     expect(EngineEvent.safeParse({ ...b, output: { "/a": "x".repeat(8000) } }).success).toBe(true);

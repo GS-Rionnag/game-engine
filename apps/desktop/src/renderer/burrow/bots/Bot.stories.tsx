@@ -38,10 +38,10 @@ const NAMES: Partial<Record<BotType, string>> = {
   critic: "Grit Harrumph",
 };
 const WORK: Partial<Record<BotType, string>> = {
-
-
-
-
+  director: "Scribe, two lines for Silas Thorne. Keep them rude.",
+  archivist: "Card 41: the vault, a drought summer, a jar gone missing.",
+  scribe: "“I never touched the jar,” said the clerk, wiping his cuffs.",
+  artist: "Painting the pear orchard a slightly guilty green.",
 
   critic: "Won in 41 seconds. That is not a mystery.",
 };
@@ -286,10 +286,13 @@ export const LeadsAndCriticsDark: Story = {
 
 /** Keyboard: Tab focuses the bot (ring + tag), Enter and Space activate it; the bubble is its description. */
 export const KeyboardAndLabel: Story = {
-
+  args: {
+    state: "working",
+    bubble: "“I never touched the jar,” said the clerk, wiping his cuffs.",
+  },
   play: async ({ args, canvas, userEvent }) => {
 
-
+    await expect(bot).toHaveAccessibleDescription(/I never touched the jar/);
     await userEvent.tab();
     await expect(bot).toHaveFocus();
     await userEvent.keyboard("{Enter}");

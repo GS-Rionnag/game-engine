@@ -43,6 +43,6 @@ one fault), D6b Burrow screen (rejected: layout).
   SQLITE_FULL. Keep ≥ 10 GB free (`df -h /c`), ≤ 3 writers, remove a worktree's `node_modules` after its order is committed.
 - Delegates leave Storybook/dev servers running; check for and stop the ones your delegates started.
 - Rerun check + e2e yourself before trusting a "done". Add paths explicitly; never `git add` a whole folder.
-
+- `worlds/quillbarrow/data/` is **private**: never sent to external services; company names never in commit messages;
   tests, fixtures and spikes use synthetic worlds only. Web/Context7 queries use generic terms only (private).
 - Never pass `--bare` to `claude`. Generated game code only ever runs in the game frame / hidden render window.

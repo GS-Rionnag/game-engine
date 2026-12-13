@@ -19,7 +19,7 @@ const finding = {
     { kind: "frame", frame: 40 },
     { kind: "shot", shotId: "shot-2", region: { x: 0, y: 10, w: 100, h: 50 } },
     { kind: "file", path: "src/text/rooms.ts", line: 9 },
-
+    { kind: "slug", slug: "tamsin-reed" },
   ],
   repro: ["s-1", "press-e", "s-4"],
   fixHint: "Move the clue before the door.",

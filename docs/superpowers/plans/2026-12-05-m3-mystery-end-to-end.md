@@ -33,7 +33,7 @@
 
 **Files:** `packages/contracts/src/{ipc,events,stages}.ts` (+ index, tests).
 - Move `DirectorOutput` from engine into contracts `stages.ts`; add `LorekeeperOutput`, `DesignerOutput`, `WriterOutput` (shapes in Tasks 5–7) there too, so the UI can render stage outputs typed.
-
+- `StartBuildRequest` gains `worldId: string` (default "tamsin" in UI).
 - New IPC: `submitAnswers: "ce:submit-answers"` with `SubmitAnswersRequest { buildId; answers: { questionId; answer }[] }`.
 - Events: add `build.awaiting-answers { questions }`; `build.completed` gains optional `blueprint: Blueprint`; `build.failed.reason` becomes an enum (`cancelled | engine-crashed | rate-limited | not-installed | not-signed-in | timeout | bad-output | unsolvable | canon | exited`).
 - [ ] Tests for each addition; commit.

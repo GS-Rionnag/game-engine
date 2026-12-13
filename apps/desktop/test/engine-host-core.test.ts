@@ -35,7 +35,7 @@ const failed = (buildId: string, seq: number): EngineEvent => ({
   reason: "cancelled",
 });
 
-
+const fakeDataset = { world: { slug: "quillbarrow" } } as unknown as DatasetWorld;
 
 /** A test build: what the fake run hands back (the controller awaits `done`). */
 interface HostBuild {
@@ -141,7 +141,7 @@ const start = (buildId: string, extra: Record<string, unknown> = {}) => ({
   requestId: `r-${buildId}`,
   buildId,
   prompt: "hi",
-
+  worldId: "quillbarrow",
   ...extra,
 });
 
@@ -159,7 +159,7 @@ describe("engine host controller", () => {
     host.handle(start("b1"));
     await tick();
     expect(seen?.dataset).toBe(fakeDataset);
-
+    expect(seen?.worldId).toBe("quillbarrow");
     expect(posted.map((m) => m.kind === "event" && m.event.type)).toEqual([
       "build.started",
       "build.completed",
@@ -173,7 +173,7 @@ describe("engine host controller", () => {
     await tick();
     host.handle(start("b3"));
     await tick();
-
+    expect(loaded).toEqual(["quillbarrow"]);
   });
 
   it("fails the build when its dataset cannot be loaded, without running it", async () => {
@@ -350,14 +350,14 @@ describe("engine host controller", () => {
         requestId: "r-b1",
         ok: true,
         buildId: "b1",
-
+        ref: { worldId: "quillbarrow", gameId: "g" },
       },
       {
         kind: "studioReply",
         requestId: "r-b2",
         ok: true,
         buildId: "b2",
-
+        ref: { worldId: "quillbarrow", gameId: "g" },
       },
     ]);
   });
@@ -1045,11 +1045,11 @@ describe("engine host controller", () => {
         rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     });
 
-
+    /** A temp worlds dir with `quillbarrow` holding a copy of the synthetic mini dataset (`nodata` has none). */
     function worldsDir(): string {
       const dir = mkdtempSync(path.join(tmpdir(), "ce-worlds-"));
       tmpDirs.push(dir);
-
+      cpSync(miniDataset, path.join(dir, "quillbarrow"), { recursive: true });
       mkdirSync(path.join(dir, "nodata"));
       return dir;
     }
@@ -1089,7 +1089,7 @@ describe("engine host controller", () => {
       });
       host.handle(start("b1"));
       await untilRan(() => seen !== undefined);
-
+      expect(seen?.worldId).toBe("quillbarrow");
       const dataset: DatasetWorld | undefined = seen?.dataset;
       expect(dataset?.characters.length).toBeGreaterThan(0);
     });
@@ -1124,7 +1124,7 @@ describe("engine host controller", () => {
       await untilRan(() => runs === 1);
       host.handle(start("b2"));
       await untilRan(() => runs === 2);
-
+      expect(dataLoads).toEqual(["quillbarrow"]);
     });
   });
 });

@@ -42,7 +42,7 @@ const preview: Preview = {
     controls: { matchers: { color: /(background|color)$/i } },
     backgrounds: { disabled: true },
   },
-
+  initialGlobals: { theme: "light", world: "quillbarrow", reducedMotion: "off" },
   globalTypes: {
     theme: {
       description: "Appearance",
@@ -61,7 +61,7 @@ const preview: Preview = {
       toolbar: {
         title: "World",
         icon: "globe",
-
+        items: [{ value: "quillbarrow", title: "Quillbarrow" }],
         dynamicTitle: true,
       },
     },
@@ -82,7 +82,7 @@ const preview: Preview = {
     (Story, { globals }) => (
       <Root
         theme={globals.theme === "dark" ? "dark" : "light"}
-
+        world={String(globals.world ?? "quillbarrow")}
         reduced={globals.reducedMotion === "on"}
       >
         <Story />

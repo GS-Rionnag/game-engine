@@ -7,7 +7,7 @@ Orchestrator-maintained. Plan: `docs/superpowers/plans/2026-12-05-m0-m1-foundati
 | # | Work order (plan task) | Model / effort | Skills | Depends on | Status |
 |---|---|---|---|---|---|
 | 1 | Workspace root + quality gates (T1) | Sonnet / medium | TDD, verification | — | done |
-
+| 2a | Tiny Tamsin fixture with verbatim Gutenberg quotes (T2 fixture) | Haiku / medium | verification | 1 | done |
 | 2b | World pack schemas + `validateWorldPack` (T2) | Sonnet / medium | TDD, verification | 1, 2a | done |
 | 3a | Blueprint schema + fixture (T3) | Sonnet / high | TDD, verification | 2b | done |
 | 3b | Events, provider, IPC contracts (T3) | Sonnet / medium | TDD, verification | 2b | done |
@@ -34,7 +34,7 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 - Security review of the shell (Opus): must-fix after WO7b lands — fuse GrantFileProtocolExtraPrivileges off; per-URL CSP (+ base-uri/form-action/object-src 'none', frame-ancestors 'none', frame-src ce-player://player); ce-app handler try/catch + nosniff; will-frame-navigate guard; deny device/HID/serial/USB/display-media/downloads. Later: drop corsEnabled if possible, webviewTag false, no DevTools in packaged builds, check event.senderFrame on IPC.
 - Requirements for WO8 `ce-player:` frame: scheme standard+secure only (no corsEnabled/bypassCSP/SW); handler serves a fixed allowlist of player build files; iframe `sandbox="allow-scripts"` (never allow-same-origin) + `allow=""`; frame CSP `default-src 'none'; script-src ce-player://player; img-src blob: data:; connect-src 'none'; frame-ancestors <app origin>`; Pixi via `pixi.js/unsafe-eval` import (no 'unsafe-eval'); data + assets via MessageChannel transferables (frame origin is null); zod-validate every message and check event.source both ways.
 - WO7c done: hardening applied; ce-player frame works in dev + packaged (MessageChannel, strict CSP, origin null). Open risk for WO9: packaged exe still honours a --remote-debugging-port switch — quit in main if app.isPackaged and that switch is present.
-
+- WO8 done: skeleton screen verified with real Claude (Director questions render, cancel works). Note for M3: Director currently invents suggestions beyond the world pack (e.g. Copper Heron) because the world summary is a placeholder — M2/M3 must feed the real pack and constrain options to world ids.
 - WO9 done: 5/5 e2e pass against the fake CLI; Stop hook runs `npm run check`; packaged builds refuse debugger switches. M0–M1 implementation complete; milestone review next.
 - M0–M1 milestone review (Fable 5.2): READY FOR M2/M3; check + e2e green; security probes confirmed. Inputs for the M3 plan:
   1. Contracts/IPC stop at the Director: add worldId to StartBuildRequest, `ce:submit-answers` + HostCommand + `awaitingAnswers` machine state, blueprint delivery on completion; move DirectorOutput into contracts.
@@ -50,7 +50,7 @@ Parallel waves: {2a} → {2b} → {3a ∥ 3b} → {4a ∥ 6} → {4b} → {5} �
 - Still open from M2: World explorer screen (T6); Director options constrained to world ids (T7).
 - M7: tokens/theme done (localStorage persistence; swap to settings IPC in T7). Carry-forward: BrowserWindow.backgroundColor per theme to avoid flash; existing screens use neutral-* until T7.
 - M7 T4A done. Wiring notes: PromptInput maxLength must come from contracts (2000, not 1000); knip needs src/**/*.stories.tsx as desktop entry once screens consume components.
-
+- Tamsin pack hand-cleaned after curation (≈110 text fields, 34 quotes expanded, ≈75 sample lines verified). WARNING: re-running tools/world-builder/curate.mjs would overwrite these edits — treat worlds/quillbarrow/*.json as the source of truth now; future world-builder runs must merge, not overwrite.
 
 - 2026-12-06 M7 DONE (Red Thread, light + dark): crew cards, cue lights, book pane with footnoted quotes, pencil→ink board with paced red threads, inspectable finished board + Play button, themed game (dialogue with real book quote, notebook, accuse, spoiler-free lose), in-app Motion setting (System/Full/Reduced), hidden test mode (CE_HIDDEN; agents never show/focus windows). 881 unit, 106 storybook, 10 e2e. Demo shots: docs/demo/2026-12-06/.
 
@@ -160,7 +160,7 @@ tasks ("Claude Work" account); code writers in their own worktrees, spikes in th
 | **A3p dataset pipeline default; e2e on a synthetic world** (legacy escape hatch since removed, A3q1c) | done 8de1ecf |
 | **B2b5 Burrow engine shell** (journaled loop end to end under a fake clock) | done 193569c |
 | Running: B2c3 resume/kill-9, B2 seams (quota ms, build.completed title/pitch), A3q1a stage legacy removal, 10.3c accounts store, D6b Burrow screen, B4–B10 planning pass | dispatched |
-
+- Check 2234 tests; storybook 258; e2e 10/10. Open: Studio/WorldExplorer hard-code world id `tamsin` (e2e's synthetic
   world sits under that folder name) — fix with D6. Inspector verdict format to be defined in B4.
 - **Disk-full incident (2026-12-06):** C: hit 0 bytes free mid-wave (≈99 worktrees × ~480 MB node_modules); T3 failed
   with SQLITE_FULL and killed B2c3, D6b, A3q1a, B4-1, B4-2. Freed 34 GB by removing node_modules from 72 merged worktrees;

@@ -63,7 +63,7 @@ const COMMON = new Set(
   ).split(" "),
 );
 
-
+/** A capitalised word, Unicode letters included: "Wren", "Ölwen", "O'Brien", "Thorne's". */
 const WORD = String.raw`(?:\p{Lu}['’])?\p{Lu}\p{Ll}+(?:['’]\p{Ll}+)?`;
 /** `\b` is ASCII-only in JS, so word edges are lookarounds over Unicode letters. */
 const PHRASE = new RegExp(

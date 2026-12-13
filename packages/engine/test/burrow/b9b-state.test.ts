@@ -209,7 +209,7 @@ describe("files.engine: the narrowed reason table", () => {
   });
 
   it("in a remix a template may still seed the kit but creates nothing else", () => {
-
+    const remix = idle({ importedFrom: { worldId: "quillbarrow", gameId: "parent" } });
     expect(() => reduce(remix, engine("template", put("src/game/fresh.ts")))).toThrow(
       /remix keeps its parent's code/,
     );

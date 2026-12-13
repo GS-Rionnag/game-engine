@@ -112,7 +112,7 @@ AGENTS.md (modify: commands + layout)
   - `WorldPack { meta; characters; places; objects; events; rules }`
   - `validateWorldPack(pack: WorldPack): WorldIssue[]` — cross-reference check (every referenced FactId exists; ids unique; ids' prefix matches their collection). `WorldIssue = { factId: string; message: string }`.
 
-
+- [ ] **Step 1:** Tests: `tiny-world` parses with `WorldPack.parse`; `validateWorldPack` returns `[]` for it; a copy with `usualPlaces: ["place.nowhere"]` yields one issue mentioning `place.nowhere`; duplicate id yields an issue; a character id `place.tamsin` (wrong prefix) yields an issue; `sources: []` is rejected by the schema (min 1).
 
 - [ ] **Step 4:** Run → PASS. **Step 5:** Commit `feat(contracts): world pack schema`.
 
@@ -137,7 +137,7 @@ AGENTS.md (modify: commands + layout)
   - `provider.ts`: `ProviderErrorKind = "not-installed"|"not-signed-in"|"rate-limited"|"bad-output"|"exited"|"cancelled"`; `class ProviderError extends Error { kind; detail? }`; `ProviderEvent = {type:"text-delta"; text} | {type:"tool"; name} | {type:"rate-limit"; utilization?: number; resetsAt?: number; status: string}`; `ProviderStatus = { installed: boolean; version?: string; signedIn?: boolean; path?: string }`; `interface AgentProvider { readonly id: "claude"|"codex"; detect(): Promise<ProviderStatus>; run<T>(req: AgentRunRequest<T>): Promise<AgentRunResult<T>> }`; `AgentRunRequest<T> { stage: StageId; systemPrompt: string; prompt: string; files?: Record<string,string>; output: z.ZodType<T>; model?: string; signal?: AbortSignal; onEvent?: (e: ProviderEvent) => void }`; `AgentRunResult<T> { output: T; costUsd?: number; durationMs: number }`.
   - `ipc.ts`: `IpcChannels = { startBuild: "ce:start-build", cancelBuild: "ce:cancel-build", engineEvent: "ce:engine-event", getStatus: "ce:get-status" }`, payload schemas `StartBuildRequest { prompt: string (1..2000 chars) }`, `StartBuildResponse { buildId }`, `StatusResponse { claude: ProviderStatus }`.
 
-
+- [ ] **Step 1:** Tests: `tiny-blueprint.json` parses; a cast member with `characterId: "tamsin"` (no prefix) fails; every `EngineEvent` variant round-trips `EngineEvent.parse`; unknown `type` fails; `StartBuildRequest` rejects `""` and a 2001-char prompt.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS. **Step 5:** Commit `feat(contracts): blueprint, events, provider, ipc`.
 
 ### Task 4: Claude CLI adapter

@@ -19,7 +19,7 @@ import { type AccountCheck, type BuildFeed, feedFor, ipcErrorText } from "../stu
 import { Burrow, type BurrowStudio } from "./Burrow/Burrow";
 
 /** The one world the studio builds in for now (the World screen reads the same). */
-
+const WORLD_ID = "quillbarrow";
 
 interface Running {
   buildId: string;

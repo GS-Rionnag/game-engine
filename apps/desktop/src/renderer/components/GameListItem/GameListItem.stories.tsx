@@ -6,10 +6,10 @@ import { GameListItem, type GameSummary } from "./GameListItem";
 const NOW = new Date(2026, 11, 5, 14, 0, 0);
 
 const GAME: GameSummary = {
-
+  id: "storm",
 
   logline:
-
+    "The town's bottled storm is gone and the fair is tomorrow. Question the hill and name the thief before the rain is sold.",
   updatedAt: new Date(2026, 11, 2, 9, 30),
   type: "Mystery",
 };
@@ -36,7 +36,7 @@ export const Default: Story = {
 
     await expect(canvas.getByText("3 days ago")).toBeVisible();
 
-
+    await expect(args.onOpen).toHaveBeenCalledWith("storm");
     await expect(args.onOpen).toHaveBeenCalledTimes(1);
   },
 };
@@ -47,9 +47,9 @@ export const RowClickAndActions: Story = {
 
     await expect(args.onOpen).toHaveBeenCalledTimes(1);
 
+    await expect(args.onRename).toHaveBeenCalledWith("storm");
 
-
-
+    await expect(args.onDelete).toHaveBeenCalledWith("storm");
     await expect(args.onOpen).toHaveBeenCalledTimes(1);
   },
 };
@@ -63,7 +63,7 @@ export const Keyboard: Story = {
     await userEvent.tab();
 
     await userEvent.keyboard("{Enter}");
-
+    await expect(args.onOpen).toHaveBeenCalledWith("storm");
   },
 };
 
@@ -96,9 +96,9 @@ export const LongText: Story = {
     game: {
       ...GAME,
       title:
-
+        "The Very Long and Unreasonably Detailed Case of the Missing Storm at the Quillbarrow Harvest Fair",
       logline:
-
+        "An exceedingly long logline that keeps going well past two lines so that the clamp has something to cut: the Mayor, the Captain, Silas Thorne, Widow Fenn, Gammer Rook, a clerk with inky cuffs, and a weather-vane that will not stop talking.",
     },
   },
 };
@@ -130,9 +130,9 @@ export const Shelf: Story = {
         <GameListItem
           {...args}
           game={{
-
-
-
+            id: "orchard-chase",
+            title: "Chase Through the Orchards",
+            logline: "A short, silly chase across the Mayor's orchards.",
             updatedAt: new Date(2026, 10, 12, 18, 0),
             type: "Adventure",
           }}
@@ -142,8 +142,8 @@ export const Shelf: Story = {
         <GameListItem
           {...args}
           game={{
-            id: "tea",
-
+            id: "fair",
+            title: "The Harvest Fair",
             logline: "Work out which cup is yours before the clock starts again.",
             updatedAt: new Date(2026, 11, 4, 22, 10),
             type: "Puzzle",

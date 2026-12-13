@@ -6,11 +6,11 @@ import { describe, expect, it } from "vitest";
 import { locate } from "./locate.mjs";
 
 const book =
-
-
+  "CHAPTER I.\nTamsin had grown very tired of sitting by her hives\non the terrace, and of having no rain to wait for.\n" +
+  "CHAPTER II.\n“I’m late!” said the clerk — and ran. ‘Oh dear!’";
 const chapters = [
-  { chapter: 1, title: "One", start: 0, end: 112 },
-  { chapter: 2, title: "Two", start: 112, end: book.length },
+  { chapter: 1, title: "One", start: 0, end: 114 },
+  { chapter: 2, title: "Two", start: 114, end: book.length },
 ];
 
 describe("locate", () => {
@@ -21,25 +21,25 @@ describe("locate", () => {
     expect(book.slice(r.start, r.end)).toBe(q);
   });
   it("matches across a line break", () => {
-
+    const r = locate(book, chapters, 1, "sitting by her hives on the terrace");
     expect(r).not.toBeNull();
-    expect(book.slice(r.start, r.end)).toBe("sitting by her sister\non the bank");
+    expect(book.slice(r.start, r.end)).toBe("sitting by her hives\non the terrace");
   });
   it("matches straight apostrophes/quotes against curly text", () => {
-
+    const r = locate(book, chapters, 2, '"I\'m late!" said the clerk');
     expect(r).not.toBeNull();
-
+    expect(book.slice(r.start, r.end)).toBe("“I’m late!” said the clerk");
   });
   it("matches -- against an em dash", () => {
-
-
+    const r = locate(book, chapters, 2, "clerk -- and ran");
+    expect(book.slice(r.start, r.end)).toBe("clerk — and ran");
   });
   it("falls back to the whole book when the chapter is wrong", () => {
     const r = locate(book, chapters, 1, "Oh dear!");
     expect(book.slice(r.start, r.end)).toBe("Oh dear!");
   });
   it("returns null for a paraphrase", () => {
-
+    expect(locate(book, chapters, 1, "Tamsin was getting quite weary of sitting")).toBeNull();
   });
 });
 
@@ -51,7 +51,7 @@ describe("locate CLI", () => {
     const extract = {
       characters: [
         {
-
+          id: "char.tamsin",
           sources: [
             { chapter: 1, quote: "very tired of sitting" },
             { chapter: 1, quote: "invented" },
@@ -80,7 +80,7 @@ describe("locate CLI", () => {
       { encoding: "utf8" },
     );
     const res = JSON.parse(readFileSync(join(dir, "ch01.located.json"), "utf8"));
-
+    expect(res.characters.map((c) => c.id)).toEqual(["char.tamsin"]);
     const [s] = res.characters[0].sources;
     expect(res.characters[0].sources).toHaveLength(1);
     expect(book.slice(s.start, s.end)).toBe(s.quote);

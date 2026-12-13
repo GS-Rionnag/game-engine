@@ -29,7 +29,7 @@ export function toRoman(n: number): string {
   return out;
 }
 
-
+/** The world's citation style (DESIGN.md 3): Quillbarrow is "Chapter" with roman numerals. */
 export interface Citation {
   unit?: "Chapter" | "Episode" | "Entry";
   numerals?: "roman" | "arabic";

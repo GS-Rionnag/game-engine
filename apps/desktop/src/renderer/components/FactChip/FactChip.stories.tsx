@@ -3,21 +3,21 @@ import { useState } from "react";
 import { expect, fn, userEvent, waitFor } from "storybook/test";
 import { FactChip, type FactChipState } from ".";
 
-const THIMBLE_QUOTE = {
-
-  chapter: 11,
-
+const PELL_QUOTE = {
+  text: "“I am a weather-vane, not a bloodhound,” said Pell, turning stiffly on his pin.",
+  chapter: 2,
+  chapterTitle: "A Vane That Talks",
 };
 
 const meta = {
   title: "Book/FactChip",
   component: FactChip,
   args: {
-
-
+    id: "char.pell",
+    name: "Pell",
     footnote: 6,
     state: "settled",
-    quote: THIMBLE_QUOTE,
+    quote: PELL_QUOTE,
     onSelect: fn(),
   },
   argTypes: {
@@ -43,17 +43,23 @@ type Story = StoryObj<typeof meta>;
 export const Settled: Story = {
   play: async ({ canvas }) => {
     await expect(
-
+      canvas.getByRole("button", { name: "Pell (footnote 6, character)" }),
     ).toHaveAttribute("data-state", "settled");
   },
 };
 
 /** Just chosen: thread wash and a stronger thread edge; it lands once (spring.settle) and settles. */
 export const New: Story = {
-
+  args: {
+    state: "new",
+    id: "obj.bottled-storm",
+    name: "The bottled storm",
+    footnote: 4,
+    quote: undefined,
+  },
   play: async ({ canvas }) => {
     const chip = canvas.getByRole("button", {
-
+      name: "The bottled storm (footnote 4, object, just chosen)",
     });
     await expect(chip).toHaveAttribute("data-state", "new");
     await waitFor(() => expect(chip).toBeVisible());
@@ -63,16 +69,16 @@ export const New: Story = {
 /** A canon issue: warning outline and icon; the words are in the revealed note. */
 export const Warning: Story = {
   args: {
-
-
+    id: "place.weather-vault",
+    name: "Weather Vault",
     footnote: 5,
     state: "warning",
-
-    note: "The board has eleven seats; the book says twelve creatures.",
+    quote: { text: "“The vault was never meant to be empty,” said Orrin Ashby", chapter: 1 },
+    note: "The board shows two locks; the book says three.",
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("button", { name: /canon issue/ })).toHaveAccessibleDescription(
-      /eleven seats/,
+      /two locks/,
     );
   },
 };
@@ -81,8 +87,8 @@ export const Warning: Story = {
 export const ErrorState: Story = {
   name: "Error",
   args: {
-
-
+    id: "char.gull-king",
+    name: "Gull King",
     footnote: undefined,
     state: "error",
     quote: undefined,
@@ -96,8 +102,8 @@ export const ErrorState: Story = {
 /** The issue was fixed: back to settled, with a success tick. */
 export const Resolved: Story = {
   args: {
-
-
+    id: "place.weather-vault",
+    name: "Weather Vault",
     footnote: 5,
     state: "resolved",
     quote: undefined,
@@ -111,11 +117,11 @@ export const Resolved: Story = {
 export const Kinds: Story = {
   render: () => (
     <div className="flex flex-wrap justify-center gap-2">
-
-      <FactChip id="place.court" name="Court of Justice" footnote={1} />
-
-      <FactChip id="event.trial" name="The trial" footnote={8} />
-
+      <FactChip id="char.wick-pollard" name="Wick Pollard" footnote={2} />
+      <FactChip id="place.cloudwright-tower" name="Cloudwright Tower" footnote={1} />
+      <FactChip id="obj.gale-key" name="The Gale-Key" footnote={4} />
+      <FactChip id="event.theft" name="The theft" footnote={8} />
+      <FactChip id="rule.turn-into-the-wind" name="Turn it into the wind" footnote={7} />
     </div>
   ),
   play: async ({ canvas }) => {
@@ -161,16 +167,12 @@ function LifecycleDemo() {
     <div className="flex flex-col items-center gap-4">
       <FactChip
         key={i === 0 ? "fresh" : "chip"}
-
-
+        id="place.weather-vault"
+        name="Weather Vault"
         footnote={5}
         state={state}
-
-        note={
-          state === "warning"
-            ? "The board has eleven seats; the book says twelve creatures."
-            : undefined
-        }
+        quote={{ text: "“The vault was never meant to be empty,” said Orrin Ashby", chapter: 1 }}
+        note={state === "warning" ? "The board shows two locks; the book says three." : undefined}
       />
       <button
         type="button"
@@ -188,7 +190,7 @@ export const Lifecycle: Story = {
   render: () => <LifecycleDemo />,
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole("button", { name: /Next state/ }));
-
+    await expect(canvas.getByRole("button", { name: /Weather Vault/ })).toHaveAttribute(
       "data-state",
       "settled",
     );

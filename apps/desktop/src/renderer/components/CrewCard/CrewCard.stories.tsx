@@ -1,13 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor } from "storybook/test";
-import { TAMSIN_CREW, CrewCard, type CrewState, deriveStandby } from ".";
+import { CrewCard, type CrewState, deriveStandby, QUILLBARROW_CREW } from ".";
 
 const meta = {
   title: "Build/CrewCard",
   component: CrewCard,
   args: {
-    role: TAMSIN_CREW.designer,
+    role: QUILLBARROW_CREW.designer,
     state: "working",
 
   },
@@ -32,7 +32,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Face down, cue off. The card is dimmed; the text keeps full contrast. */
 export const Waiting: Story = {
-  args: { role: TAMSIN_CREW.builder, state: "waiting", status: "Assembles the playable game" },
+  args: { role: QUILLBARROW_CREW.builder, state: "waiting", status: "Assembles the playable game" },
   play: async ({ canvas }) => {
     const card = canvas.getByRole("group", {
       name: "Builder, waiting: assembles the playable game",
@@ -45,7 +45,7 @@ export const Waiting: Story = {
 /** Derived "next up": still face down, the cue is amber and the badge says so. Never pulses. */
 export const Standby: Story = {
   args: {
-    role: TAMSIN_CREW.writer,
+    role: QUILLBARROW_CREW.writer,
     state: "waiting",
     standby: true,
     status: "Starts when the cast is placed",
@@ -71,7 +71,7 @@ export const Working: Story = {
 
 /** Face up and lifted, cue standby, badge "Fixing". */
 export const Repairing: Story = {
-
+  args: { state: "repairing", status: "Moving Silas Thorne back to his orchard" },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("group", { name: /^Designer, fixing:/ })).toHaveAttribute(
       "data-cue",
@@ -83,7 +83,7 @@ export const Repairing: Story = {
 /** Face up, flat, cue clear (grey with a tick); the status is the stage summary. */
 export const Done: Story = {
   args: {
-    role: TAMSIN_CREW.lorekeeper,
+    role: QUILLBARROW_CREW.lorekeeper,
     state: "done",
     status: "Chose 11 passages, chapters XI and XII",
   },
@@ -98,7 +98,7 @@ export const Done: Story = {
 /** Face up, cue off, badge "Stopped" in danger. Calm, not alarming. */
 export const Failed: Story = {
   args: {
-    role: TAMSIN_CREW.builder,
+    role: QUILLBARROW_CREW.builder,
     state: "failed",
 
   },
@@ -114,7 +114,7 @@ export const Failed: Story = {
 /** Builder and Checks show done/total when the stage reports done/total. */
 export const WithProgress: Story = {
   args: {
-    role: TAMSIN_CREW.checks,
+    role: QUILLBARROW_CREW.checks,
     state: "working",
     status: "Walking every path from the door to the throne",
     progress: { done: 3, total: 7, unit: "checks" },
@@ -128,7 +128,7 @@ export const WithProgress: Story = {
 export const LongStatus: Story = {
   args: {
     status:
-
+      "Putting the cast where the book has them, with the clerk on the wharf between two Wardens and Silas Thorne in his orchard",
   },
 };
 
@@ -137,14 +137,14 @@ function CalledDemo() {
   const [status, setStatus] = useState("Starts when the cast is placed");
   return (
     <div className="flex flex-col gap-4">
-      <CrewCard role={TAMSIN_CREW.writer} state={state} standby status={status} />
+      <CrewCard role={QUILLBARROW_CREW.writer} state={state} standby status={status} />
       <div className="flex gap-2">
         <button
           type="button"
           className="rounded-md border border-line bg-surface px-2 py-1 text-ui-sm text-text"
           onClick={() => {
             setState("working");
-
+            setStatus("Writing Pell: dry, vain about his eyesight");
           }}
         >
           Call the Writer
@@ -174,7 +174,7 @@ export const Called: Story = {
     await expect(canvas.getByRole("group", { name: /^Writer, next up/ })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Call the Writer" }));
     const card = await canvas.findByRole("group", {
-
+      name: "Writer, working: writing Pell: dry, vain about his eyesight",
     });
     await expect(card).toHaveAttribute("data-cue", "go");
     await expect(canvas.getByTestId("crew-card-graphic")).toHaveAttribute("data-face", "up");
@@ -190,8 +190,8 @@ export const Keyboard: Story = {
   },
 };
 
-const MID_BUILD: { id: keyof typeof TAMSIN_CREW; state: CrewState; status: string }[] = [
-
+const MID_BUILD: { id: keyof typeof QUILLBARROW_CREW; state: CrewState; status: string }[] = [
+  { id: "director", state: "done", status: "A stolen-storm mystery, played as Tamsin" },
   { id: "lorekeeper", state: "done", status: "Chose 11 passages, chapters XI and XII" },
 
   { id: "writer", state: "waiting", status: "Starts when the cast is placed" },
@@ -209,7 +209,7 @@ export const Strip: Story = {
         {MID_BUILD.map((m, i) => (
           <li key={m.id}>
             <CrewCard
-              role={TAMSIN_CREW[m.id]}
+              role={QUILLBARROW_CREW[m.id]}
               state={m.state}
               status={m.status}
               standby={standby[i]}

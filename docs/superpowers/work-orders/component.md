@@ -4,7 +4,7 @@ Your prompt lists the components. Build only those. Don't commit.
 
 ## Read first
 - `docs/design/DESIGN.md` — tokens, motion system, component inventory with states, accessibility. This is binding.
-- Mockups for look and motion: `docs/design/directions/direction-3-red-thread.html` and `direction-3-red-thread-dark.html` (open in a browser; read their CSS/JS for exact values).
+- Mockups for look and motion: `docs/design/directions/direction-3-red-thread.html` and `direction-3-red-thread-dark.html` (not included in the public copy).
 - `docs/superpowers/plans/2026-12-05-m7-red-thread-visual.md` — Global Constraints, Review Focus, Task 4.
 - Theme system: `apps/desktop/src/renderer/theme/*` (tokens, `data-theme`, `data-world`, `useTheme`); Storybook config `apps/desktop/.storybook/*` (theme/world/reduced-motion toolbars).
 

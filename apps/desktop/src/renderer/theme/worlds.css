@@ -1,7 +1,7 @@
 /* World theme layer (DESIGN.md section 3). A world may only set --w-* vars; the shell tokens never change.
-
+   Quillbarrow values double as the defaults. A world pack later sets these on <html> at runtime. */
 :root,
-
+[data-world="quillbarrow"] {
   --w-thread: #c3242e;
   --w-thread-wash: rgba(195, 36, 46, 0.14);
   --w-thread-glow: transparent;

@@ -11,7 +11,7 @@ const meta = {
   args: {
     duration: 0,
     onDismiss: fn(),
-
+    children: "Added to notebook: the vault shelf is still cold.",
   },
   parameters: { layout: "padded" },
 } satisfies Meta<typeof Toast>;
@@ -45,7 +45,7 @@ export const ErrorToast: Story = {
 export const WithAction: Story = {
   args: {
     variant: "info",
-
+    children: "Deleted “The Harvest Fair”.",
     actionLabel: "Undo",
     onAction: fn(),
   },

@@ -258,7 +258,7 @@ for (const set of BOT_SETS)
     await expect(frame).toBeVisible({ timeout: 180_000 });
     await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
     const src = (await frame.getAttribute("src")) ?? "";
-
+    expect(src).toMatch(/^ce-game:\/\/game\/quillbarrow\/[a-z0-9-]+\/[0-9a-f]{64}\/index\.html$/);
     await expect
       .poll(
         async () => {

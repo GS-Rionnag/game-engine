@@ -44,7 +44,7 @@ const status = (over: Partial<AccountStatus> = {}): AccountStatus => ({
 
 describe("maskEmail", () => {
   it("keeps the first letter of the name and the domain, and the last label", () => {
-    expect(maskEmail("owner@example.com")).toBe("g•••@f•••.com");
+    expect(maskEmail("owner@example.com")).toBe("o•••@e•••.com");
     expect(maskEmail("a@b.co.uk")).toBe("a•••@b•••.uk");
   });
   it("never shows more than one letter when the shape is odd", () => {
@@ -106,7 +106,7 @@ describe("accountCardView", () => {
       plan: "Max plan",
       org: "Example Labs",
       email: "owner@example.com",
-      emailMasked: "g•••@f•••.com",
+      emailMasked: "o•••@e•••.com",
       cliLabel: "Claude Code 2.1.330",
       cliPath: "C:\\Tools\\claude.exe",
       folder: { kind: "external", label: "C:\\Users\\me\\.claude_work" },

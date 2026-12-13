@@ -1,0 +1,106 @@
+[
+  {
+    "type": "landmark",
+    "name": "The Weather Vault",
+    "slug": "weather-vault-landmark",
+    "data": {
+      "id": "weather-vault-landmark",
+      "landmarkOverview": {
+        "name": "The Weather Vault",
+        "summary": "A stone room under the Cloudwright Tower, behind three locks and the iron Gale-Key, where bottled weather is kept.",
+        "locationParent": "quillbarrow-town-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "Cloudwright Tower",
+    "slug": "cloudwright-tower-landmark",
+    "data": {
+      "id": "cloudwright-tower-landmark",
+      "landmarkOverview": {
+        "name": "Cloudwright Tower",
+        "summary": "The Guild's tall stone tower at the top of the town, with a copper heron weather-vane on its roof.",
+        "locationParent": "quillbarrow-town-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "The Lantern Inn",
+    "slug": "lantern-inn-landmark",
+    "data": {
+      "id": "lantern-inn-landmark",
+      "landmarkOverview": {
+        "name": "The Lantern Inn",
+        "summary": "Widow Fenn's inn on the market lane, where all news arrives first and leaves embroidered.",
+        "locationParent": "quillbarrow-town-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "The Fair Green",
+    "slug": "fair-green-landmark",
+    "data": {
+      "id": "fair-green-landmark",
+      "landmarkOverview": {
+        "name": "The Fair Green",
+        "summary": "The town's central green, set out with stalls for the Harvest Fair.",
+        "locationParent": "quillbarrow-town-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "Reed Apiary",
+    "slug": "reed-apiary-landmark",
+    "data": {
+      "id": "reed-apiary-landmark",
+      "landmarkOverview": {
+        "name": "Reed Apiary",
+        "summary": "Tamsin Reed's row of painted hives on the lower clover terraces.",
+        "locationParent": "terraced-orchards-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "Thorne Orchard",
+    "slug": "thorne-orchard-landmark",
+    "data": {
+      "id": "thorne-orchard-landmark",
+      "landmarkOverview": {
+        "name": "Thorne Orchard",
+        "summary": "Silas Thorne's pear orchard, the driest on the hill.",
+        "locationParent": "terraced-orchards-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "Rook's Tor",
+    "slug": "rooks-tor-landmark",
+    "data": {
+      "id": "rooks-tor-landmark",
+      "landmarkOverview": {
+        "name": "Rook's Tor",
+        "summary": "A bare granite hilltop above the orchards where Gammer Rook reads the clouds.",
+        "locationParent": "terraced-orchards-location"
+      }
+    }
+  },
+  {
+    "type": "landmark",
+    "name": "Millreach Wharf",
+    "slug": "millreach-wharf-landmark",
+    "data": {
+      "id": "millreach-wharf-landmark",
+      "landmarkOverview": {
+        "name": "Millreach Wharf",
+        "summary": "The Marchbank Company's wharf, with a new crane and a covered barge.",
+        "locationParent": "millreach-location"
+      }
+    }
+  }
+]

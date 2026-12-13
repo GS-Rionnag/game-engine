@@ -33,12 +33,16 @@ import { UsageIpcChannels } from "../src/usage";
 
 describe("ipc", () => {
   it("StudioStartBuildRequest enforces 1..2000 chars", () => {
-
+    expect(StudioStartBuildRequest.safeParse({ prompt: "", worldId: "quillbarrow" }).success).toBe(
+      false,
+    );
     expect(
-
+      StudioStartBuildRequest.safeParse({ prompt: "a".repeat(2001), worldId: "quillbarrow" })
+        .success,
     ).toBe(false);
     expect(
-
+      StudioStartBuildRequest.safeParse({ prompt: "a".repeat(2000), worldId: "quillbarrow" })
+        .success,
     ).toBe(true);
   });
   it("parses responses and exposes channels", () => {
@@ -70,7 +74,7 @@ describe("accounts in ipc", () => {
     expect(Settings.safeParse({ theme: "dark", defaultAccountId: "Bad" }).success).toBe(false);
   });
   it("StudioStartBuildRequest accountId is optional but validated", () => {
-
+    const base = { prompt: "a", worldId: "quillbarrow" };
     expect(StudioStartBuildRequest.safeParse(base).success).toBe(true);
     expect(StudioStartBuildRequest.safeParse({ ...base, accountId: "work" }).success).toBe(true);
     expect(StudioStartBuildRequest.safeParse({ ...base, accountId: "../x" }).success).toBe(false);
@@ -85,7 +89,7 @@ describe("accounts in ipc", () => {
 });
 
 describe("getPassage and settings", () => {
-
+  const req = { worldId: "quillbarrow", chapter: 1, start: 10, end: 20 };
   it("has channels", () => {
     expect(IpcChannels.getPassage).toBe("ce:get-passage");
     expect(IpcChannels.getSettings).toBe("ce:get-settings");
@@ -125,7 +129,7 @@ describe("ipc dataset channel", () => {
     expect(new Set(values).size).toBe(values.length);
   });
   it("GetDatasetRequest takes a slug worldId only", () => {
-
+    expect(GetDatasetRequest.safeParse({ worldId: "quillbarrow" }).success).toBe(true);
     for (const worldId of ["Bad Id", "", "../x"]) {
       expect(GetDatasetRequest.safeParse({ worldId }).success, worldId).toBe(false);
     }
@@ -360,7 +364,7 @@ describe("studio ipc (contract only)", () => {
   it("listGames / getGame carry GameJson", () => {
     const game = fixture("game.phaser.json") as object;
     expect(ListGamesRequest.safeParse({}).success).toBe(true);
-
+    expect(ListGamesRequest.safeParse({ worldId: "quillbarrow" }).success).toBe(true);
     expect(ListGamesRequest.safeParse({ worldId: "../x" }).success).toBe(false);
     expect(ListGamesResponse.safeParse({ games: [game] }).success).toBe(true);
     expect(ListGamesResponse.safeParse({ games: [{ ...game, engine: "unity" }] }).success).toBe(

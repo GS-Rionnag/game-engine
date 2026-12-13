@@ -71,7 +71,7 @@ function lastOf(host: FakeHost | undefined, kind: string): Record<string, unknow
 async function start(
   client: Client,
   hosts: FakeHost[],
-
+  payload: unknown = { prompt: "hi", worldId: "quillbarrow" },
 ): Promise<string> {
   const p = client.startBuild(payload);
   const host = hosts.at(-1);
@@ -81,7 +81,7 @@ async function start(
     requestId: cmd.requestId,
     ok: true,
     buildId: cmd.buildId,
-
+    ref: { worldId: "quillbarrow", gameId: "g1" },
   });
   return (await p).buildId;
 }
@@ -92,19 +92,19 @@ describe("engine client", () => {
     expect(hosts).toHaveLength(0);
     await start(client, hosts);
     expect(hosts).toHaveLength(1);
-
+    await start(client, hosts, { prompt: "again", worldId: "quillbarrow" });
     expect(hosts).toHaveLength(1);
   });
 
   it("issues the buildId in main, sends studioStart and answers with the build and its game", async () => {
     const { client, hosts } = setup();
-
+    const p = client.startBuild({ prompt: "  hi ", worldId: "quillbarrow", accountId: "work" });
     expect(hosts[0]?.sent).toEqual([
       {
         kind: "studioStart",
         requestId: "build-2",
         buildId: "build-1",
-
+        worldId: "quillbarrow",
         prompt: "hi",
       },
     ]);
@@ -113,7 +113,7 @@ describe("engine client", () => {
       requestId: "build-2",
       ok: true,
       buildId: "build-1",
-
+      ref: { worldId: "quillbarrow", gameId: "lantern-run" },
     });
     await expect(p).resolves.toEqual({ buildId: "build-1", gameId: "lantern-run" });
   });
@@ -122,7 +122,7 @@ describe("engine client", () => {
     const { client, hosts } = setup();
     const account = { accountId: "work", env: { CLAUDE_CONFIG_DIR: "C:\\acc\\work" } };
     void client.startBuild(
-
+      { prompt: "hi", worldId: "quillbarrow", remixOf: "old-game" },
       { account, crew: "small", criticPanel: "full" },
     );
     expect(lastOf(hosts[0], "studioStart")).toMatchObject({
@@ -135,10 +135,10 @@ describe("engine client", () => {
 
   it("rejects a refused start with its code, and an invalid payload without forking", async () => {
     const { client, hosts } = setup();
-
+    await expect(client.startBuild({ prompt: " ", worldId: "quillbarrow" })).rejects.toThrow();
     await expect(client.startBuild({ prompt: "a", worldId: "../x" })).rejects.toThrow();
     expect(hosts).toHaveLength(0);
-
+    const p = client.startBuild({ prompt: "hi", worldId: "quillbarrow" });
     const cmd = lastOf(hosts[0], "studioStart");
     hosts[0]?.emit({ kind: "studioReply", requestId: cmd.requestId, ok: false, error: "busy" });
     await expect(p).rejects.toMatchObject({ name: "StudioCommandError", code: "busy" });
@@ -148,11 +148,11 @@ describe("engine client", () => {
     vi.useFakeTimers();
     try {
       const { client, hosts } = setup();
-
+      const lost = client.startBuild({ prompt: "hi", worldId: "quillbarrow" });
       const check = expect(lost).rejects.toMatchObject({ code: "timeout" });
       await vi.advanceTimersByTimeAsync(120_001);
       await check;
-
+      const p = client.startBuild({ prompt: "again", worldId: "quillbarrow" });
       hosts[0]?.exit(1);
       await expect(p).rejects.toMatchObject({ code: "stopped" });
     } finally {
@@ -172,7 +172,7 @@ describe("engine client", () => {
 
   it("events of a build pass before its start is answered (the host emits during start)", () => {
     const { client, hosts, events } = setup();
-
+    void client.startBuild({ prompt: "hi", worldId: "quillbarrow" });
     const { buildId } = lastOf(hosts[0], "studioStart") as { buildId: string };
     hosts[0]?.emit({ kind: "event", event: started(buildId, 0) });
     expect(events).toHaveLength(1);
@@ -275,7 +275,7 @@ describe("engine client", () => {
     it("readProjectFile asks the host and answers its file, or rejects with the refusal", async () => {
       const { client, hosts } = setup();
       const hash = "a".repeat(64);
-
+      const ref = { worldId: "quillbarrow", gameId: "g1" };
       const p = client.readProjectFile({ ...ref, path: "src/main.ts", hash });
       const cmd = lastOf(hosts[0], "projectFile");
       expect(cmd).toMatchObject({ ref, path: "src/main.ts", hash });
@@ -294,7 +294,7 @@ describe("engine client", () => {
 
     it("listProjectFiles asks the host and answers its listing, or rejects with the refusal (Z)", async () => {
       const { client, hosts } = setup();
-
+      const ref = { worldId: "quillbarrow", gameId: "g1" };
       const p = client.listProjectFiles(ref);
       const cmd = lastOf(hosts[0], "projectFiles");
       expect(cmd).toMatchObject({ kind: "projectFiles", ref });
@@ -351,7 +351,7 @@ describe("engine client", () => {
           answers: [{ questionId: "q", answer: { kind: "text", value: "x".repeat(501) } }],
         }),
       ).rejects.toThrow();
-
+      const ref = { worldId: "quillbarrow", gameId: "g1" };
       for (const path of [
         "../secrets.txt",
         "src/../../x",
@@ -410,7 +410,7 @@ describe("engine client", () => {
       seq: 1,
       reason: "engine-crashed",
     });
-
+    void client.startBuild({ prompt: "next", worldId: "quillbarrow" });
     expect(hosts).toHaveLength(2);
   });
 
@@ -457,7 +457,7 @@ describe("engine client", () => {
     vi.useFakeTimers();
     try {
       const { client, hosts } = setup({ killGraceMs: 2000 });
-
+      void client.startBuild({ prompt: "hi", worldId: "quillbarrow" }).catch(() => {});
       const done = client.shutdown();
       await vi.advanceTimersByTimeAsync(1999);
       expect(hosts[0]?.killed).toBe(false);

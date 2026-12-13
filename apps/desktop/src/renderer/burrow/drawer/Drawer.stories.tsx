@@ -16,7 +16,7 @@ import { DatasetDrawer } from "./DatasetDrawer";
 
 /* The dataset drawer on a small Burrow stage: the drawer on the left edge, a board that reflows around it, and the
    Archivist. Characters fly to the Archivist; everything else flies to the board. Synthetic world only
-
+   (packages/engine/test/fixtures/mystery-dataset), never the bundled worlds/quillbarrow/data. Play tests run at timeScale 6. */
 
 const WORLD = DatasetWorld.parse({
   world,

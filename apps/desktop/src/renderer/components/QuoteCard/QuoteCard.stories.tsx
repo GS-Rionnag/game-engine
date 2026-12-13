@@ -3,15 +3,15 @@ import { useRef, useState } from "react";
 import { expect, fn, userEvent, waitFor } from "storybook/test";
 import { QuoteCard, type QuoteCardHandle, type QuoteSpan } from ".";
 
-// Chapter XI, as in the Red Thread mockup. Paragraphs are separated by a blank line.
-const COURT =
-
-const JURY =
-
-
-
-
-
+// Chapter I of the Quillbarrow book (worlds/quillbarrow/sources/book.txt). Paragraphs are separated by a blank line.
+const VAULT =
+  "Every child in Quillbarrow knew the story. Sixty summers ago, in the wet year, old Master Cloudwright Ashby had climbed the tower with a copper jar and a cork the size of a fist, and he had caught the last storm of autumn before it could blow itself out over the lowlands. The jar had sat in the Weather Vault ever since, under three locks and the iron Gale-Key, waiting for the year the hill would need it.";
+const ORRIN =
+  "“The vault was never meant to be empty,” said Orrin Ashby, and for the first time in forty years his hands shook.";
+const CLOUD =
+  "Inside, on the stone shelf where the copper jar had stood, there was nothing but a ring of dust and a single grey feather of cloud, curling slowly in the still air like smoke that had forgotten which way to go.";
+const CHAPTER_I = [VAULT, ORRIN, CLOUD].join("\n\n");
+const CHAPTER_VI = "The storm came out grey and furious and enormous.";
 
 function cite(text: string, phrase: string, span: Omit<QuoteSpan, "start" | "end">): QuoteSpan {
   const start = text.indexOf(phrase);
@@ -19,47 +19,51 @@ function cite(text: string, phrase: string, span: Omit<QuoteSpan, "start" | "end
   return { ...span, start, end: start + phrase.length };
 }
 
-const XI_SPANS: QuoteSpan[] = [
-
-    id: "court",
+const I_SPANS: QuoteSpan[] = [
+  cite(CHAPTER_I, "old Master Cloudwright Ashby had climbed the tower", {
+    id: "tower",
     footnote: 1,
-    usedFor: "the throne",
+    usedFor: "the tower",
   }),
-
-
+  cite(CHAPTER_I, "a copper jar and a cork the size of a fist", {
+    id: "jar",
     footnote: 2,
-
+    usedFor: "the jar",
   }),
-
-
+  cite(CHAPTER_I, "sat in the Weather Vault", {
+    id: "vault",
     footnote: 3,
-
+    usedFor: "the vault",
   }),
-
-
+  cite(CHAPTER_I, "the iron Gale-Key", {
+    id: "key",
     footnote: 4,
-
+    usedFor: "the Gale-Key",
   }),
-
-
-
+  cite(CHAPTER_I, "The vault was never meant to be empty", {
+    id: "empty",
+    footnote: 5,
+    usedFor: "the empty vault",
+  }),
+  cite(CHAPTER_I, "a single grey feather of cloud", {
+    id: "cloud",
     footnote: 6,
-
+    usedFor: "the cloud",
   }),
 ];
 
-const XII_SPANS: QuoteSpan[] = [
-  cite(CHAPTER_XII, CHAPTER_XII, { id: "sentence", footnote: 7, state: "untied" }),
+const VI_SPANS: QuoteSpan[] = [
+  cite(CHAPTER_VI, CHAPTER_VI, { id: "storm", footnote: 7, state: "untied" }),
 ];
 
 const meta = {
   title: "Book/QuoteCard",
   component: QuoteCard,
   args: {
-    chapter: 11,
-
-    text: CHAPTER_XI,
-    spans: XI_SPANS,
+    chapter: 1,
+    chapterTitle: "The Empty Vault",
+    text: CHAPTER_I,
+    spans: I_SPANS,
     onSpanActivate: fn(),
     onSpanHover: fn(),
   },
@@ -79,28 +83,26 @@ type Story = StoryObj<typeof meta>;
 /** Every cited span tied: thread wash, footnote numeral in thread colour. */
 export const Tied: Story = {
   play: async ({ canvas }) => {
-    await expect(
-
-    ).toBeVisible();
-    const jury = canvas.getByRole("button", {
-
+    await expect(canvas.getByRole("heading", { name: "Chapter I, The Empty Vault" })).toBeVisible();
+    const empty = canvas.getByRole("button", {
+      name: /never meant to be empty \(footnote 5, used for the empty vault\)/,
     });
-    await expect(jury).toHaveAttribute("data-state", "tied");
-    await expect(jury).toHaveAttribute("data-footnote", "5");
+    await expect(empty).toHaveAttribute("data-state", "tied");
+    await expect(empty).toHaveAttribute("data-footnote", "5");
   },
 };
 
 /** Chosen but not used yet: dashed underline, no wash, muted numeral. Listed last in the pane. */
 export const Untied: Story = {
   args: {
-    chapter: 12,
+    chapter: 6,
     chapterTitle: undefined,
     heading: "compact",
-    text: CHAPTER_XII,
-    spans: XII_SPANS,
+    text: CHAPTER_VI,
+    spans: VI_SPANS,
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("heading", { name: "Chapter XII" })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Chapter VI" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: /not used yet/ })).toHaveAttribute(
       "data-state",
       "untied",
@@ -110,27 +112,26 @@ export const Untied: Story = {
 
 /** Hovered (from the board or the pointer): a thread-colour rule under the span; its threads go to 1. */
 export const Hovered: Story = {
-  args: { hoveredSpanId: "jury" },
+  args: { hoveredSpanId: "empty" },
   play: async ({ canvas }) => {
-
-      "data-hovered",
-      "true",
-    );
+    await expect(
+      canvas.getByRole("button", { name: /meant to be empty \(footnote 5/ }),
+    ).toHaveAttribute("data-hovered", "true");
   },
 };
 
 /** A canon issue: warning underline on the span, and the problem in words with an icon below. */
 export const Issue: Story = {
   args: {
-    text: JURY,
-
+    text: ORRIN,
+    chapterTitle: "The Empty Vault",
     spans: [
-
-        id: "jury",
+      cite(ORRIN, "The vault was never meant to be empty", {
+        id: "empty",
         footnote: 5,
         state: "issue",
-
-
+        usedFor: "the empty vault",
+        issue: "The board shows two locks on the vault; the book says three.",
       }),
     ],
   },
@@ -149,9 +150,9 @@ export const KeyboardActivate: Story = {
     await userEvent.tab();
     const first = canvas.getByRole("button", { name: /footnote 1/ });
     await expect(first).toHaveFocus();
-    await expect(args.onSpanHover).toHaveBeenLastCalledWith("court");
+    await expect(args.onSpanHover).toHaveBeenLastCalledWith("tower");
     await userEvent.keyboard("{Enter}");
-    await expect(args.onSpanActivate).toHaveBeenCalledWith("court");
+    await expect(args.onSpanActivate).toHaveBeenCalledWith("tower");
     await userEvent.tab();
     await expect(canvas.getByRole("button", { name: /footnote 2/ })).toHaveFocus();
   },
@@ -159,12 +160,10 @@ export const KeyboardActivate: Story = {
 
 function TyingDemo() {
   const [tied, setTied] = useState(0);
-  const spans = XI_SPANS.map(
-    (s, i) => ({ ...s, state: i < tied ? "tied" : "untied" }) as QuoteSpan,
-  );
+  const spans = I_SPANS.map((s, i) => ({ ...s, state: i < tied ? "tied" : "untied" }) as QuoteSpan);
   return (
     <div className="flex flex-col gap-4">
-
+      <QuoteCard chapter={1} chapterTitle="The Empty Vault" text={CHAPTER_I} spans={spans} />
       <button
         type="button"
         className="self-start rounded-md border border-line bg-surface-raised px-2 py-1 font-ui text-ui-sm text-text"
@@ -180,10 +179,10 @@ function TyingDemo() {
 export const Tying: Story = {
   render: () => <TyingDemo />,
   play: async ({ canvasElement, canvas }) => {
-    const court = () => canvasElement.querySelector('[data-quote-span="court"]');
-    await expect(court()).toHaveAttribute("data-state", "untied");
+    const tower = () => canvasElement.querySelector('[data-quote-span="tower"]');
+    await expect(tower()).toHaveAttribute("data-state", "untied");
     await userEvent.click(canvas.getByRole("button", { name: "Tie the next quote" }));
-    await waitFor(() => expect(court()).toHaveAttribute("data-state", "tied"));
+    await waitFor(() => expect(tower()).toHaveAttribute("data-state", "tied"));
   },
 };
 
@@ -194,16 +193,16 @@ function AnchorDemo() {
     <div className="flex flex-col gap-4">
       <QuoteCard
         ref={card}
-        chapter={11}
-
-        text={CHAPTER_XI}
-        spans={XI_SPANS}
+        chapter={1}
+        chapterTitle="The Empty Vault"
+        text={CHAPTER_I}
+        spans={I_SPANS}
       />
       <button
         type="button"
         className="self-start rounded-md border border-line bg-surface-raised px-2 py-1 font-ui text-ui-sm text-text"
         onClick={() => {
-
+          const r = card.current?.getAnchorRect("jar");
           const missing = card.current?.getAnchorRect("nope");
           setOut(
             r
@@ -212,7 +211,7 @@ function AnchorDemo() {
           );
         }}
       >
-
+        Measure the jar
       </button>
       <output className="font-ui text-ui-sm text-muted">{out}</output>
     </div>
@@ -223,12 +222,12 @@ function AnchorDemo() {
 export const AnchorApi: Story = {
   render: () => <AnchorDemo />,
   play: async ({ canvas, canvasElement }) => {
-
+    await userEvent.click(canvas.getByRole("button", { name: "Measure the jar" }));
     const text = canvasElement.querySelector("output")?.textContent ?? "";
     await expect(text).toMatch(/^\d+x\d+ missing=null$/);
     await expect(Number(text.split("x")[0])).toBeGreaterThan(0);
     const anchors = canvasElement.querySelectorAll('[data-quote-span][data-last="true"]');
-    await expect(anchors).toHaveLength(XI_SPANS.length);
+    await expect(anchors).toHaveLength(I_SPANS.length);
   },
 };
 
@@ -248,11 +247,11 @@ export const BookPane: Story = {
       <div className="mt-[18px] border-t border-line-soft pt-3.5">
         <QuoteCard
           {...args}
-          chapter={12}
+          chapter={6}
           chapterTitle={undefined}
           heading="compact"
-          text={CHAPTER_XII}
-          spans={XII_SPANS}
+          text={CHAPTER_VI}
+          spans={VI_SPANS}
         />
       </div>
     </>

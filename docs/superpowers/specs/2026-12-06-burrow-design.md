@@ -10,7 +10,7 @@ are marked **[D]**; my calls are marked **[C]** with a reason, and can be overru
 Testing M7 surfaced four wants: (a) the build should feel like a living multi-agent studio, as our own
 orchestrated workflow does; (b) the customer should talk to the Director and steer; (c) everything that appears should
 *type* in, auto-scroll smoothly and show real content (what the Writer and Builder are writing); (d) the stakeholder supplied a real
-
+dataset (`quillbarrow`) that must be the only source of truth.
 
 ## 2. Decisions
 

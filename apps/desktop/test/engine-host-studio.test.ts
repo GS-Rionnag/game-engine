@@ -16,14 +16,14 @@ import {
 import { HostCommand, HostMessage } from "../src/main/host-protocol";
 
 const at = "2026-12-07T00:00:00.000Z";
-
+const REF = { worldId: "quillbarrow", gameId: "storm-20261207-abc123" };
 const world = {
-
+  world: { slug: "quillbarrow", type: "world", name: "Quillbarrow" },
   characters: [
-
+    { slug: "tamsin", type: "character", name: "Tamsin" },
     { slug: "new", type: "character", name: "Reserved" },
   ],
-
+  landmarks: [{ slug: "fair-green", type: "landmark", name: "Fair green" }],
   locations: [],
 } as unknown as DatasetWorld;
 
@@ -118,14 +118,14 @@ describe("engine host: studio commands (R2)", () => {
       kind: "studioStart",
       requestId: "r1",
       buildId: "b-1",
-
+      worldId: "quillbarrow",
 
       criticPanel: "full",
     });
     await tick();
     expect(h.inputs[0]).toMatchObject({
       buildId: "b-1",
-
+      worldId: "quillbarrow",
 
       dataset: world,
       settings: { criticPanel: "full" },
@@ -175,7 +175,7 @@ describe("engine host: studio commands (R2)", () => {
     h.host.handle({
       kind: "projectFile",
       requestId: "r10",
-
+      ref: { worldId: "quillbarrow", gameId: "other-20261207-abc123" },
       path: "brief.md",
     });
     await tick();
@@ -188,12 +188,12 @@ describe("engine host: studio commands (R2)", () => {
     h.host.handle({
       kind: "projectFiles",
       requestId: "r10b",
-
+      ref: { worldId: "quillbarrow", gameId: "other-20261207-abc123" },
     });
     h.host.handle({
       kind: "projectFiles",
       requestId: "r10c",
-
+      ref: { worldId: "quillbarrow", gameId: "gone-20261207-abc123" },
     });
     await tick();
     expect(h.posted.filter((m) => m.kind === "projectFiles")).toEqual([
@@ -244,8 +244,8 @@ describe("engine host: studio commands (R2)", () => {
 
   it("builds the round cards from the world (no reserved slugs, never an empty picker)", () => {
     const c = cardContextFor(world);
-
-
+    expect(c.characters).toEqual([{ slug: "tamsin", name: "Tamsin" }]);
+    expect(c.featuredCandidates).toEqual(["tamsin", "fair-green"]);
   });
 });
 
@@ -253,17 +253,29 @@ describe("host protocol: studio commands", () => {
   it("parses each command and refuses a blank prompt, a bad op or extra keys", () => {
     const ok = (c: unknown) => HostCommand.safeParse(c).success;
     expect(
-
+      ok({
+        kind: "studioStart",
+        requestId: "r",
+        buildId: "b",
+        worldId: "quillbarrow",
+        prompt: "x",
+      }),
     ).toBe(true);
     expect(
-
+      ok({
+        kind: "studioStart",
+        requestId: "r",
+        buildId: "b",
+        worldId: "quillbarrow",
+        prompt: "  ",
+      }),
     ).toBe(false);
     expect(
       ok({ kind: "studioStart", requestId: "r", buildId: "b", worldId: "../x", prompt: "x" }),
     ).toBe(false);
     expect(ok({ kind: "resume", requestId: "r", ref: REF })).toBe(true);
     expect(
-
+      ok({ kind: "resume", requestId: "r", ref: { worldId: "quillbarrow", gameId: "Bad Id" } }),
     ).toBe(false);
     expect(ok({ kind: "crew", requestId: "r", buildId: "b", op: "stop" })).toBe(false);
     expect(ok({ kind: "crew", requestId: "r", buildId: "b", op: { raise: {} } })).toBe(false);

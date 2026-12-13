@@ -8,7 +8,7 @@ Your prompt names the stage. Do only that stage. Don't commit.
 - Design spec §2.1 canon contract: `docs/superpowers/specs/2026-12-05-character-engine-v1-design.md`.
 - Your output schema: `packages/contracts/src/stages.ts`.
 - Pattern to copy: `packages/engine/src/stages/director.ts` + `director.md` and how `registry.ts` declares a stage (don't edit `registry.ts`).
-
+- `@ce/world`: `indexWorld`, `worldSummary`; the real world is `worlds/quillbarrow/` (load with `loadWorldPack`).
 
 ## Skills
 `test-driven-development`, `verification-before-completion`. Context7 for any library API you're unsure of.
@@ -20,7 +20,7 @@ Your prompt names the stage. Do only that stage. Don't commit.
 
 Stage-specific rules:
 
-
+- **Designer** — input `{ prompt, director, answers, selection, world }` (pass full records only for selected ids); output must use only selected ids; follow mystery v1 shape (2–4 rooms, 3–4 suspects incl. culprit, 3–6 clues, each clue's `implies` a suspect, the culprit implied by the most clues); room sizes within schema bounds; `playerCharacter` from the answers ("who you play as") if it's a world character, else `char.tamsin`.
 - **Writer** — input `{ prompt, answers, selection, design, world }` (pass full character records incl. speech for the cast); one graph per non-player cast member; 3–8 nodes; `kind: "fact"` lines must cite ids from the world; clue-giving choices use `giveClue` effects whose ids match `design.mystery.clues`; voice: use the character's diction, catchphrases and sample lines as style references (don't just repeat the sample lines).
 
 ## Verify

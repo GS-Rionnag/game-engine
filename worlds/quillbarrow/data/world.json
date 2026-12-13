@@ -1,0 +1,32 @@
+{
+  "type": "world",
+  "name": "Quillbarrow",
+  "slug": "quillbarrow-world",
+  "data": {
+    "id": "quillbarrow-world",
+    "worldOverview": {
+      "name": "Quillbarrow",
+      "genres": [
+        "Cozy Fantasy",
+        "Mystery",
+        "Pastoral"
+      ],
+      "description": "A terraced hill town of orchards and beehives above a dry river valley, where the Cloudwrights' Guild catches weather in copper jars and keeps it for the years the hill needs rain.",
+      "primaryTone": "Warm, wry, quietly tense",
+      "defaultTimeframe": "A drought summer, the week of the Harvest Fair"
+    },
+    "rulesAndPower": {
+      "magicSystem": "Weather can be caught and bottled by Cloudwrights with copper jars, corks and spoken words; a bottled storm keeps for decades and is released by turning the cork into the wind.",
+      "powerStructure": "A mayor and the Orchard Council govern the town; the Hill Wardens keep order; the Cloudwrights' Guild answers to no one but the weather."
+    },
+    "economyAndTrade": {
+      "industries": "Orchards, honey, cider, wool; downriver, the Marchbank mills",
+      "inequalityProfile": "Hill families own their terraces; the lowland mill company buys water rights and labour"
+    },
+    "storyStarters": [
+      "The town's last bottled storm is stolen the day before the Harvest Fair.",
+      "A weather-vane that has pointed west for sixty years turns and speaks.",
+      "A clerk's ledger is missing one page."
+    ]
+  }
+}

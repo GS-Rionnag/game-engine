@@ -465,7 +465,7 @@ describe("refusePath", () => {
       "sounds/a.mp3",
       "sounds/a.ogg",
       "sounds/a.json",
-
+      "lore/tamsin.md",
       "design.md",
     ]) {
       expect(refusePath(p, none), p).toBeNull();

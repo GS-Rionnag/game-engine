@@ -1,0 +1,38 @@
+[
+  {
+    "chapter": 1,
+    "title": "The Empty Vault",
+    "start": 272,
+    "end": 1833
+  },
+  {
+    "chapter": 2,
+    "title": "A Vane That Talks",
+    "start": 1833,
+    "end": 3124
+  },
+  {
+    "chapter": 3,
+    "title": "The Orchard Quarrel",
+    "start": 3124,
+    "end": 4176
+  },
+  {
+    "chapter": 4,
+    "title": "Up Rook’s Tor",
+    "start": 4176,
+    "end": 5128
+  },
+  {
+    "chapter": 5,
+    "title": "The Ledger’s Missing Page",
+    "start": 5128,
+    "end": 6138
+  },
+  {
+    "chapter": 6,
+    "title": "Rain at the Harvest Fair",
+    "start": 6138,
+    "end": 7332
+  }
+]

@@ -24,7 +24,7 @@ import {
 } from "../src/renderer/burrow/drawer/drawer-model";
 import { threadPath } from "../src/renderer/lib/live-build/threads";
 
-
+// The synthetic mystery world only; never the bundled worlds/quillbarrow/data.
 const WORLD = DatasetWorld.parse({
   world,
   narrative,

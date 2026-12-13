@@ -1,2 +1,2 @@
 export { CrewCard } from "./CrewCard";
-export { TAMSIN_CREW, type CrewState, deriveStandby } from "./crew-card";
+export { type CrewState, deriveStandby, QUILLBARROW_CREW } from "./crew-card";

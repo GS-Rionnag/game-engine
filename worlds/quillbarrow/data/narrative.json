@@ -1,0 +1,49 @@
+{
+  "type": "narrative",
+  "name": "The Bottled Storm",
+  "slug": "the-bottled-storm-narrative",
+  "data": {
+    "id": "the-bottled-storm-narrative",
+    "narrativeOverview": {
+      "name": "The Bottled Storm",
+      "tone": "Cozy mystery with a dry sense of humour",
+      "summary": "In a drought summer, the Cloudwrights' last bottled storm vanishes from the Weather Vault. The young beekeeper Tamsin Reed, helped by a talking copper weather-vane, follows the trail past a quarrelsome orchard owner and a hilltop cloud-reader to the Mayor's clerk, who sold the storm to a lowland mill baroness, and brings the rain home for the Harvest Fair."
+    },
+    "metadata": {
+      "beatCount": 6,
+      "wordCountEstimate": 2600
+    },
+    "storyBeats": {
+      "world_setup": {
+        "description": "Ninety-one days without rain. The town trusts the Cloudwrights' stored storm to save the orchards.",
+        "driver": "The drought",
+        "change": "Tamsin brings honey to the tower and finds the vault open and empty"
+      },
+      "inciting_incident": {
+        "description": "The copper jar is gone; only a curl of cloud remains on the shelf.",
+        "driver": "The theft",
+        "change": "Pell the weather-vane wakes and tells Tamsin the storm went down towards the river"
+      },
+      "rising_action": {
+        "description": "The Wardens accuse Silas Thorne; Tamsin doubts it and climbs Rook's Tor, where Gammer Rook points her to the Marchbank mills.",
+        "driver": "Tamsin's doubt and Pell's hint",
+        "change": "The suspicion moves from the hill to the lowlands"
+      },
+      "midpoint": {
+        "description": "A page is cut from Orrin Ashby's weather ledger: the instructions for opening the jar.",
+        "driver": "Nell Ashby's knowledge of the ledger",
+        "change": "The clerk Wick Pollard becomes the suspect"
+      },
+      "crisis_choice": {
+        "description": "At Millreach Wharf, Tamsin must stop the barge before the jar leaves the valley.",
+        "driver": "The dawn sailing",
+        "change": "Wick Pollard is caught with the jar and the bill of sale"
+      },
+      "resolution": {
+        "description": "Orrin releases the storm on the Fair Green; it rains for three days.",
+        "driver": "The words Nell rewrote from memory",
+        "change": "The orchards recover; Pell creaks his thanks"
+      }
+    }
+  }
+}

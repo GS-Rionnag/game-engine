@@ -11,7 +11,7 @@ import {
   worldHeader,
 } from "./world-explorer-model";
 
-
+const WORLD_ID = "quillbarrow";
 
 function Skeleton() {
   return (

@@ -1,0 +1,290 @@
+[
+  {
+    "type": "character",
+    "name": "Tamsin Reed",
+    "slug": "tamsin-reed-character",
+    "data": {
+      "id": "tamsin-reed-character",
+      "characterOverview": {
+        "name": "Tamsin Reed",
+        "age": "17",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Beekeeper; the heroine",
+        "characterDescription": "A steady young beekeeper who keeps her hands still when surprised and her questions polite until they need not be."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Liked by the orchard folk; trusted by the Ashbys; unimpressed by the Wardens."
+      },
+      "visualIdentity": {
+        "signatureLook": "Straw hat with a veil pushed back, honey on her sleeve, a smoker on her belt."
+      },
+      "loreHighlights": {
+        "originStory": "Took over her mother's hives at fourteen."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Orrin Ashby",
+    "slug": "orrin-ashby-character",
+    "data": {
+      "id": "orrin-ashby-character",
+      "characterOverview": {
+        "name": "Orrin Ashby",
+        "age": "78",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Master Cloudwright",
+        "characterDescription": "The old head of the Cloudwrights' Guild, who keeps the weather ledger and believes the bottled storm was his promise to the town."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Respected, solitary, stubborn."
+      },
+      "visualIdentity": {
+        "signatureLook": "Ink-stained fingers, a long grey coat, the iron Gale-Key on a cord."
+      },
+      "loreHighlights": {
+        "originStory": "Apprenticed to the Cloudwright who caught the storm sixty summers ago."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Nell Ashby",
+    "slug": "nell-ashby-character",
+    "data": {
+      "id": "nell-ashby-character",
+      "characterOverview": {
+        "name": "Nell Ashby",
+        "age": "16",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Apprentice Cloudwright",
+        "characterDescription": "Orrin's granddaughter, practical and quick, who knows the ledger nearly by heart."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Tamsin's friend; protective of her grandfather."
+      },
+      "visualIdentity": {
+        "signatureLook": "Rolled sleeves, cloud-dust on her boots, a pail and brush."
+      },
+      "loreHighlights": {
+        "originStory": "Raised in the tower after her parents went downriver for work."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Pell",
+    "slug": "pell-character",
+    "data": {
+      "id": "pell-character",
+      "characterOverview": {
+        "name": "Pell",
+        "age": "Sixty years on the roof",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Talking copper weather-vane",
+        "characterDescription": "A copper heron weather-vane that wakes when the storm is stolen. Dry, vain about his eyesight, and rarely wrong about wind."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Rude to almost everyone except Tamsin."
+      },
+      "visualIdentity": {
+        "signatureLook": "Green-jointed copper heron, one leg tucked up."
+      },
+      "loreHighlights": {
+        "originStory": "Forged for the tower roof the year the storm was caught."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Mayor Hester Grange",
+    "slug": "hester-grange-character",
+    "data": {
+      "id": "hester-grange-character",
+      "characterOverview": {
+        "name": "Mayor Hester Grange",
+        "age": "54",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Mayor of Quillbarrow",
+        "characterDescription": "A proud, anxious mayor who wants the Harvest Fair to go ahead whatever happens."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Manages the Council by flattery and the Captain by looks."
+      },
+      "visualIdentity": {
+        "signatureLook": "Chain of office, starched collar, a fan she never stops using."
+      },
+      "loreHighlights": {
+        "originStory": "Third of her family to chair the Orchard Council."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Captain Bram Kettle",
+    "slug": "bram-kettle-character",
+    "data": {
+      "id": "bram-kettle-character",
+      "characterOverview": {
+        "name": "Captain Bram Kettle",
+        "age": "46",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Captain of the Hill Wardens",
+        "characterDescription": "A ceremonious captain who writes his own warrants and takes credit for other people's ideas."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Defers to the Mayor; bristles at Silas Thorne."
+      },
+      "visualIdentity": {
+        "signatureLook": "Polished buttons, a plumed hat, a very large notebook."
+      },
+      "loreHighlights": {
+        "originStory": "Promoted after the flood for rescuing the Council's minute books."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Silas Thorne",
+    "slug": "silas-thorne-character",
+    "data": {
+      "id": "silas-thorne-character",
+      "characterOverview": {
+        "name": "Silas Thorne",
+        "age": "60",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Pear grower",
+        "characterDescription": "A sharp-tongued orchard owner with the driest terraces on the hill, first to be accused and last to be guilty."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Quarrels with the Council and the Guild; secretly kind to Tamsin."
+      },
+      "visualIdentity": {
+        "signatureLook": "Patched waistcoat, a pruning hook he leans on like a staff."
+      },
+      "loreHighlights": {
+        "originStory": "Lost half his trees in the last drought and never forgave the Guild for keeping the storm."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Widow Marla Fenn",
+    "slug": "marla-fenn-character",
+    "data": {
+      "id": "marla-fenn-character",
+      "characterOverview": {
+        "name": "Widow Marla Fenn",
+        "age": "63",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Innkeeper of the Lantern Inn",
+        "characterDescription": "Hears everything, repeats most of it, and is right more often than the Wardens."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Everyone's confidante; nobody's secret-keeper."
+      },
+      "visualIdentity": {
+        "signatureLook": "Flour on her apron, a ring of keys, spectacles on a chain."
+      },
+      "loreHighlights": {
+        "originStory": "Kept the inn alone since her husband drowned in the flood."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Wick Pollard",
+    "slug": "wick-pollard-character",
+    "data": {
+      "id": "wick-pollard-character",
+      "characterOverview": {
+        "name": "Wick Pollard",
+        "age": "29",
+        "timePeriod": "The drought summer",
+        "occupationRole": "The Mayor's clerk",
+        "characterDescription": "A nervous, ambitious clerk who copies the Guild's accounts each quarter and sold the storm downriver."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Overlooked by the Mayor; flattered by the baroness."
+      },
+      "visualIdentity": {
+        "signatureLook": "Ink-blotted cuffs, a too-new coat, a satchel he never puts down."
+      },
+      "loreHighlights": {
+        "originStory": "Came up from Millreach as a boy and always meant to go back rich."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Odile Marchbank",
+    "slug": "odile-marchbank-character",
+    "data": {
+      "id": "odile-marchbank-character",
+      "characterOverview": {
+        "name": "Odile Marchbank",
+        "age": "48",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Baroness of the Marchbank Mill Company",
+        "characterDescription": "A smooth lowland mill owner buying the valley's water rights, who buys the storm and is never quite caught."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Courteous to everyone, loyal to no one."
+      },
+      "visualIdentity": {
+        "signatureLook": "Grey silk, a silver seal ring, gloves she never takes off."
+      },
+      "loreHighlights": {
+        "originStory": "Inherited three mills and turned them into twelve."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Gammer Rook",
+    "slug": "gammer-rook-character",
+    "data": {
+      "id": "gammer-rook-character",
+      "characterOverview": {
+        "name": "Gammer Rook",
+        "age": "Very old",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Cloud-reader of Rook's Tor",
+        "characterDescription": "A hermit who reads weather from the Tor and thinks little of towers."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Trusts honey more than people; helps Tamsin anyway."
+      },
+      "visualIdentity": {
+        "signatureLook": "Shawls in layers, a crooked stick, eyes always on the horizon."
+      },
+      "loreHighlights": {
+        "originStory": "Read the clouds for the hill before the Guild built its tower."
+      }
+    }
+  },
+  {
+    "type": "character",
+    "name": "Jory Pike",
+    "slug": "jory-pike-character",
+    "data": {
+      "id": "jory-pike-character",
+      "characterOverview": {
+        "name": "Jory Pike",
+        "age": "22",
+        "timePeriod": "The drought summer",
+        "occupationRole": "Bargeman at Millreach",
+        "characterDescription": "A bargeman hired to carry a crate of 'seed potatoes' downriver who starts to wonder why it is so cold."
+      },
+      "personalityTraits": {
+        "socialDynamics": "Easy-going; talks to anyone who buys him breakfast."
+      },
+      "visualIdentity": {
+        "signatureLook": "Oilskin cap, rope-burned hands."
+      },
+      "loreHighlights": {
+        "originStory": "Works the river for whoever pays."
+      }
+    }
+  }
+]

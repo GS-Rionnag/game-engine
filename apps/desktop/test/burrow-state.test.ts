@@ -75,9 +75,9 @@ const FINDING = {
 /* A mini build, built up in checkpoints so each test starts from a known state. */
 function cp1(): EngineEvent[] {
   return [
+    ev({ type: "build.started", prompt: "a Quillbarrow mystery" }),
 
-
-    spawn("designer-1", "designer", "Quill Thorneby"),
+    spawn("designer-1", "designer", "Quill Pennyworth"),
 
     ev({ type: "director.said", text: "Hello! Let's build." }),
     ev({
@@ -97,10 +97,10 @@ function cp2(): EngineEvent[] {
   return [
     ev({ type: "order.admitted", orderId: "o-lore" }),
     ev({ type: "order.started", orderId: "o-lore", attempt: 1 }),
-
-
+    progress("o-lore", "cards", "Tamsin, the "),
+    progress("o-lore", "cards", "copper heron"),
     progress("o-lore", "summary", "A tale"),
-
+    ev({ type: "dataset.opened", botId: "archivist-1", slug: "tamsin", field: "overview.text" }),
   ];
 }
 
@@ -125,7 +125,7 @@ describe("burrow reducer: the mini build", () => {
     const bots = crowdBots(s);
     expect(bots.map((b) => [b.id, b.type, b.name, b.variant, b.lead])).toEqual([
 
-      ["designer-1", "designer", "Quill Thorneby", 0, false],
+      ["designer-1", "designer", "Quill Pennyworth", 0, false],
 
     ]);
     expect(bots.every((b) => b.state === "queued")).toBe(true);
@@ -151,7 +151,7 @@ describe("burrow reducer: the mini build", () => {
     const s = s2();
     const peek = peekFor(s, "archivist-1");
     expect(peek?.output).toEqual([
-
+      { fieldPath: "cards", text: "Tamsin, the copper heron", provisional: true },
       { fieldPath: "summary", text: "A tale", provisional: true },
     ]);
     expect(peek?.order?.task).toBe("Fetch the lore");
@@ -161,20 +161,20 @@ describe("burrow reducer: the mini build", () => {
   it("dataset.opened publishes one drawer sequence and records the card on the bot", () => {
     const s = s2();
     const opened = drawerOpened(s);
-
-    const again = run([ev({ type: "dataset.opened", botId: "archivist-1", slug: "queen" })], s);
+    expect(opened).toMatchObject({ slug: "tamsin", field: "overview.text", botId: "archivist-1" });
+    const again = run([ev({ type: "dataset.opened", botId: "archivist-1", slug: "mayor" })], s);
     expect(drawerOpened(again)?.seq).toBeGreaterThan(opened?.seq ?? Number.POSITIVE_INFINITY);
-
+    expect(peekFor(again, "archivist-1")?.loreSlugs).toEqual(["tamsin", "mayor"]);
     // reading the same card twice does not list it twice
-
-
+    const dup = run([ev({ type: "dataset.opened", botId: "archivist-1", slug: "tamsin" })], again);
+    expect(peekFor(dup, "archivist-1")?.loreSlugs).toEqual(["tamsin", "mayor"]);
   });
 
   it("order.completed settles the live text when it carries no output", () => {
     const live = s2();
     const s = run([ev({ type: "order.completed", orderId: "o-lore", version: 1 })], live);
     expect(peekFor(s, "archivist-1")?.output).toEqual([
-
+      { fieldPath: "cards", text: "Tamsin, the copper heron", provisional: false },
       { fieldPath: "summary", text: "A tale", provisional: false },
     ]);
   });
@@ -187,13 +187,13 @@ describe("burrow reducer: the mini build", () => {
           type: "order.completed",
           orderId: "o-lore",
           version: 1,
-
+          output: { cards: "Tamsin; the copper heron (validated)", extra: "only in the output" },
         }),
       ],
       live,
     );
     expect(peekFor(s, "archivist-1")?.output).toEqual([
-
+      { fieldPath: "cards", text: "Tamsin; the copper heron (validated)", provisional: false },
       { fieldPath: "extra", text: "only in the output", provisional: false },
     ]);
     expect(peekFor(s, "archivist-1")?.order?.state).toBe("completed");

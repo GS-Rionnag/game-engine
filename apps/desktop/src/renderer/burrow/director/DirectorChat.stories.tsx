@@ -139,13 +139,13 @@ const CONVERSATION: ChatMessage[] = [
   {
     id: "d1",
     from: "director",
-
+    text: "I have the brief: a stolen-storm mystery for the Quillbarrow fair. Casting the clerk and the Mayor first.",
   },
-
+  { id: "c1", from: "customer", text: "Can Silas Thorne be a witness instead of the culprit?" },
   {
     id: "d2",
     from: "director",
-
+    text: "Yes. I'll make him a witness and give the clerk his motive.",
   },
 
   {
@@ -156,7 +156,7 @@ const CONVERSATION: ChatMessage[] = [
 ];
 
 const LATEST_LINE =
-
+  "The Archivist found the missing ledger page in chapter five. Now the Scribe is writing Silas Thorne's testimony.";
 
 const longThread = (n: number): ChatMessage[] =>
   Array.from({ length: n }, (_, i) => ({

@@ -31,7 +31,7 @@ export const WithHint: Story = {
 };
 
 export const Filled: Story = {
-
+  args: { defaultValue: "The clerk should be easy to overlook and hard to prove." },
 };
 
 export const Invalid: Story = {
@@ -55,6 +55,6 @@ export const Prose: Story = {
     tone: "prose",
     label: "Describe your game",
     rows: 4,
-
+    placeholder: "A detective game where someone stole the town's bottled storm",
   },
 };

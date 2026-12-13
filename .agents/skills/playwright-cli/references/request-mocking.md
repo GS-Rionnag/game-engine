@@ -9,7 +9,7 @@ Intercept, mock, modify, and block network requests.
 playwright-cli route "**/*.jpg" --status=404
 
 # Mock with JSON body
-
+playwright-cli route "**/api/users" --body='[{"id":1,"name":"Tamsin"}]' --content-type=application/json
 
 # Mock with custom headers
 playwright-cli route "**/api/data" --body='{"ok":true}' --header="X-Custom: value"

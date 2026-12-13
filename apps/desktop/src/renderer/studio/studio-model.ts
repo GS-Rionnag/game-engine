@@ -241,7 +241,7 @@ const LEVEL: Readonly<Record<string, string>> = {
   hard: "Hard",
 };
 
-
+/** A slug as words ("copper-heron" → "Copper heron"); the sheet has no dataset at hand. */
 function slugWords(slug: string): string {
   const s = slug.replace(/-/g, " ");
   return s.charAt(0).toUpperCase() + s.slice(1);

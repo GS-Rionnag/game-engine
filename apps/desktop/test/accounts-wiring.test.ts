@@ -105,7 +105,7 @@ async function setup(over: Partial<AccountsWiringDeps> = {}, settings?: Partial<
   return { wiring, engine, fs, log };
 }
 
-
+const validBuild = { prompt: "a game", worldId: "quillbarrow" };
 
 describe("startBuild", () => {
   it("resolves the default account and forwards it with the crew size and critic panel", async () => {
@@ -156,7 +156,7 @@ describe("startBuild", () => {
 
   it("rejects an invalid payload without resolving an account", async () => {
     const { wiring, engine } = await setup();
-
+    await expect(wiring.startBuild({ prompt: " ", worldId: "quillbarrow" })).rejects.toThrow();
     await expect(wiring.startBuild({ prompt: "a", worldId: "../x" })).rejects.toThrow();
     expect(engine.startBuild).not.toHaveBeenCalled();
   });

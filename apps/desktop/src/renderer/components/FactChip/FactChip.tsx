@@ -19,7 +19,7 @@ interface FactChipQuote {
 }
 
 export interface FactChipProps {
-
+  /** Fact id (`char.pell`); the kind is read from its prefix unless `kind` is given. */
   id: string;
   name: string;
   kind?: FactKind;

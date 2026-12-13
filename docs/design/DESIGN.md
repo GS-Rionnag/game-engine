@@ -3,9 +3,8 @@
 **Status:** approved direction, the single source of truth for the M7 UI build. **Date:** 2026-12-05.
 **Direction:** *Red Thread*, plus Stagecraft's cue lights and Folio's footnote numerals. Light porcelain is the
 default; Night glaze is its dark counterpart.
-**Reference mockups** (look, not code; they run on timers, the app runs on events): `directions/direction-3-red-thread.html`
-(light), `directions/direction-3-red-thread-dark.html` (dark). Rejected options, kept for the record:
-`direction-1-folio.html` and `direction-2-stagecraft.html`. Open them with `#build` or `#play`.
+**Reference mockups:** the original HTML mockups (`directions/`) were built on the earlier public-domain world and are
+not included in this public copy; the Storybook stories show the shipped components instead.
 
 ## 1. Concept and principles
 
@@ -15,7 +14,7 @@ Character Engine turns a world's canon into a game while you watch. The UI makes
 1. **Every placed thing is tied to its line in the book.** A red thread runs from the quoted passage (book pane) to
    the game element it justifies (board pane). Each quote carries a footnote numeral, and the thread's knot at the
    board carries the same numeral. This is the canon contract (spec §2.1) drawn on screen.
-
+2. **The world casts the crew.** The studio defines six roles. The world pack dresses them. In Quillbarrow they are
    playing cards. A waiting role is a card face down, and it turns over when the pipeline calls it.
 3. **Cue lights say who is live.** Off = waiting, amber = standby (next up), green = go (working), grey with a tick =
    clear (done). This is the only looping-free "status" signal; there are no spinners.
@@ -66,7 +65,7 @@ the active theme without `dark:` variants. Keep the `dark` custom variant for ra
   --ce-shadow-3:0 24px 48px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.3);
   --ce-glass:rgba(30,37,58,.90);
 }
-
+/* World layer: set by <WorldThemeProvider> from the world pack (§3). Tamsin values shown as defaults. */
 :root {
   --w-thread:#C3242E; --w-thread-wash:rgba(195,36,46,.14); --w-thread-glow:transparent;
   --w-board-line:#2846A0; --w-piece:#FBFBF8; --w-piece-ink:#2846A0;
@@ -198,7 +197,7 @@ WorldTheme = {
 }
 ```
 
-
+**Tamsin (Quillbarrow):** text font Newsreader (the default). Thread `#C3242E` / `#F0525A`; glow `rgba(240,82,90,.55)`.
 Board: ground tile `#F7F8F4` with a cobalt diamond lattice / `#171D2E` with a `#8EA6F5` lattice at 8–16 %; line
 `#2846A0` / `#6A84D6`; piece `#FBFBF8` / `#EEEAE0`; piece ink `#2846A0`; labels `#464C5A` / `#B9BFCE`. Crew are
 `cards`: ranks rise along the pipeline (Director A♠, Lorekeeper 2♣, Designer 5♦, Writer 7♥, Builder 9♠, Checks 10♣).
@@ -341,7 +340,7 @@ footer has "Start building" (primary) and "Back" (quiet). The fields are a singl
   book pane's right edge at the quote's y; when the quote is scrolled out of view, the start clamps to the pane top or
   bottom edge with a chevron knot. Geometry and frame rules are in §4.4.
 - *Repairs and issues:* a `canon.issue` turns the affected thread dashed in warning colour and pins an issue card
-
+  ("The Thorne says the trial is on Tuesday; chapter XI never says so"). `canon.resolved` restores the thread and
   dismisses the card (exit).
 
 **Play.** The title bar keeps the world and title, plus "Restart" and "Back to shelf". The board sits in the

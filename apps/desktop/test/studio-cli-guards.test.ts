@@ -20,7 +20,7 @@ describe("studioCliWorldsDir", () => {
   it("refuses a missing or relative folder, the app's worlds dir, inside it, or above it", () => {
     expect(() => studioCliWorldsDir({}, APP)).toThrow(/CE_STUDIO_CLI_WORLDS/);
     expect(() => studioCliWorldsDir({ CE_STUDIO_CLI_WORLDS: "fixtures" }, APP)).toThrow(/absolute/);
-
+    for (const dir of [APP, path.join(APP, "quillbarrow"), path.resolve("/repo")]) {
       expect(() => studioCliWorldsDir({ CE_STUDIO_CLI_WORLDS: dir }, APP), dir).toThrow(
         /never reads the app's worlds folder/,
       );

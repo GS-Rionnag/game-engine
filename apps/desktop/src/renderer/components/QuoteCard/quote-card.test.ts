@@ -25,23 +25,23 @@ describe("chapterLabel", () => {
 });
 
 describe("segmentPassage", () => {
-
+  const text = "The Mayor sat. The clerk stood.\n\nAnd that's the vault.";
   it("splits text into plain runs and cited spans, per paragraph", () => {
     const out = segmentPassage(text, [
-
-      { id: "king", start: 0, end: 12 },
-      { id: "jury", start: 43, end: 55 },
+      { id: "clerk", start: 15, end: 30 },
+      { id: "mayor", start: 0, end: 13 },
+      { id: "vault", start: 44, end: 53 },
     ]);
     expect(out).toEqual([
       [
-
+        { kind: "span", spanId: "mayor", text: "The Mayor sat", last: true },
         { kind: "text", text: ". " },
-
+        { kind: "span", spanId: "clerk", text: "The clerk stood", last: true },
         { kind: "text", text: "." },
       ],
       [
         { kind: "text", text: "And that's " },
-
+        { kind: "span", spanId: "vault", text: "the vault", last: true },
         { kind: "text", text: "." },
       ],
     ]);

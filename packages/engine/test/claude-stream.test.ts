@@ -26,8 +26,8 @@ describe("parseClaudeStream", () => {
     const events: ProviderEvent[] = [];
     const r = await parseClaudeStream(fixture("success.jsonl"), (e) => events.push(e));
     expect(r.structured).toEqual({
-
-
+      title: "The Case of the Bottled Storm",
+      suspects: ["Wick Pollard", "Silas Thorne", "Widow Fenn"],
     });
     expect(r.costUsd).toBeCloseTo(0.0161774);
     expect(r.durationMs).toBe(1672);
@@ -115,7 +115,7 @@ describe("parseClaudeStream structured errors", () => {
   it("parses a real CLI capture", async () => {
     const events: ProviderEvent[] = [];
     const r = await parseClaudeStream(fixture("real-success.jsonl"), (e) => events.push(e));
-
+    expect(r.structured).toEqual({ names: ["Gammer Rook", "Silas Thorne"] });
     expect(events.some((e) => e.type === "text-delta")).toBe(true);
     const rl = events.filter((e) => e.type === "rate-limit");
     expect(rl).toHaveLength(1);

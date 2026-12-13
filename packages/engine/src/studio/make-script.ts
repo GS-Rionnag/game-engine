@@ -39,8 +39,8 @@ const ConfigDir = z
     message: "never the default ~/.claude account: use ~/.claude_work or another explicit folder",
   });
 
-/** The owner's real dataset: never sent to a CLI run (L runs use a synthetic world). */
-
+/** The app's bundled world (`worlds/`): never sent to a scripted run (L runs use a synthetic world). */
+const APP_WORLDS: ReadonlySet<string> = new Set(["quillbarrow"]);
 
 /** `p` (absolute, or `~`-prefixed with `home`) is `<home>/.claude`, the CLI's default account. Case-blind. */
 function isDefaultConfigDir(p: string, home: string): boolean {
@@ -67,9 +67,9 @@ export function scriptConfigDir(script: Pick<StudioMakeScript, "account">, home:
 
 export const StudioMakeScript = z.strictObject({
   v: z.literal(1),
-  /** A synthetic world only (L runs; never the owner's dataset), read from the CLI's synthetic worlds folder. */
-  worldId: WorldIdSlug.refine((w) => !OWNER_WORLDS.has(w), {
-    message: "the owner's world is never sent to a scripted run; use a synthetic world",
+  /** A synthetic world only (L runs; never the bundled world), read from the CLI's synthetic worlds folder. */
+  worldId: WorldIdSlug.refine((w) => !APP_WORLDS.has(w), {
+    message: "the bundled world is never sent to a scripted run; use a synthetic world",
   }),
   prompt: z.string().trim().min(1).max(2000),
   account: z.strictObject({ configDir: ConfigDir }),

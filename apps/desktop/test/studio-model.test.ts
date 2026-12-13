@@ -130,11 +130,11 @@ describe("round drafts", () => {
 
   it("a picker searches label and explanation, every word, ignoring case and accents", () => {
     const opts = [
-
-
+      { value: "copper-heron", label: "Copper Heron", explain: "Always points west" },
+      { value: "gammer", label: "Gámmer Rook" },
     ];
-
-
+    expect(filterOptions(opts, "gammer").map((o) => o.value)).toEqual(["gammer"]);
+    expect(filterOptions(opts, "west copper").map((o) => o.value)).toEqual(["copper-heron"]);
     expect(filterOptions(opts, "  ")).toHaveLength(2);
   });
 });
@@ -154,7 +154,7 @@ const brief: Brief = {
   length: { value: "short", decided: "user" },
   difficulty: { value: "normal", decided: "director" },
   playerRole: { value: { kind: "new", description: "A lamplighter." }, decided: "user" },
-
+  featured: { value: ["copper-heron"], decided: "user" },
   userNotes: [],
 };
 
@@ -163,7 +163,7 @@ describe("the brief", () => {
     const rows = briefRows(brief);
     expect(rows.find((r) => r.field === "coreLoop")).toMatchObject({ director: true });
     expect(rows.find((r) => r.field === "goal")).toMatchObject({ director: false });
-
+    expect(rows.find((r) => r.field === "featured")?.value).toBe("Copper heron");
     expect(rows.find((r) => r.field === "engine")?.value).toBe("Canvas");
   });
 
@@ -301,8 +301,8 @@ describe("needs-you and words", () => {
   });
 
   it("the board's frame is the play dist's page on ce-game", () => {
-
-
+    expect(gameFrameUrl({ worldId: "quillbarrow", gameId: "lantern-run" }, "ab12")).toBe(
+      "ce-game://game/quillbarrow/lantern-run/ab12/index.html",
     );
   });
 });

@@ -566,7 +566,7 @@ function Actions({
               label="What should it do differently?"
               rows={3}
               value={note}
-
+              placeholder="e.g. Keep it shorter, and make Silas ruder."
               onChange={(e) => setNote(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {

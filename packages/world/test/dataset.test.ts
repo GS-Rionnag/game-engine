@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { bySlug, datasetSummary, loadDataset, ofType, related, search } from "../src";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/mini-dataset", import.meta.url));
-
+const BUNDLED = fileURLToPath(new URL("../../../worlds/quillbarrow", import.meta.url));
 
 function tempCopy(): string {
   const dir = mkdtempSync(join(tmpdir(), "ce-dataset-"));
@@ -115,16 +115,16 @@ describe("dataset queries (fixture)", () => {
   });
 });
 
-describe("real dataset", () => {
-  it("loads with the documented counts", async () => {
-    const { world, issues } = await loadDataset(REAL);
-    expect(world.characters).toHaveLength(40);
-    expect(world.landmarks).toHaveLength(12);
-    expect(world.locations).toHaveLength(4);
-    expect(world.objects).toHaveLength(24);
-    expect(world.events).toHaveLength(44);
-    expect(world.factions).toHaveLength(5);
-    expect(world.relationships).toHaveLength(1285);
-    expect(Array.isArray(issues)).toBe(true);
+describe("bundled world (Quillbarrow)", () => {
+  it("loads with the documented counts and no issues", async () => {
+    const { world, issues } = await loadDataset(BUNDLED);
+    expect(world.characters).toHaveLength(12);
+    expect(world.landmarks).toHaveLength(8);
+    expect(world.locations).toHaveLength(3);
+    expect(world.objects).toHaveLength(10);
+    expect(world.events).toHaveLength(12);
+    expect(world.factions).toHaveLength(4);
+    expect(world.relationships).toHaveLength(81);
+    expect(issues).toEqual([]);
   });
 });

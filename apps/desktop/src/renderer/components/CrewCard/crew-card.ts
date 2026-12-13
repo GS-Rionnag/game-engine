@@ -4,14 +4,14 @@ export type CrewState = "waiting" | "working" | "repairing" | "done" | "failed";
 export type CrewCue = "off" | "standby" | "go" | "clear";
 export type Suit = "spade" | "heart" | "diamond" | "club";
 
-
+/** How a world dresses one crew role. Quillbarrow: playing cards whose ranks rise along the pipeline. */
 export interface CrewRole {
   name: string;
   rank: string;
   suit: Suit;
 }
 
-export const TAMSIN_CREW = {
+export const QUILLBARROW_CREW = {
   director: { name: "Director", rank: "A", suit: "spade" },
   lorekeeper: { name: "Lorekeeper", rank: "2", suit: "club" },
   designer: { name: "Designer", rank: "5", suit: "diamond" },

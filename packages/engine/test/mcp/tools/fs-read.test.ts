@@ -94,12 +94,12 @@ describe("fs_list and fs_search", () => {
   });
 
   it("finds literal text and says when it truncated", async () => {
-
-
-
+    const { call } = setup({ "src/a.ts": "const Tamsin = 1;\ntamsin();\n", "src/b.ts": "nobody" });
+    expect((await call("fs_search", { text: "tamsin" })).text).toBe(
+      "2 matches:\nsrc/a.ts:1: const Tamsin = 1;\nsrc/a.ts:2: tamsin();",
     );
-
-
+    expect((await call("fs_search", { text: "Tamsin", caseSensitive: true })).text).toBe(
+      "1 matches:\nsrc/a.ts:1: const Tamsin = 1;",
     );
     expect((await call("fs_search", { text: ".*" })).text).toBe("No matches.");
 

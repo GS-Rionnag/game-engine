@@ -139,7 +139,7 @@ export const BOT_TYPES: BotType[] = [
       { d: "M-20 20 Q0 27.5 20 20", stroke: "paper", w: 0.6 },
     ],
     name: "Marlo Threadwell, Director",
-
+    work: "Scribe, two lines for Silas Thorne. Keep them rude.",
     wait: "waiting on Pip",
   },
   {
@@ -156,7 +156,7 @@ export const BOT_TYPES: BotType[] = [
       { d: "M-3.5 4 Q0 2 3.5 4", stroke: "dark", w: 1.2 },
     ],
     name: "Dot Inkwhistle, Lore Keeper",
-
+    work: "Card 41: the vault, a drought summer, a jar gone missing.",
     wait: "memory",
   },
   {
@@ -170,7 +170,7 @@ export const BOT_TYPES: BotType[] = [
     prop: PROPS.quill,
     accessory: NONE,
     name: "Wren Quillby, Wordsmith",
-
+    work: "“I never touched the jar,” said the clerk, wiping his cuffs.",
     wait: "waiting on Pip",
   },
   {
@@ -187,7 +187,7 @@ export const BOT_TYPES: BotType[] = [
       { d: "M1 -27 L2 -32", stroke: "dark", w: 1.6 },
     ],
     name: "Vi Smudgely, Paint Slinger",
-
+    work: "Painting the pear orchard a slightly guilty green.",
     wait: "quota",
   },
   {
